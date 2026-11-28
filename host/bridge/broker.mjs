@@ -9,7 +9,7 @@ import { ipcDirectory, localRequest, localUpload } from './local-ipc.mjs';
 import { createSocketRegistry } from './socket-registry.mjs';
 import { newLanIdentity, newPublicIdentity, privateIPv4, publicAddress } from './lan-tls.mjs';
 import { startDiscovery } from './lan-discovery.mjs';
-import { listFiles, previewFile, saveFile, openWorkspaceDownload, findWorkspaceFileByName } from './workspace-files.mjs';
+import { listFiles, previewFile, readWorkspaceActions, saveFile, openWorkspaceDownload, findWorkspaceFileByName } from './workspace-files.mjs';
 import { SessionMetadata, stateDirectory } from './session-metadata.mjs';
 import { readColdSnapshot } from './session-snapshot.mjs';
 import { computerSessions, findComputerSession } from './computer-sessions.mjs';
@@ -624,7 +624,7 @@ const publicHandler = async (request, response) => {
     if (route === 'POST /schedules/sync' || route === 'POST /schedules/update' || route === 'POST /schedules/result') {
       return await scheduleRequest(request, response, path);
     }
-    if (!['GET /session', 'GET /session/snapshot', 'GET /chat', 'GET /history', 'GET /tool-detail', 'GET /message-image', 'GET /message-text', 'GET /sessions', 'GET /sessions/status', 'GET /models', 'GET /commands', 'GET /events', 'GET /files/download', 'POST /open', 'POST /session/open', 'POST /new', 'POST /fork', 'POST /regenerate', 'POST /prompt', 'POST /upload', 'POST /abort', 'POST /answer', 'POST /receipt', 'POST /model', 'POST /rename', 'POST /session-meta', 'POST /create-workspace', 'POST /close-workspace', 'POST /files/list', 'POST /files/read', 'POST /files/save'].includes(route)) return error(response, 404, 'not_found');
+    if (!['GET /session', 'GET /session/snapshot', 'GET /chat', 'GET /history', 'GET /tool-detail', 'GET /message-image', 'GET /message-text', 'GET /sessions', 'GET /sessions/status', 'GET /models', 'GET /commands', 'GET /events', 'GET /files/download', 'POST /open', 'POST /session/open', 'POST /new', 'POST /fork', 'POST /regenerate', 'POST /prompt', 'POST /upload', 'POST /abort', 'POST /answer', 'POST /receipt', 'POST /model', 'POST /rename', 'POST /session-meta', 'POST /create-workspace', 'POST /close-workspace', 'POST /files/list', 'POST /files/actions', 'POST /files/read', 'POST /files/save'].includes(route)) return error(response, 404, 'not_found');
     const paneParams = new URL(request.url ?? '/', 'http://pi-go').searchParams;
     const paneId = paneParams.get('pane');
     const paneCwd = paneParams.get('paneCwd');
@@ -736,6 +736,7 @@ const publicHandler = async (request, response) => {
       if (!shared) return error(response, 403, 'desktop_workspace_unshared');
       try {
         if (path === '/files/list') return reply(response, 200, listFiles(input.cwd, input.path, input.cursor));
+        if (path === '/files/actions') return reply(response, 200, readWorkspaceActions(input.cwd));
         if (path === '/files/save') return reply(response, 200, saveFile(input.cwd, input.path, input.text, input.version));
         try { return reply(response, 200, previewFile(input.cwd, input.path)); }
         catch (cause) {

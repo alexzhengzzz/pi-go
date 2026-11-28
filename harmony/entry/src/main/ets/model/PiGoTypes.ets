@@ -140,6 +140,10 @@ export interface CommandRow {
   invoke?: string;
 }
 
+export interface WorkspaceActionFile {
+  actions?: WorkspaceAction[];
+}
+
 export interface ReceivedFilePreview {
   name: string;
   text?: string;
@@ -226,7 +230,15 @@ export interface WorkspaceRow {
   name: string;
 }
 
+export interface WorkspaceAction {
+  id: string;
+  label: string;
+  prompt: string;
+  mode: string;
+}
+
 export interface BridgeReply {
+  actions?: WorkspaceAction[];
   runEvents?: RunEvent[];
   pushAvailable?: boolean;
   pushError?: string;

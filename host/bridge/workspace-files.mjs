@@ -59,6 +59,35 @@ export function previewFile(cwd, path) {
   return { path, text: file.text, version: file.version };
 }
 
+export function readWorkspaceActions(cwd) {
+  let file;
+  try {
+    file = readText(cwd, '.pi-go/actions.json');
+  } catch (cause) {
+    if (cause.code === 'ENOENT') return { actions: [] };
+    throw cause;
+  }
+  let parsed;
+  try {
+    parsed = JSON.parse(file.text);
+  } catch {
+    return { actions: [] };
+  }
+  const rawList = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.actions) ? parsed.actions : []);
+  const actions = [];
+  for (let i = 0; i < rawList.length && actions.length < 12; i++) {
+    const item = rawList[i];
+    if (!item || typeof item !== 'object') continue;
+    const label = typeof item.label === 'string' ? item.label.trim().slice(0, 32) : '';
+    const prompt = typeof item.prompt === 'string' ? item.prompt.replace(/\r\n?/g, '\n').slice(0, 2000) : '';
+    if (!label || !prompt.trim()) continue;
+    const mode = item.mode === 'send' ? 'send' : 'fill';
+    const id = typeof item.id === 'string' && item.id.trim() ? item.id.trim().slice(0, 48) : `action-${actions.length + 1}`;
+    actions.push({ id, label, prompt, mode });
+  }
+  return { actions };
+}
+
 export async function findWorkspaceFileByName(cwd, name) {
   const root = realpathSync(cwd);
   const pending = [''];

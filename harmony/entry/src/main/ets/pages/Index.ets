@@ -25,7 +25,7 @@ import { SakuraGirlHitZone, ThemeBackdrop } from '../components/ThemeBackdrop';
 import { WorkspaceFiles } from '../components/WorkspaceFiles';
 import { SHORT_WINDOW_HEIGHT } from '../model/PiGoConstants';
 import { PiGoPageStore } from '../model/PiGoPageStore';
-import { BridgeReply, ChatMessage, CommandRow, LiveTool, Payload, ReceivedFilePreview } from '../model/PiGoTypes';
+import { BridgeReply, ChatMessage, CommandRow, LiveTool, Payload, ReceivedFilePreview, WorkspaceAction } from '../model/PiGoTypes';
 import { SessionViewState } from '../model/StreamSyncController';
 import { panePath } from '../model/WindowConversation';
 
@@ -121,7 +121,13 @@ struct Index {
   private onSplitViewportChange(): void { this.store.onSplitViewportChange(); }
 
   @SyncMonitor('store.session.currentId')
-  private onFocusedSessionChange(): void { this.store.onFocusedSessionChange(); }
+  private onFocusedSessionChange(): void {
+    this.store.onFocusedSessionChange();
+    if (this.store.session.workspaceCwd) void this.store.loadWorkspaceActions(this.store.session.workspaceCwd, true);
+  }
+
+  @SyncMonitor('store.session.workspaceCwd', 'store.session.reachable')
+  private onWorkspaceActionsScopeChange(): void { void this.store.loadWorkspaceActions(this.store.session.workspaceCwd); }
 
   @SyncMonitor('store.sessions', 'store.expandedSpaces', 'store.sessionView', 'store.loadedView', 'store.projects', 'store.workspaces', 'store.workspacePages', 'store.sessionNextCursor')
   private updateSidebarRows(): void { this.store.updateSidebarRows(); }
@@ -679,6 +685,10 @@ struct Index {
               pickCommand: (row: CommandRow): void => this.store.toolCmd.pickCommand(row)
             })
           }
+          if (this.store.workspaceActions.length && !this.store.session.draft && !this.store.session.busy &&
+            this.store.session.idle && !(this.store.toolCmd.state.commandPalette && this.store.toolCmd.commandPaletteActive())) {
+            this.workspaceActionsBar()
+          }
           this.composer()
         }.width('100%').padding({
           left: 16,
@@ -688,6 +698,26 @@ struct Index {
         }.width('100%').height('100%')
       }
     }.width('100%').layoutWeight(1)
+  }
+
+  @Builder
+  workspaceActionsBar() {
+    Scroll() {
+      Row({ space: 8 }) {
+        ForEach(this.store.workspaceActions, (action: WorkspaceAction) => {
+          Button({ type: ButtonType.Normal }) {
+            Row({ space: 5 }) {
+              SymbolGlyph(action.mode === 'send' ? $r('sys.symbol.wand_and_stars') : $r('sys.symbol.pencil_line'))
+                .fontSize(13).fontColor([this.store.accent()])
+              Text(action.label).fontSize(13).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text')).maxLines(1)
+            }.padding({ left: 12, right: 12 })
+          }.id(`workspace-action-${action.id}`).height(34).padding(0).borderRadius(17)
+            .attributeModifier(glassCardSurface(this.store.darkMode, 17))
+            .enabled(this.store.session.reachable && !this.store.session.busy && !this.store.session.openingSession)
+            .onClick(() => { this.store.runWorkspaceAction(action); })
+        }, (action: WorkspaceAction) => `${action.id}:${action.label}:${action.mode}`)
+      }.padding({ top: 2, bottom: 2 })
+    }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%')
   }
 
   @Builder

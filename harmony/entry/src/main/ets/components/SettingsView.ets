@@ -6,7 +6,24 @@ import { InkScene } from './InkScene';
 import { SaharaScene } from './SaharaScene';
 import { SunsetScene } from './SunsetScene';
 import { Companion } from '../CredentialVault';
-import { APPEARANCE_MODES, AppearanceMode, THEME_STYLES, ThemePalette, ThemeStyle, appearanceMode, themePalette, themeStyle } from '../Appearance';
+import {
+  APPEARANCE_MODES,
+  AppearanceMode,
+  PURE_COLOR_PRESETS,
+  PURE_THEME_PREFIX,
+  PureColorPreset,
+  THEME_STYLES,
+  ThemePalette,
+  ThemeStyle,
+  appearanceMode,
+  isCustomPureTheme,
+  isPureTheme,
+  pureColorHue,
+  pureSwatchForHue,
+  pureThemeIdFromHue,
+  themePalette,
+  themeStyle
+} from '../Appearance';
 import { HuaweiProfile } from '../HuaweiProfile';
 import { CloudComputer } from '../AccountSync';
 import { validUsb } from '../PairingCode';
@@ -411,58 +428,62 @@ export struct SettingsView {
           .fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.store.accent())
       }.width('100%')
       Stack() {
-        Column()
-          .width('100%').height('100%')
-          .radialGradient({
-            center: ['15%', '12%'],
-            radius: '82%',
-            colors: [[this.activePalette().auraTop, 0], ['#00000000', 1]]
-          })
-        Column()
-          .width('100%').height('100%')
-          .radialGradient({
-            center: ['88%', '88%'],
-            radius: '78%',
-            colors: [[this.activePalette().auraBottom, 0], ['#00000000', 1]]
-          })
-        if (this.store.themeId === 'graphite') {
-          if (this.store.themeMotionEnabled) {
-            InkScene({ darkMode: this.store.darkMode, compact: true, active: this.active && this.store.minePage === 'theme' })
-          } else {
-            Image($rawfile(this.store.darkMode ? 'ink_dark.jpg' : 'ink_light.jpg'))
-              .width('100%').height('100%').objectFit(ImageFit.Cover).opacity(this.store.darkMode ? 0.78 : 0.85)
-          }
-        } else if (this.store.themeId === 'sunset') {
-          if (this.store.themeMotionEnabled) {
-            SunsetScene({ darkMode: this.store.darkMode, compact: true, active: this.active && this.store.minePage === 'theme' })
-          } else {
-            Image($rawfile(this.store.darkMode ? 'sunset_dark.jpg' : 'sunset_light.jpg'))
-              .width('100%').height('100%').objectFit(ImageFit.Cover).opacity(this.store.darkMode ? 0.78 : 0.85)
-          }
-        } else if (this.store.themeId === 'jellyfish') {
-          if (this.store.themeMotionEnabled) {
-            DeepSeaScene({ darkMode: this.store.darkMode, compact: true, active: this.active && this.store.minePage === 'theme' })
-          } else {
-            Image($rawfile(this.store.darkMode ? 'jellyfish_dark.jpg' : 'jellyfish_light.jpg'))
-              .width('100%').height('100%').objectFit(ImageFit.Cover).opacity(this.store.darkMode ? 0.78 : 0.85)
-          }
-        } else if (this.store.themeId === 'sahara') {
-          if (this.store.themeMotionEnabled) {
-            SaharaScene({ darkMode: this.store.darkMode, compact: true, active: this.active && this.store.minePage === 'theme' })
-          } else {
-            Image($rawfile(this.store.darkMode ? 'sahara_dark.jpg' : 'sahara_light.jpg'))
-              .width('100%').height('100%').objectFit(ImageFit.Cover).opacity(this.store.darkMode ? 0.78 : 0.85)
-          }
-        } else {
-          Image($rawfile(this.store.darkMode ? 'sakura_dark.jpg' : 'sakura_light.jpg'))
+        if (!isPureTheme(this.store.themeId)) {
+          Column()
             .width('100%').height('100%')
-            .objectFit(ImageFit.Cover)
-            .opacity(this.store.darkMode ? 0.72 : 0.78)
-          if (this.store.themeMotionEnabled && this.active && this.store.minePage === 'theme') SakuraPetals({ darkMode: this.store.darkMode, compact: true })
+            .radialGradient({
+              center: ['15%', '12%'],
+              radius: '82%',
+              colors: [[this.activePalette().auraTop, 0], ['#00000000', 1]]
+            })
+          Column()
+            .width('100%').height('100%')
+            .radialGradient({
+              center: ['88%', '88%'],
+              radius: '78%',
+              colors: [[this.activePalette().auraBottom, 0], ['#00000000', 1]]
+            })
+          if (this.store.themeId === 'graphite') {
+            if (this.store.themeMotionEnabled) {
+              InkScene({ darkMode: this.store.darkMode, compact: true, active: this.active && this.store.minePage === 'theme' })
+            } else {
+              Image($rawfile(this.store.darkMode ? 'ink_dark.jpg' : 'ink_light.jpg'))
+                .width('100%').height('100%').objectFit(ImageFit.Cover).opacity(this.store.darkMode ? 0.78 : 0.85)
+            }
+          } else if (this.store.themeId === 'sunset') {
+            if (this.store.themeMotionEnabled) {
+              SunsetScene({ darkMode: this.store.darkMode, compact: true, active: this.active && this.store.minePage === 'theme' })
+            } else {
+              Image($rawfile(this.store.darkMode ? 'sunset_dark.jpg' : 'sunset_light.jpg'))
+                .width('100%').height('100%').objectFit(ImageFit.Cover).opacity(this.store.darkMode ? 0.78 : 0.85)
+            }
+          } else if (this.store.themeId === 'jellyfish') {
+            if (this.store.themeMotionEnabled) {
+              DeepSeaScene({ darkMode: this.store.darkMode, compact: true, active: this.active && this.store.minePage === 'theme' })
+            } else {
+              Image($rawfile(this.store.darkMode ? 'jellyfish_dark.jpg' : 'jellyfish_light.jpg'))
+                .width('100%').height('100%').objectFit(ImageFit.Cover).opacity(this.store.darkMode ? 0.78 : 0.85)
+            }
+          } else if (this.store.themeId === 'sahara') {
+            if (this.store.themeMotionEnabled) {
+              SaharaScene({ darkMode: this.store.darkMode, compact: true, active: this.active && this.store.minePage === 'theme' })
+            } else {
+              Image($rawfile(this.store.darkMode ? 'sahara_dark.jpg' : 'sahara_light.jpg'))
+                .width('100%').height('100%').objectFit(ImageFit.Cover).opacity(this.store.darkMode ? 0.78 : 0.85)
+            }
+          } else {
+            Image($rawfile(this.store.darkMode ? 'sakura_dark.jpg' : 'sakura_light.jpg'))
+              .width('100%').height('100%')
+              .objectFit(ImageFit.Cover)
+              .opacity(this.store.darkMode ? 0.72 : 0.78)
+            if (this.store.themeMotionEnabled && this.active && this.store.minePage === 'theme') SakuraPetals({ darkMode: this.store.darkMode, compact: true })
+          }
         }
         Column({ space: 8 }) {
           Row() {
-            Text(this.store.themeId === 'sakura' ? '今天也要像樱花一样元气满满 ✿' : '帮我切换到一个更有氛围的主题')
+            Text(this.store.themeId === 'sakura'
+              ? '今天也要像樱花一样元气满满 ✿'
+              : (isPureTheme(this.store.themeId) ? '淡雅纯色，专注当前对话' : '帮我切换到一个更有氛围的主题'))
               .fontSize(13).fontColor($r('app.color.pigo_text'))
               .padding({ left: 12, right: 12, top: 7, bottom: 7 })
               .backgroundColor(themeStyle(this.store.themeId).bubble === 'gradient' ? Color.Transparent : this.activePalette().bubbleStart)
@@ -615,6 +636,109 @@ export struct SettingsView {
       .onClick(() => { this.store.selectTheme(style.id); })
   }
   @Builder
+  pureColorSwatch(preset: PureColorPreset) {
+    Button({ type: ButtonType.Normal }) {
+      Column({ space: 5 }) {
+        Stack({ alignContent: Alignment.Center }) {
+          Column()
+            .width(34).height(34).borderRadius(17)
+            .backgroundColor(this.store.darkMode ? preset.swatchDark : preset.swatchLight)
+            .border({
+              width: this.store.themeId === `${PURE_THEME_PREFIX}${preset.id}` ? 2 : 1,
+              radius: 17,
+              color: this.store.themeId === `${PURE_THEME_PREFIX}${preset.id}`
+                ? (this.store.darkMode ? preset.dark.accent : preset.light.accent)
+                : (this.store.darkMode ? preset.dark.cardBorder : preset.light.cardBorder)
+            })
+          if (this.store.themeId === `${PURE_THEME_PREFIX}${preset.id}`) {
+            SymbolGlyph($r('sys.symbol.checkmark')).fontSize(14)
+              .fontColor([this.store.darkMode ? preset.dark.accent : preset.light.accent])
+          }
+        }.width(38).height(38)
+        Text(preset.label)
+          .fontSize(11)
+          .fontWeight(this.store.themeId === `${PURE_THEME_PREFIX}${preset.id}` ? FontWeight.Medium : FontWeight.Regular)
+          .fontColor(this.store.themeId === `${PURE_THEME_PREFIX}${preset.id}` ? $r('app.color.pigo_text') : $r('app.color.pigo_muted'))
+          .maxLines(1)
+      }.width('100%').padding({ top: 4, bottom: 4 }).alignItems(HorizontalAlign.Center)
+    }.id(`theme-pure-${preset.id}`).layoutWeight(1).padding(0).borderRadius(12)
+      .backgroundColor(this.store.themeId === `${PURE_THEME_PREFIX}${preset.id}` ? this.store.accentTint() : Color.Transparent)
+      .accessibilitySelected(this.store.themeId === `${PURE_THEME_PREFIX}${preset.id}`)
+      .onClick(() => { this.store.selectTheme(`${PURE_THEME_PREFIX}${preset.id}`); })
+  }
+  @Builder
+  pureThemeSection() {
+    Column({ space: 12 }) {
+      Row({ space: 8 }) {
+        Column({ space: 3 }) {
+          Row({ space: 6 }) {
+            Text('纯色素雅').fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text'))
+            Text('基本款').fontSize(10).fontWeight(FontWeight.Medium)
+              .fontColor(this.store.accent())
+              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
+              .backgroundColor(this.store.accentTint())
+              .borderRadius(6)
+          }
+          Text('淡雅低饱和纯色，无壁纸干扰，支持自由选色').fontSize(12).fontColor($r('app.color.pigo_muted'))
+        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+        if (isPureTheme(this.store.themeId)) {
+          SymbolGlyph($r('sys.symbol.checkmark_circle_fill')).fontSize(19)
+            .fontColor([this.store.accent()])
+        }
+      }.width('100%').alignItems(VerticalAlign.Center)
+      Row({ space: 4 }) {
+        ForEach(PURE_COLOR_PRESETS.slice(0, 5), (preset: PureColorPreset) => {
+          this.pureColorSwatch(preset)
+        }, (preset: PureColorPreset) => preset.id)
+      }.width('100%')
+      Row({ space: 4 }) {
+        ForEach(PURE_COLOR_PRESETS.slice(5, 10), (preset: PureColorPreset) => {
+          this.pureColorSwatch(preset)
+        }, (preset: PureColorPreset) => preset.id)
+      }.width('100%')
+      Divider().color($r('app.color.pigo_line'))
+      Column({ space: 6 }) {
+        Row({ space: 8 }) {
+          Text('自由选色').fontSize(13).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text'))
+          Text(isCustomPureTheme(this.store.themeId) ? `色相 ${pureColorHue(this.store.themeId)}°` : '拖动调节淡雅色相')
+            .fontSize(12).fontColor($r('app.color.pigo_muted')).layoutWeight(1)
+          Blank()
+            .width(18).height(18).borderRadius(9)
+            .backgroundColor(pureSwatchForHue(pureColorHue(this.store.themeId), this.store.darkMode))
+            .border({ width: 1.5, radius: 9, color: this.store.accent() })
+        }.width('100%').alignItems(VerticalAlign.Center)
+        Stack({ alignContent: Alignment.Center }) {
+          Column()
+            .width('100%').height(10).borderRadius(5)
+            .linearGradient({
+              angle: 90,
+              colors: this.pureHueSpectrumStops()
+            })
+            .border({ width: 0.5, radius: 5, color: this.activePalette().cardBorder })
+          Slider({
+            value: pureColorHue(this.store.themeId),
+            min: 0,
+            max: 359,
+            step: 1,
+            style: SliderStyle.OutSet
+          })
+            .id('theme-pure-hue-slider')
+            .width('100%')
+            .trackThickness(10)
+            .trackColor(Color.Transparent)
+            .selectedColor(Color.Transparent)
+            .blockColor(this.store.darkMode ? '#F4F6FA' : '#FFFFFF')
+            .blockBorderColor(this.store.accent())
+            .blockBorderWidth(2)
+            .onChange((value: number, mode: SliderChangeMode) => {
+              const commit = mode === SliderChangeMode.End || mode === SliderChangeMode.Click;
+              this.store.selectTheme(pureThemeIdFromHue(value), commit);
+            })
+        }.width('100%').height(32)
+      }.width('100%')
+    }.width('100%').padding(16).attributeModifier(themedCardSurface(this.store.darkMode, this.store.themeId))
+  }
+  @Builder
   themeSettings() {
     Column({ space: 10 }) {
       Text('显示模式').fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text')).width('100%')
@@ -631,13 +755,16 @@ export struct SettingsView {
     Row({ space: 12 }) {
       Column({ space: 4 }) {
         Text('动态主题效果').fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text'))
-        Text('开启微风动效与轻点互动，关闭后切换为省电静态壁纸').fontSize(13).fontColor($r('app.color.pigo_muted'))
+        Text(isPureTheme(this.store.themeId)
+          ? '纯色基本款默认零动效，切换风格主题时生效'
+          : '开启微风动效与轻点互动，关闭后切换为省电静态壁纸').fontSize(13).fontColor($r('app.color.pigo_muted'))
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
       Toggle({ type: ToggleType.Switch, isOn: this.store.themeMotionEnabled })
         .id('theme-motion-setting').selectedColor(this.store.accent()).accessibilityText('动态主题效果')
         .onChange((enabled: boolean) => { void this.store.setThemeMotionEnabled(enabled); })
     }.width('100%').padding(14).attributeModifier(themedCardSurface(this.store.darkMode, this.store.themeId))
     this.themePreviewCard()
+    this.pureThemeSection()
     Column({ space: 10 }) {
       Row() {
         Text('精选风格主题').fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text')).layoutWeight(1)
@@ -687,6 +814,17 @@ export struct SettingsView {
         .id('live-view-setting').selectedColor(this.store.accent()).accessibilityText('任务实况窗')
         .onChange((enabled: boolean) => { void this.store.setLiveViewsEnabled(enabled); })
     }.width('100%').padding(14).attributeModifier(themedCardSurface(this.store.darkMode, this.store.themeId))
+  }
+  private pureHueSpectrumStops(): [ResourceColor, number][] {
+    return [
+      [pureSwatchForHue(0, this.store.darkMode), 0],
+      [pureSwatchForHue(60, this.store.darkMode), 0.17],
+      [pureSwatchForHue(120, this.store.darkMode), 0.33],
+      [pureSwatchForHue(180, this.store.darkMode), 0.5],
+      [pureSwatchForHue(240, this.store.darkMode), 0.67],
+      [pureSwatchForHue(300, this.store.darkMode), 0.83],
+      [pureSwatchForHue(359, this.store.darkMode), 1]
+    ];
   }
   private paletteFor(style: ThemeStyle): ThemePalette {
     return this.store.darkMode ? style.dark : style.light;

@@ -41,7 +41,7 @@ import { ScheduleJob, RunMessage, scheduleTime, parseScheduleTime, isCurrentSche
 import { ModelOption, BridgeEndpoint, SessionState, SessionRow, ChatMessage, DraftAttachment,
   UploadedAttachment, LiveTool, ToolDetails, CommandRow, ReceivedFilePreview,
   PendingInteraction, RunningRow, WorkspaceRow, BridgeReply,
-  AgentInfo, OptimisticMessage, Payload, QueuedSteering, BridgeFailure } from './PiGoTypes';
+  AgentInfo, OptimisticMessage, Payload, QueuedSteering, BridgeFailure, WorkspaceAction, WorkspaceActionFile } from './PiGoTypes';
 import { USB_ADDRESS, SPLIT_WINDOW_WIDTH, SHORT_WINDOW_HEIGHT, LIVE_VIEW_SETTING } from './PiGoConstants';
 import { SidebarRows } from './SidebarRows';
 import { buildWidgetSnapshot, InboxWidget } from '../InboxWidget';
@@ -165,6 +165,9 @@ export class PiGoPageStore {
   @Trace agents: AgentInfo[] = [];
   @Trace projects: string[] = [];
   @Trace workspaces: WorkspaceRow[] = [];
+  @Trace workspaceActions: WorkspaceAction[] = [];
+  private workspaceActionsCwd: string = '';
+  private workspaceActionsSeq: number = 0;
   @Trace workspacePages: WorkspacePage[] = [];
   @Trace sessionNextCursor?: number = undefined;
   @Trace base: string = '';
@@ -250,6 +253,7 @@ export class PiGoPageStore {
     this.connection.watchNetwork((): void => { this.onNetworkChange(); });
     void this.restoreChain.then(() => {
       this.scheduleController.queueScheduleSync(true);
+      if (this.session.workspaceCwd) void this.loadWorkspaceActions(this.session.workspaceCwd, true);
       this.runCenter.queueRunSync(450);
       void this.runCenter.consumePushLaunch();
       this.onInboxFormLaunch();
@@ -772,6 +776,8 @@ export class PiGoPageStore {
       updateCachedSessionTitle: (id: string, name?: string): void => this.updateCachedSessionTitle(id, name),
       workspaceChanged: (): void => {
         this.fileController.resetFileTree();
+    this.workspaceActions = [];
+    this.workspaceActionsCwd = '';
         if (this.showFiles) { this.showFiles = false; this.activeTab = 'tasks'; }
       },
       showChat: (): void => {
@@ -1005,6 +1011,8 @@ export class PiGoPageStore {
     this.offlineDismissed = false;
     this.fileController.closeFileEditor();
     this.fileController.resetFileTree();
+    this.workspaceActions = [];
+    this.workspaceActionsCwd = '';
     this.session.sessionName = '';
     this.session.liveText = '';
     this.session.liveThinking = '';
@@ -1404,6 +1412,70 @@ export class PiGoPageStore {
     this.session.status = '';
     this.fileController.showDirectory(this.session.workspaceCwd);
     return true;
+  }
+
+  private sanitizeWorkspaceActions(raw: WorkspaceAction[]): WorkspaceAction[] {
+    const items: WorkspaceAction[] = [];
+    for (let i = 0; i < raw.length && items.length < 12; i++) {
+      const entry = raw[i];
+      if (!entry) continue;
+      const label = typeof entry.label === 'string' ? entry.label.trim().slice(0, 32) : '';
+      const prompt = typeof entry.prompt === 'string' ? entry.prompt.replace(/\r\n?/g, '\n').slice(0, 2000) : '';
+      if (!label || !prompt.trim()) continue;
+      const mode = entry.mode === 'send' ? 'send' : 'fill';
+      const id = typeof entry.id === 'string' && entry.id.trim() ? entry.id.trim().slice(0, 48) : `action-${items.length + 1}`;
+      items.push({ id: id, label: label, prompt: prompt, mode: mode });
+    }
+    return items;
+  }
+
+  private parseWorkspaceActionsText(text: string): WorkspaceAction[] {
+    try {
+      const parsed = JSON.parse(text) as WorkspaceActionFile | WorkspaceAction[];
+      const raw = Array.isArray(parsed) ? parsed : (Array.isArray(parsed?.actions) ? parsed.actions : []);
+      return this.sanitizeWorkspaceActions(raw);
+    } catch {
+      return [];
+    }
+  }
+
+  async loadWorkspaceActions(cwd: string, force: boolean = false): Promise<void> {
+    const target = cwd.trim();
+    if (!target || !this.session.reachable || !this.isPaired) {
+      this.workspaceActionsSeq += 1;
+      this.workspaceActionsCwd = '';
+      this.workspaceActions = [];
+      return;
+    }
+    if (!force && this.workspaceActionsCwd === target) return;
+    const seq = ++this.workspaceActionsSeq;
+    this.workspaceActionsCwd = target;
+    let items: WorkspaceAction[] = [];
+    try {
+      const reply = await this.request('/files/actions', { cwd: target });
+      items = Array.isArray(reply.actions) ? this.sanitizeWorkspaceActions(reply.actions) : [];
+    } catch {
+      // Fallback for older brokers that do not expose /files/actions yet.
+      try {
+        const preview = await this.request('/files/read', { cwd: target, path: '.pi-go/actions.json' });
+        items = typeof preview.text === 'string' ? this.parseWorkspaceActionsText(preview.text) : [];
+      } catch {
+        items = [];
+      }
+    }
+    if (seq !== this.workspaceActionsSeq || this.session.workspaceCwd !== target) return;
+    this.workspaceActions = items;
+  }
+
+  runWorkspaceAction(action: WorkspaceAction): void {
+    if (!action || this.session.busy || this.session.openingSession || !this.session.currentId) return;
+    this.voiceComposer.state.voiceMode = false;
+    this.voiceComposer.state.liveVoiceText = '';
+    this.session.draft = action.prompt;
+    this.toolCmd.syncCommandPalette();
+    if (action.mode === 'send' && this.session.reachable && this.session.idle && !this.session.pendingSend) {
+      void this.sessionActions.send();
+    }
   }
 
   fileBack(): void {
@@ -1844,10 +1916,11 @@ export class PiGoPageStore {
 
   themeCanvas(): string { return this.palette().canvas; }
 
-  selectTheme(id: string): void {
+  selectTheme(id: string, commit: boolean = true): void {
     this.appearanceNotice = '';
     this.themeId = id;
     appUiState().themeId = id;
+    if (!commit) return;
     void this.saveSetting(SYNC_THEME, id).catch(() => { this.appearanceNotice = '未能保存主题配色。'; });
     this.accountSync.writeCloudRow({ key: SYNC_THEME, payload: id });
   }

@@ -1,5 +1,5 @@
 import { unboundAction } from './ComponentAction';
-import { ThemePalette, themePalette } from '../Appearance';
+import { ThemePalette, isPureTheme, themePalette } from '../Appearance';
 import { DeepSeaScene } from './DeepSeaScene';
 import { InkScene } from './InkScene';
 import { SaharaScene } from './SaharaScene';
@@ -45,128 +45,134 @@ export struct ThemeBackdrop {
 
   build() {
     Stack() {
-      Column()
-        .width('100%').height('100%')
-        .radialGradient({
-          center: ['16%', '10%'],
-          radius: '78%',
-          colors: [[this.palette().auraTop, 0], ['#00000000', 1]]
-        })
-      Column()
-        .width('100%').height('100%')
-        .radialGradient({
-          center: ['86%', '86%'],
-          radius: '74%',
-          colors: [[this.palette().auraBottom, 0], ['#00000000', 1]]
-        })
-      if (!this.motionEnabled) {
-        Image(this.staticThemeWallpaper())
+      if (isPureTheme(this.themeId)) {
+        Column()
           .width('100%').height('100%')
-          .objectFit(ImageFit.Cover)
-          .opacity(this.dimmed
-            ? (this.darkMode ? 0.56 : 0.60)
-            : (this.darkMode ? 0.90 : 0.94))
-        if (this.dimmed) {
-          Column()
-            .width('100%').height('100%')
-            .linearGradient({ angle: 90, colors: this.themeVeilStops() })
-        }
-      } else if (this.themeId === 'graphite') {
-        InkScene({
-          darkMode: this.darkMode,
-          dimmed: this.dimmed,
-          active: this.visible,
-          burstSeq: this.burstSeq,
-          burstKind: this.burstKind,
-          tapSeq: this.bloomSeq,
-          tapX: this.bloomX,
-          tapY: this.bloomY,
-          sceneOpacity: this.dimmed
-            ? (this.darkMode ? 0.56 : 0.60)
-            : (this.darkMode ? 0.90 : 0.94)
-        })
-        if (this.dimmed) {
-          Column()
-            .width('100%').height('100%')
-            .linearGradient({ angle: 90, colors: this.themeVeilStops() })
-        }
-      } else if (this.themeId === 'sunset') {
-        SunsetScene({
-          darkMode: this.darkMode,
-          dimmed: this.dimmed,
-          active: this.visible,
-          burstSeq: this.burstSeq,
-          burstKind: this.burstKind,
-          tapSeq: this.bloomSeq,
-          tapX: this.bloomX,
-          tapY: this.bloomY,
-          sceneOpacity: this.dimmed
-            ? (this.darkMode ? 0.56 : 0.60)
-            : (this.darkMode ? 0.90 : 0.94)
-        })
-        if (this.dimmed) {
-          Column()
-            .width('100%').height('100%')
-            .linearGradient({ angle: 90, colors: this.themeVeilStops() })
-        }
-      } else if (this.themeId === 'jellyfish') {
-        DeepSeaScene({
-          darkMode: this.darkMode,
-          dimmed: this.dimmed,
-          active: this.visible,
-          burstSeq: this.burstSeq,
-          burstKind: this.burstKind,
-          tapSeq: this.bloomSeq,
-          tapX: this.bloomX,
-          tapY: this.bloomY,
-          sceneOpacity: this.dimmed
-            ? (this.darkMode ? 0.62 : 0.66)
-            : (this.darkMode ? 0.94 : 0.96)
-        })
-        if (this.dimmed) {
-          Column()
-            .width('100%').height('100%')
-            .linearGradient({ angle: 90, colors: this.themeVeilStops() })
-        }
-      } else if (this.themeId === 'sahara') {
-        SaharaScene({
-          darkMode: this.darkMode,
-          dimmed: this.dimmed,
-          active: this.visible,
-          burstSeq: this.burstSeq,
-          burstKind: this.burstKind,
-          tapSeq: this.bloomSeq,
-          tapX: this.bloomX,
-          tapY: this.bloomY,
-          sceneOpacity: this.dimmed
-            ? (this.darkMode ? 0.56 : 0.60)
-            : (this.darkMode ? 0.92 : 0.95)
-        })
-        if (this.dimmed) {
-          Column()
-            .width('100%').height('100%')
-            .linearGradient({ angle: 90, colors: this.themeVeilStops() })
-        }
+          .backgroundColor(this.palette().canvas)
       } else {
-        SakuraScene({
-          darkMode: this.darkMode,
-          dimmed: this.dimmed,
-          active: this.visible,
-          girlTapSeq: this.girlTapSeq,
-          celebrateSeq: this.celebrateSeq,
-          burstSeq: this.burstSeq,
-          burstKind: this.burstKind,
-          bloomSeq: this.bloomSeq,
-          bloomX: this.bloomX,
-          bloomY: this.bloomY,
-          sceneOpacity: this.dimmed
-            ? (this.darkMode ? 0.56 : 0.60)
-            : (this.darkMode ? 0.88 : 0.92)
-        })
-        if (this.dimmed) {
-          Column()
+        Column()
+          .width('100%').height('100%')
+          .radialGradient({
+            center: ['16%', '10%'],
+            radius: '78%',
+            colors: [[this.palette().auraTop, 0], ['#00000000', 1]]
+          })
+        Column()
+          .width('100%').height('100%')
+          .radialGradient({
+            center: ['86%', '86%'],
+            radius: '74%',
+            colors: [[this.palette().auraBottom, 0], ['#00000000', 1]]
+          })
+        if (!this.motionEnabled) {
+          Image(this.staticThemeWallpaper())
             .width('100%').height('100%')
-            .linearGradient({ angle: 90, colors: this.themeVeilStops() })
+            .objectFit(ImageFit.Cover)
+            .opacity(this.dimmed
+              ? (this.darkMode ? 0.56 : 0.60)
+              : (this.darkMode ? 0.90 : 0.94))
+          if (this.dimmed) {
+            Column()
+              .width('100%').height('100%')
+              .linearGradient({ angle: 90, colors: this.themeVeilStops() })
+          }
+        } else if (this.themeId === 'graphite') {
+          InkScene({
+            darkMode: this.darkMode,
+            dimmed: this.dimmed,
+            active: this.visible,
+            burstSeq: this.burstSeq,
+            burstKind: this.burstKind,
+            tapSeq: this.bloomSeq,
+            tapX: this.bloomX,
+            tapY: this.bloomY,
+            sceneOpacity: this.dimmed
+              ? (this.darkMode ? 0.56 : 0.60)
+              : (this.darkMode ? 0.90 : 0.94)
+          })
+          if (this.dimmed) {
+            Column()
+              .width('100%').height('100%')
+              .linearGradient({ angle: 90, colors: this.themeVeilStops() })
+          }
+        } else if (this.themeId === 'sunset') {
+          SunsetScene({
+            darkMode: this.darkMode,
+            dimmed: this.dimmed,
+            active: this.visible,
+            burstSeq: this.burstSeq,
+            burstKind: this.burstKind,
+            tapSeq: this.bloomSeq,
+            tapX: this.bloomX,
+            tapY: this.bloomY,
+            sceneOpacity: this.dimmed
+              ? (this.darkMode ? 0.56 : 0.60)
+              : (this.darkMode ? 0.90 : 0.94)
+          })
+          if (this.dimmed) {
+            Column()
+              .width('100%').height('100%')
+              .linearGradient({ angle: 90, colors: this.themeVeilStops() })
+          }
+        } else if (this.themeId === 'jellyfish') {
+          DeepSeaScene({
+            darkMode: this.darkMode,
+            dimmed: this.dimmed,
+            active: this.visible,
+            burstSeq: this.burstSeq,
+            burstKind: this.burstKind,
+            tapSeq: this.bloomSeq,
+            tapX: this.bloomX,
+            tapY: this.bloomY,
+            sceneOpacity: this.dimmed
+              ? (this.darkMode ? 0.62 : 0.66)
+              : (this.darkMode ? 0.94 : 0.96)
+          })
+          if (this.dimmed) {
+            Column()
+              .width('100%').height('100%')
+              .linearGradient({ angle: 90, colors: this.themeVeilStops() })
+          }
+        } else if (this.themeId === 'sahara') {
+          SaharaScene({
+            darkMode: this.darkMode,
+            dimmed: this.dimmed,
+            active: this.visible,
+            burstSeq: this.burstSeq,
+            burstKind: this.burstKind,
+            tapSeq: this.bloomSeq,
+            tapX: this.bloomX,
+            tapY: this.bloomY,
+            sceneOpacity: this.dimmed
+              ? (this.darkMode ? 0.56 : 0.60)
+              : (this.darkMode ? 0.92 : 0.95)
+          })
+          if (this.dimmed) {
+            Column()
+              .width('100%').height('100%')
+              .linearGradient({ angle: 90, colors: this.themeVeilStops() })
+          }
+        } else {
+          SakuraScene({
+            darkMode: this.darkMode,
+            dimmed: this.dimmed,
+            active: this.visible,
+            girlTapSeq: this.girlTapSeq,
+            celebrateSeq: this.celebrateSeq,
+            burstSeq: this.burstSeq,
+            burstKind: this.burstKind,
+            bloomSeq: this.bloomSeq,
+            bloomX: this.bloomX,
+            bloomY: this.bloomY,
+            sceneOpacity: this.dimmed
+              ? (this.darkMode ? 0.56 : 0.60)
+              : (this.darkMode ? 0.88 : 0.92)
+          })
+          if (this.dimmed) {
+            Column()
+              .width('100%').height('100%')
+              .linearGradient({ angle: 90, colors: this.themeVeilStops() })
+          }
         }
       }
     }.width('100%').height(this.windowHeight).position({ x: 0, y: 0 }).hitTestBehavior(HitTestMode.None)
