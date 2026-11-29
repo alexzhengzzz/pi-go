@@ -51,6 +51,13 @@ test('DeepSeek Harness (dsh acp) sessions work end-to-end through daemon and bro
   const workspace = join(root, 'workspace');
   await Promise.all([agentDir, dshHome, ipc, workspace].map((path) => mkdir(path, { recursive: true, mode: 0o700 })));
   await writeFile(join(dshHome, '.credentials.yaml'), 'deepseek: fake\n');
+  const fakeProfile = join(dshHome, 'profiles', 'acp');
+  await mkdir(fakeProfile, { recursive: true });
+  await writeFile(join(fakeProfile, 'package.json'), JSON.stringify({
+    name: 'dsh-profile-acp', private: true,
+    dependencies: { 'dsh-purge-community': '1.7.25' },
+    dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-acp-app', 'dsh-purge-community'] } },
+  }));
 
   // The session- prefix is used by dsh headless and must remain resumable.
   const seededId = 'session-4bdf30bf-4900-4bb6-8209-719df814ff2d';
@@ -130,7 +137,8 @@ test('DeepSeek Harness (dsh acp) sessions work end-to-end through daemon and bro
   assert.equal(opened.status, 200, JSON.stringify(opened));
   assert.equal(opened.data.session.agent, 'dsh');
   assert.equal(opened.data.session.capabilities.images, false);
-  assert.equal(opened.data.session.capabilities.commands, false);
+  assert.equal(opened.data.session.capabilities.commands, true);
+  assert.equal(opened.data.session.purge, false);
   assert.deepEqual(opened.data.messages.map((message) => message.text), ['第一轮 dsh 提问', '第一轮 dsh 回答']);
 
   const sent = await post('/prompt', { id: seededId, requestId: 'req-dsh-1', text: '你好 DSH', mode: 'send' });
@@ -156,6 +164,36 @@ test('DeepSeek Harness (dsh acp) sessions work end-to-end through daemon and bro
   assert.equal(switched.status, 200, JSON.stringify(switched));
   assert.equal(switched.data.current.id, proId);
   assert.equal(switched.data.current.thinkingLevel, 'max');
+
+  // Purge is installed but defaults off. Pi Go exposes local ACP-safe slash
+  // commands and restarts only the DSH ACP process when the switch changes.
+  const commands = await get('/commands');
+  assert.equal(commands.data.commands.some((command) => command.name === 'purge'), true);
+  assert.equal(commands.data.commands.some((command) => command.name === 'pu'), true);
+  const purgePatch = join(dshHome, 'pi-go-purge.acp.yml');
+  let expectedMessages = 4;
+  for (const [action, expectedText, enabled] of [
+    ['status', '破甲当前已关闭', false],
+    ['on', '破甲已开启', true],
+    ['off', '破甲已关闭', false],
+  ]) {
+    const response = await post('/prompt', {
+      id: seededId, requestId: `req-purge-${action}`, text: `/purge ${action}`, mode: 'send',
+    });
+    assert.equal(response.status, 202, JSON.stringify(response));
+    expectedMessages += 2;
+    let commandChat;
+    for (let i = 0; i < 80; i += 1) {
+      commandChat = (await get('/chat')).data;
+      if (commandChat.session?.idle && commandChat.messages?.length >= expectedMessages) break;
+      await new Promise((resolve) => setTimeout(resolve, 60));
+    }
+    assert.match(commandChat.messages.at(-1).text, new RegExp(expectedText));
+    assert.equal(commandChat.session.purge, enabled);
+    assert.match(await readFile(purgePatch, 'utf8'), new RegExp(`enabled: ${enabled}`));
+  }
+  const alias = await post('/prompt', { id: seededId, requestId: 'req-pu-status', text: '/pu status', mode: 'send' });
+  assert.equal(alias.status, 202, JSON.stringify(alias));
 
   let agents;
   for (let i = 0; i < 40; i += 1) {

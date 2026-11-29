@@ -7,7 +7,6 @@ import { InboxRun, runStatus } from '../RunResults';
 import { RunningRow } from '../model/PiGoTypes';
 import { headerSymbol } from './HeaderSymbol';
 import { runStatusInk, runStatusMark } from './RunStatusMark';
-import { ActionBoardView } from './ActionBoardView';
 
 interface FeedEntry {
   key: string;
@@ -69,7 +68,6 @@ function feedAction() {
 @ComponentV2
 export struct InboxFeedPanel {
   @Param @Require store: PiGoPageStore;
-  @Local private section: string = 'feed';
   @Local private activeFilter: string = 'all';
   @Local private selectedRunKeys: string[] = [];
   @Local private refreshing: boolean = false;
@@ -253,43 +251,10 @@ export struct InboxFeedPanel {
     return 'Agent 运行结果、定时任务汇报与本机提醒会按时间汇聚在这里。';
   }
 
-  @Builder
-  topSectionSwitcher() {
-    Row({ space: 6 }) {
-      Button('动态', { type: ButtonType.Normal })
-        .layoutWeight(1).height(34).borderRadius(10)
-        .fontSize(13).fontWeight(this.section === 'feed' ? FontWeight.Bold : FontWeight.Medium)
-        .fontColor(this.section === 'feed' ? this.store.accentForeground() : $r('app.color.pigo_text'))
-        .backgroundColor(this.section === 'feed' ? this.store.accent() : Color.Transparent)
-        .onClick(() => { this.section = 'feed'; })
-      Button(this.store.actionTasks.openTaskCount() > 0
-        ? `事项 (${this.store.actionTasks.openTaskCount()})`
-        : '事项', { type: ButtonType.Normal })
-        .layoutWeight(1).height(34).borderRadius(10)
-        .fontSize(13).fontWeight(this.section === 'actions' ? FontWeight.Bold : FontWeight.Medium)
-        .fontColor(this.section === 'actions' ? this.store.accentForeground() : $r('app.color.pigo_text'))
-        .backgroundColor(this.section === 'actions' ? this.store.accent() : Color.Transparent)
-        .onClick(() => {
-          this.section = 'actions';
-          this.resetRunSelection();
-          void this.store.actionTasks.syncAll();
-        })
-    }.width('100%').padding(3).borderRadius(12)
-      .backgroundColor($r('app.color.pigo_control'))
-  }
-
   build() {
-    Column() {
-      Row() {
-        this.topSectionSwitcher()
-      }.width('100%').padding({ left: 16, right: 16, top: this.store.topContentClearance() + 4, bottom: 6 })
-
-      if (this.section === 'actions') {
-        ActionBoardView({ store: this.store }).layoutWeight(1)
-      } else {
-        Stack({ alignContent: Alignment.Bottom }) {
-          Refresh({ refreshing: $$this.refreshing }) {
-            List({ space: 10 }) {
+    Stack({ alignContent: Alignment.Bottom }) {
+      Refresh({ refreshing: $$this.refreshing }) {
+        List({ space: 10 }) {
           if (this.store.scheduleController.state.scheduleError || (!this.store.residentComputerId && this.store.scheduleController.state.scheduleOffline.length)) {
             ListItem() {
               Row({ space: 8 }) {
@@ -344,7 +309,7 @@ export struct InboxFeedPanel {
             }
           }
         }.width('100%').height('100%').scrollBar(BarState.Off).edgeEffect(EdgeEffect.Spring)
-          .contentStartOffset(4)
+          .contentStartOffset(this.store.topContentClearance() + 6)
           .contentEndOffset(this.store.bottomContentClearance() + 56)
           .padding({ left: 16, right: 16 })
           .onDidScroll((_xOffset: number, yOffset: number) => {
@@ -368,12 +333,10 @@ export struct InboxFeedPanel {
       }.width('100%').height('100%')
         .onRefreshing(() => { this.triggerRefresh(); })
 
-          if (this.store.inboxSelecting) {
-            this.runSelectionActions()
-          } else {
-            this.floatingFilterPill()
-          }
-        }.width('100%').layoutWeight(1)
+      if (this.store.inboxSelecting) {
+        this.runSelectionActions()
+      } else {
+        this.floatingFilterPill()
       }
     }.width('100%').height('100%')
   }

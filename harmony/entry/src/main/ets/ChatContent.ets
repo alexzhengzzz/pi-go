@@ -5,6 +5,7 @@ import {
   isTaskDraftLanguage,
   parseActionTaskDraft,
   quadrantColorHex,
+  quadrantShortLabel,
   quadrantTintHex,
 } from './ActionTasks';
 
@@ -193,7 +194,7 @@ export struct ChatContent {
       Column({ space: 6 }) {
         ForEach(draft.items.slice(0, 4), (item: ActionDraftItem) => {
           Row({ space: 6 }) {
-            Text(item.quadrant).fontSize(10).fontWeight(FontWeight.Bold)
+            Text(quadrantShortLabel(item.quadrant)).fontSize(10).fontWeight(FontWeight.Bold)
               .fontColor(quadrantColorHex(item.quadrant))
               .backgroundColor(quadrantTintHex(item.quadrant, this.darkMode))
               .padding({ left: 6, right: 6, top: 2, bottom: 2 }).borderRadius(5)

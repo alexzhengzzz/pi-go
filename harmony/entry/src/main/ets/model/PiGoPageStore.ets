@@ -215,6 +215,7 @@ export class PiGoPageStore {
   unsubscribeVault?: () => void = undefined;
 
   onBackPress(): boolean {
+    if (this.actionTasks.state.draftVisible) { this.actionTasks.closeDraft(); return true; }
     if (this.fileController.state.markdownTableReader) { this.fileController.closeMarkdownTableReader(); return true; }
     if (this.runCenter.state.reviewedRun) { this.runCenter.backFromRunResult(); return true; }
     if (this.fileController.state.textFilePreview) {
@@ -2687,6 +2688,7 @@ export class PiGoPageStore {
 
   tabSymbol(tab: string, selected: boolean): Resource {
     if (tab === 'inbox') return $r('sys.symbol.bell');
+    if (tab === 'actions') return selected ? $r('sys.symbol.checkmark_circle_fill') : $r('sys.symbol.checkmark_circle');
     if (tab === 'tasks') return selected ? $r('sys.symbol.message_fill') : $r('sys.symbol.message');
     if (tab === 'pending') return selected ? $r('sys.symbol.play_circle_fill') : $r('sys.symbol.play_circle');
     return selected ? $r('sys.symbol.person_fill') : $r('sys.symbol.person');
@@ -2697,7 +2699,7 @@ export class PiGoPageStore {
   }
 
   rootTabs(): string[] {
-    return this.isPaired ? ['inbox', 'tasks', 'pending', 'mine'] : ['inbox', 'mine'];
+    return this.isPaired ? ['inbox', 'actions', 'tasks', 'pending', 'mine'] : ['inbox', 'mine'];
   }
 
   activeTabIndex(): number {
@@ -2733,6 +2735,9 @@ export class PiGoPageStore {
       this.scheduleController.queueScheduleSync(true);
       this.runCenter.queueRunSync(0);
       void this.loadSessionStatus();
+    } else if (tab === 'actions') {
+      this.actionTasks.state.postCommitBanner = '';
+      void this.actionTasks.syncAll();
     } else if (tab === 'pending') {
       void this.loadSessionStatus();
       if (this.residentComputerId) this.queueComputerRefresh();

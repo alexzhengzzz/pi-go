@@ -87,17 +87,24 @@ export function nextQuadrant(current: ActionQuadrant): ActionQuadrant {
 }
 
 export function quadrantShortLabel(q: ActionQuadrant): string {
-  if (q === 'Q1') return 'Q1 重要紧急';
-  if (q === 'Q2') return 'Q2 重要不紧急';
-  if (q === 'Q3') return 'Q3 紧急不重要';
-  return 'Q4 暂缓待定';
+  if (q === 'Q1') return '重要紧急';
+  if (q === 'Q2') return '重要不急';
+  if (q === 'Q3') return '紧急不重';
+  return '暂缓待定';
+}
+
+export function quadrantHint(q: ActionQuadrant): string {
+  if (q === 'Q1') return '立即推进';
+  if (q === 'Q2') return '排期推进';
+  if (q === 'Q3') return '委托跟进';
+  return '暂缓/不做';
 }
 
 export function quadrantTitle(q: ActionQuadrant): string {
-  if (q === 'Q1') return 'Q1 · 重要且紧急';
-  if (q === 'Q2') return 'Q2 · 重要不紧急';
-  if (q === 'Q3') return 'Q3 · 不重要但紧急';
-  return 'Q4 · 不重要不紧急';
+  if (q === 'Q1') return '重要且紧急 · 立即推进';
+  if (q === 'Q2') return '重要不紧急 · 排期推进';
+  if (q === 'Q3') return '紧急不重要 · 委托跟进';
+  return '不重要不紧急 · 暂缓';
 }
 
 export function quadrantColorHex(q: ActionQuadrant): string {

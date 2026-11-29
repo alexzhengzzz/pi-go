@@ -15,6 +15,7 @@ import { ChatTranscript } from '../components/ChatTranscript';
 import { MarkdownTableReaderPage, TextFilePreviewPage, WorkspaceFileEditor } from '../components/FilePreviewPages';
 import { headerSymbol } from '../components/HeaderSymbol';
 import { InboxFeedPanel } from '../components/InboxFeedPanel';
+import { ActionBoardView } from '../components/ActionBoardView';
 import { ActionDraftOverlay } from '../components/ActionDraftOverlay';
 import { bannerTransition, drawerSlideTransition, modalFadeTransition, pagePushTransition, subPageTransition } from '../components/PageTransitions';
 import { RunResultView } from '../components/RunResultView';
@@ -53,6 +54,7 @@ struct RootTabBarItem {
   @Computed
   get badgeCount(): number {
     if (this.tab === 'inbox') return this.store.inboxBadgeCount();
+    if (this.tab === 'actions') return this.store.actionTasks.openTaskCount();
     return 0;
   }
 
@@ -71,7 +73,7 @@ struct RootTabBarItem {
             .padding({ left: 2, right: 2 }).backgroundColor(this.store.accent()).borderRadius(7)
         }
       }.width(48).height(25)
-      Text(this.tab === 'inbox' ? '动态' : this.tab === 'tasks' ? '会话' : this.tab === 'pending' ? '自动化' : '我的')
+      Text(this.tab === 'inbox' ? '动态' : this.tab === 'actions' ? '事项' : this.tab === 'tasks' ? '会话' : this.tab === 'pending' ? '自动化' : '我的')
         .fontSize(11).fontWeight(this.store.activeTab === this.tab ? FontWeight.Bold : FontWeight.Medium)
         .fontColor(this.store.activeTab === this.tab ? this.store.accent() : $r('app.color.pigo_muted'))
     }.id(`tab-${this.tab}`).width('100%').height('100%').justifyContent(FlexAlign.Center)
@@ -223,6 +225,55 @@ struct Index {
   }
 
   @Builder
+  actionsHeader() {
+    Row({ space: 12 }) {
+      if (this.store.isPaired && !this.store.dockedSessions()) {
+        Button({ type: ButtonType.Normal }) {
+          headerSymbol($r('sys.symbol.line_2_horizontal'), $r('app.color.pigo_text'), 20)
+        }.id('actions-history').headerAction().attributeModifier(immersiveSurface(this.store.darkMode))
+          .accessibilityText('打开会话抽屉').enabled(!this.store.session.busy)
+          .onClick(() => { this.store.setDrawer(true); })
+      }
+      Column({ space: 2 }) {
+        Text('事项').fontSize(24).fontWeight(FontWeight.Bold).fontColor($r('app.color.pigo_text'))
+        if (this.store.isPaired) {
+          Text(this.store.actionTasks.openTaskCount() > 0
+            ? `${this.store.actionTasks.openTaskCount()} 项待跟进 · 下拉刷新`
+            : '全部已闭环 · 下拉刷新')
+            .fontSize(12).fontColor($r('app.color.pigo_muted')).maxLines(1)
+        }
+      }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+      if (this.store.isPaired) {
+        Row({ space: 8 }) {
+          Button({ type: ButtonType.Normal }) {
+            headerSymbol(
+              this.store.actionTasks.state.showCompleted ? $r('sys.symbol.checkmark_circle_fill') : $r('sys.symbol.checkmark_circle'),
+              this.store.actionTasks.state.showCompleted ? this.store.accent() : $r('app.color.pigo_text'),
+              19
+            )
+          }.id('actions-toggle-done').headerAction().attributeModifier(immersiveSurface(this.store.darkMode))
+            .accessibilityText(this.store.actionTasks.state.showCompleted ? '隐藏已闭环' : '显示已闭环')
+            .onClick(() => {
+              this.store.actionTasks.state.showCompleted = !this.store.actionTasks.state.showCompleted;
+            })
+          Button({ type: ButtonType.Normal }) {
+            headerSymbol($r('sys.symbol.plus'), this.store.accent(), 20)
+          }.id('actions-new').headerAction().attributeModifier(immersiveSurface(this.store.darkMode))
+            .accessibilityText('新建事项')
+            .onClick(() => {
+              this.store.actionTasks.openManualDraft(this.store.session.workspaceCwd);
+            })
+        }
+      }
+    }.width('100%').height(this.store.headerHeight())
+  }
+
+  @Builder
+  actionsView() {
+    ActionBoardView({ store: this.store })
+  }
+
+  @Builder
   automationHeader() {
     Row({ space: 12 }) {
       if (this.store.isPaired && !this.store.dockedSessions()) {
@@ -370,6 +421,8 @@ struct Index {
         this.mineHeader()
       } else if (this.store.activeTab === 'inbox') {
         this.inboxHeader()
+      } else if (this.store.activeTab === 'actions') {
+        this.actionsHeader()
       } else if (this.store.activeTab === 'pending') {
         this.automationHeader()
       } else {
@@ -834,6 +887,8 @@ struct Index {
                   this.welcome()
                 } else if (tab === 'inbox') {
                   this.inboxView()
+                } else if (tab === 'actions') {
+                  this.actionsView()
                 } else if (tab === 'pending') {
                   this.taskView()
                 } else {
@@ -1061,6 +1116,28 @@ struct Index {
           selectAgent: (agent: string): void => { this.store.sessionActions.creation.newSessionAgent = agent; this.store.sessionActions.creation.newSessionError = ''; },
           createSession: (): Promise<void> => this.store.sessionActions.createSession()
         })
+      }
+      if (this.store.actionTasks.state.postCommitBanner && this.store.activeTab !== 'actions' && !this.store.actionTasks.state.draftVisible) {
+        Row({ space: 10 }) {
+          SymbolGlyph($r('sys.symbol.checkmark_circle_fill')).fontSize(18).fontColor([this.store.accent()])
+          Text(this.store.actionTasks.state.postCommitBanner)
+            .fontSize(13).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text')).layoutWeight(1)
+          Button('去查看 →', { type: ButtonType.Normal })
+            .height(28).padding({ left: 10, right: 10 }).borderRadius(14)
+            .fontSize(12).fontWeight(FontWeight.Bold)
+            .fontColor(this.store.accentForeground()).backgroundColor(this.store.accent())
+            .onClick(() => {
+              this.store.actionTasks.state.postCommitBanner = '';
+              this.store.selectRootTab('actions');
+            })
+          Button({ type: ButtonType.Normal }) {
+            SymbolGlyph($r('sys.symbol.xmark')).fontSize(13).fontColor([$r('app.color.pigo_muted')])
+          }.width(26).height(26).padding(0).backgroundColor(Color.Transparent)
+            .onClick(() => { this.store.actionTasks.state.postCommitBanner = ''; })
+        }.width('92%').padding({ left: 14, right: 10, top: 10, bottom: 10 })
+          .attributeModifier(glassCardSurface(this.store.darkMode, 16, true))
+          .margin({ top: this.store.statusBarHeight + this.store.headerHeight() + 8 })
+          .transition(bannerTransition())
       }
       if (this.store.actionTasks.state.draftVisible) {
         ActionDraftOverlay({ store: this.store })

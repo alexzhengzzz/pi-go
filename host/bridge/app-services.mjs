@@ -72,7 +72,7 @@ function jobPID(info) {
 export function createAppServices(root) {
   const env = {
     PATH: [...new Set([...(process.env.PATH || '').split(':').filter(Boolean), join(homedir(), '.local', 'bin'),
-      '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'])].join(':'),
+      join(homedir(), '.npm-global', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'])].join(':'),
     TMPDIR: tmpdir(),
     PIGO_PI_BIN: process.env.PIGO_PI_BIN || 'pi',
   };

@@ -22,7 +22,7 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 const [file, label, logs, node, pi, ...args] = process.argv.slice(2);
 const environment = {
-  PATH: [...new Set([dirname(node), dirname(pi), join(homedir(), '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin',
+  PATH: [...new Set([dirname(node), dirname(pi), join(homedir(), '.local', 'bin'), join(homedir(), '.npm-global', 'bin'), '/opt/homebrew/bin', '/usr/local/bin',
     '/usr/bin', '/bin', '/usr/sbin', '/sbin'])].join(':'),
   TMPDIR: tmpdir(),
   PIGO_PI_BIN: pi,

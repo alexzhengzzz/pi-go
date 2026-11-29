@@ -27,8 +27,13 @@ export struct ActionDraftOverlay {
       item.title.trim().length > 0).length;
   }
 
+  private isEditMode(): boolean {
+    return this.store.actionTasks.state.editingTaskId.length > 0;
+  }
+
   private commitLabel(): string {
-    if (this.store.actionTasks.state.saving) return '落盘中...';
+    if (this.store.actionTasks.state.saving) return this.isEditMode() ? '保存中...' : '落盘中...';
+    if (this.isEditMode()) return '保存修改';
     if (this.store.actionTasks.pendingDraft()) return '重试原提交';
     const total = this.validCount();
     const cal = this.calendarCount();
@@ -39,16 +44,16 @@ export struct ActionDraftOverlay {
   @Builder
   draftItemCard(item: ActionDraftItem, index: number) {
     Column({ space: 10 }) {
-      Row({ space: 8 }) {
+      Row({ space: 6 }) {
         Text(`#${index + 1}`).fontSize(12).fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.pigo_muted'))
         Row({ space: 4 }) {
           ForEach(ALL_QUADRANTS, (q: ActionQuadrant) => {
-            Button(q, { type: ButtonType.Normal })
+            Button(quadrantShortLabel(q), { type: ButtonType.Normal })
               .height(26)
-              .padding({ left: 8, right: 8 })
+              .padding({ left: 7, right: 7 })
               .borderRadius(8)
-              .fontSize(12)
+              .fontSize(11)
               .fontWeight(item.quadrant === q ? FontWeight.Bold : FontWeight.Normal)
               .fontColor(item.quadrant === q ? Color.White : quadrantColorHex(q))
               .backgroundColor(item.quadrant === q
@@ -68,11 +73,13 @@ export struct ActionDraftOverlay {
               })
           }, (q: ActionQuadrant) => q)
         }.layoutWeight(1)
-        Button({ type: ButtonType.Normal }) {
-          SymbolGlyph($r('sys.symbol.trash')).fontSize(15).fontColor([$r('app.color.pigo_muted')])
-        }.width(30).height(30).padding(0).borderRadius(8).backgroundColor(Color.Transparent)
-          .accessibilityText('删除事项')
-          .onClick(() => { this.store.actionTasks.removeDraftItem(item.localId); })
+        if (!this.isEditMode()) {
+          Button({ type: ButtonType.Normal }) {
+            SymbolGlyph($r('sys.symbol.trash')).fontSize(15).fontColor([$r('app.color.pigo_muted')])
+          }.width(28).height(28).padding(0).borderRadius(8).backgroundColor(Color.Transparent)
+            .accessibilityText('删除事项')
+            .onClick(() => { this.store.actionTasks.removeDraftItem(item.localId); })
+        }
       }.width('100%').alignItems(VerticalAlign.Center)
 
       TextInput({ text: item.title, placeholder: '事项标题（具体可交付结果）' })
@@ -103,7 +110,7 @@ export struct ActionDraftOverlay {
         .backgroundColor($r('app.color.pigo_control'))
         .borderRadius(10)
         .padding({ left: 10, right: 10, top: 7, bottom: 7 })
-        .constraintSize({ minHeight: 42, maxHeight: 96 })
+        .constraintSize({ minHeight: this.isEditMode() ? 96 : 42, maxHeight: this.isEditMode() ? 220 : 96 })
         .onChange((value: string) => {
           this.store.actionTasks.updateDraftItem(item.localId, (cur: ActionDraftItem): ActionDraftItem => ({
             localId: cur.localId,
@@ -258,24 +265,22 @@ export struct ActionDraftOverlay {
         Column({ space: 2 }) {
           Text(this.store.actionTasks.state.draftTitle || '行动事项草案')
             .fontSize(17).fontWeight(FontWeight.Bold).fontColor($r('app.color.pigo_text')).maxLines(1)
-          Text('点选快改象限、责任人与闭环时间；仅勾选「日程」的条目写入系统日历')
+          Text('点选改象限、责任人与时间；勾选日程才入日历')
             .fontSize(11).fontColor($r('app.color.pigo_muted')).maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-        Button('+ 新增', { type: ButtonType.Normal })
-          .height(32).padding({ left: 10, right: 10 }).borderRadius(16)
-          .fontSize(13).fontWeight(FontWeight.Medium)
-          .fontColor(this.store.accent())
-          .backgroundColor($r('app.color.pigo_control'))
-          .onClick(() => { this.store.actionTasks.addBlankDraftItem(); })
+        if (!this.isEditMode()) {
+          Button('+ 新增', { type: ButtonType.Normal })
+            .height(32).padding({ left: 10, right: 10 }).borderRadius(16)
+            .fontSize(13).fontWeight(FontWeight.Medium)
+            .fontColor(this.store.accent())
+            .backgroundColor($r('app.color.pigo_control'))
+            .onClick(() => { this.store.actionTasks.addBlankDraftItem(); })
+        }
       }.width('100%')
         .padding({ left: 16, right: 16, top: this.store.statusBarHeight + 12, bottom: 12 })
         .alignItems(VerticalAlign.Center)
 
-      if (this.store.actionTasks.state.draftComputerName || this.store.actionTasks.state.draftCwd) {
-        Text(`${this.store.actionTasks.state.draftComputerName} · ${this.store.actionTasks.state.draftCwd}`)
-          .fontSize(12).fontColor($r('app.color.pigo_muted')).width('100%').padding({ left: 16, right: 16 })
-      }
       if (this.store.actionTasks.state.draftError) {
         Text(this.store.actionTasks.state.draftError)
           .fontSize(13).fontColor($r('app.color.pigo_error'))
@@ -292,7 +297,38 @@ export struct ActionDraftOverlay {
         .padding({ left: 16, right: 16, top: 4, bottom: 16 })
         .edgeEffect(EdgeEffect.Spring)
 
+      if (this.isEditMode()) {
+        Row({ space: 8 }) {
+          Button('+1天', { type: ButtonType.Normal })
+            .height(32).padding({ left: 12, right: 12 }).borderRadius(10)
+            .fontSize(12).fontColor($r('app.color.pigo_text')).backgroundColor($r('app.color.pigo_control'))
+            .onClick(() => { void this.store.actionTasks.postponeEditingTask(1); })
+          Button('+3天', { type: ButtonType.Normal })
+            .height(32).padding({ left: 12, right: 12 }).borderRadius(10)
+            .fontSize(12).fontColor($r('app.color.pigo_text')).backgroundColor($r('app.color.pigo_control'))
+            .onClick(() => { void this.store.actionTasks.postponeEditingTask(3); })
+          Blank().layoutWeight(1)
+          Button('进会话跟进', { type: ButtonType.Normal })
+            .height(32).padding({ left: 12, right: 12 }).borderRadius(10)
+            .fontSize(12).fontWeight(FontWeight.Medium)
+            .fontColor(this.store.accent()).backgroundColor($r('app.color.pigo_control'))
+            .onClick(() => { void this.store.actionTasks.followUpEditingTask(); })
+        }.width('100%').padding({ left: 16, right: 16, top: 6, bottom: 4 })
+      }
+
       Row({ space: 10 }) {
+        if (this.isEditMode()) {
+          Button('删除', { type: ButtonType.Normal })
+            .width(88)
+            .height(46)
+            .borderRadius(14)
+            .fontSize(15)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.pigo_error'))
+            .backgroundColor($r('app.color.pigo_control'))
+            .enabled(!this.store.actionTasks.state.saving)
+            .onClick(() => { void this.store.actionTasks.deleteEditingTask(); })
+        }
         Button(this.commitLabel(), { type: ButtonType.Normal })
           .layoutWeight(1)
           .height(46)
