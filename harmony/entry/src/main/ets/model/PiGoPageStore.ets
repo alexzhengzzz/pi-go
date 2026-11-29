@@ -1,4 +1,5 @@
 import { ScreenShare } from '../ScreenShare';
+import { ScreenVoice } from '../ScreenVoice';
 import { SessionActions, SessionActionsHost } from './SessionActions';
 import { SessionViewState, StreamSyncController, StreamSyncHost } from './StreamSyncController';
 import { ShareAttachmentController, ShareAttachmentHost } from './ShareAttachmentController';
@@ -6,12 +7,14 @@ import { VoiceComposerController, VoiceComposerHost } from './VoiceComposerContr
 import { ScheduleController, ScheduleHost } from './ScheduleController';
 import { RunCenterController, RunCenterHost } from './RunCenterController';
 import { ActionTaskController, ActionTaskHost } from './ActionTaskController';
+import { QuickActionController, QuickActionHost } from './QuickActionController';
 import { WorkspaceFileController, WorkspaceFileHost } from './WorkspaceFileController';
 import { SplitPaneController, SplitPaneHost } from './SplitPaneController';
 import { ToolCommandController, ToolCommandHost } from './ToolCommandController';
 import { AccountSyncController, AccountSyncHost } from './AccountSyncController';
 import { RunningSessionPill } from '../components/SessionOverlays';
 import { replySpeechText } from '../ChatContent';
+import { DecisionCard, parseDecisionCard } from '../DecisionCards';
 import { AppUiState, appUiState, windowAppUiState } from '../AppUiState';
 import { entryInstances } from '../EntryInstanceRegistry';
 import { CommandList, CommandState, commandDraft, skillDraft } from './CommandState';
@@ -39,7 +42,7 @@ import { decodePairingBundle, validUsb } from '../PairingCode';
 import { connectionLabel, validCompanion } from '../CompanionCheck';
 import { ComputerSnapshot, ComputerWorkspace, workbenchComputers } from './ComputerWorkspace';
 import { ComputerGroup, computerGroupId, computerGroups, computerGroupTitle, moveComputerConnection, renameComputerGroup } from '../ComputerGroups';
-import { LiveActivitySnapshot, liveActivity } from '../LiveActivity';
+import { LiveActivityController, LiveActivitySnapshot, liveActivity } from '../LiveActivity';
 import { ScheduleJob, RunMessage, scheduleTime, parseScheduleTime, isCurrentScheduleComputer } from '../ScheduledRuns';
 import { ModelOption, BridgeEndpoint, SessionState, SessionRow, ChatMessage, DraftAttachment,
   UploadedAttachment, LiveTool, ToolDetails, CommandRow, ReceivedFilePreview,
@@ -77,8 +80,12 @@ export class PiGoPageStore {
   readonly runCenter: RunCenterController;
   readonly scheduleController: ScheduleController;
   readonly actionTasks: ActionTaskController;
+  readonly quickActions: QuickActionController;
   readonly shareController: ShareAttachmentController;
   readonly screenShare: ScreenShare = new ScreenShare();
+  readonly screenVoice: ScreenVoice = new ScreenVoice();
+  private readonly meetingView: LiveActivityController = new LiveActivityController(18981, 18982);
+  private meetingId: string = '';
   @Trace session: SessionViewState = new SessionViewState();
   readonly streamSync: StreamSyncController;
   readonly split: SplitPaneController;
@@ -97,6 +104,7 @@ export class PiGoPageStore {
   readonly library: Scroller = new Scroller();
   @Trace residentComputerId: string = '';
   @Trace primaryComputerId: string = '';
+  @Trace activeDecisionCard?: DecisionCard = undefined;
   @Trace computerWorkspacePages: ComputerWorkspacePage[] = [];
   @Trace computerSnapshots: ComputerSnapshot[] = [];
   @Trace private expandedComputerSections: string[] = [];
@@ -106,9 +114,15 @@ export class PiGoPageStore {
 
   constructor(appState: AppUiState) {
     this.appState = appState;
+    this.screenShare.onStop = (): void => {
+      this.screenVoice.stop();
+      this.meetingId = '';
+      void this.meetingView.dispose();
+    };
     this.runCenter = new RunCenterController(this.runCenterHost());
     this.scheduleController = new ScheduleController(this.scheduleHost());
     this.actionTasks = new ActionTaskController(this.actionTaskHost());
+    this.quickActions = new QuickActionController(this.quickActionHost());
     this.shareController = new ShareAttachmentController(this.shareAttachmentHost());
     this.streamSync = new StreamSyncController(this.streamSyncHost());
     this.sessionActions = new SessionActions(this.sessionActionsHost());
@@ -224,7 +238,32 @@ export class PiGoPageStore {
   disposed: boolean = false;
   unsubscribeVault?: () => void = undefined;
 
+  openDecisionCard(rawJson: string): void {
+    const parsed = parseDecisionCard(rawJson);
+    if (!parsed) return;
+    this.dismissKeyboard();
+    this.activeDecisionCard = parsed;
+  }
+
+  closeDecisionCard(): void {
+    this.activeDecisionCard = undefined;
+  }
+
+  submitDecision(text: string, sendNow: boolean): void {
+    const clean = text.trim();
+    if (!clean) return;
+    this.activeDecisionCard = undefined;
+    this.voiceComposer.state.voiceMode = false;
+    this.session.draft = clean;
+    this.toolCmd.syncCommandPalette();
+    if (sendNow && this.session.reachable && !!this.session.currentId && !this.session.busy &&
+        !(this.session.pendingSend !== undefined)) {
+      void this.sessionActions.send();
+    }
+  }
+
   onBackPress(): boolean {
+    if (this.activeDecisionCard) { this.closeDecisionCard(); return true; }
     if (this.actionTasks.state.draftVisible) { this.actionTasks.closeDraft(); return true; }
     if (this.fileController.state.markdownTableReader) { this.fileController.closeMarkdownTableReader(); return true; }
     if (this.runCenter.state.reviewedRun) { this.runCenter.backFromRunResult(); return true; }
@@ -803,6 +842,13 @@ export class PiGoPageStore {
     };
   }
 
+  private quickActionHost(): QuickActionHost {
+    return {
+      readSetting: (key: string): string => (this.settings?.getSync(key, '') ?? '') as string,
+      saveSetting: (key: string, value: string): Promise<void> => this.saveSetting(key, value)
+    };
+  }
+
   private actionTaskHost(): ActionTaskHost {
     return {
       computers: (): Companion[] => this.computers,
@@ -1159,6 +1205,7 @@ export class PiGoPageStore {
       voiceState: this.voiceComposer.state,
       sessionActions: this.sessionActions,
       request: (path: string, input?: Payload): Promise<BridgeReply> => this.request(path, input),
+      loadWorkspaceActions: (): Promise<void> => this.loadWorkspaceActions(this.session.workspaceCwd, true),
       dismissKeyboard: (): void => this.dismissKeyboard(),
       leaveComputer: (revoked?: boolean): void => this.leaveComputer(revoked),
       themeId: (): string => this.themeId,
@@ -1813,7 +1860,7 @@ export class PiGoPageStore {
     this.workspaceActions = items;
   }
 
-  runWorkspaceAction(action: WorkspaceAction): void {
+  runQuickAction(action: WorkspaceAction): void {
     if (!action || this.session.busy || this.session.openingSession || !this.session.currentId) return;
     this.voiceComposer.state.voiceMode = false;
     this.voiceComposer.state.liveVoiceText = '';
@@ -1868,30 +1915,113 @@ export class PiGoPageStore {
 
   async startScreenShare(): Promise<void> {
     if (this.screenShare.state >= 0) return;
-    if (!this.session.reachable || !this.session.currentId || !this.session.acceptsImage) {
+    if (this.session.currentAgent !== 'pi') {
+      this.session.status = '屏幕共享目前支持 Pi 会话。';
+      return;
+    }
+    if (!this.session.reachable || !this.session.currentId || !this.session.workspaceCwd || !this.session.acceptsImage) {
       this.session.status = '请连接电脑，并选择支持图片输入的模型。';
       return;
     }
     const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
     if (!context) return;
     try {
-      await this.screenShare.start(context, this.streamSync.draftKey(this.session.currentId));
-    } catch {
-      this.session.status = '无法开始共享屏幕。';
+      const id = this.session.currentId;
+      const endpoint = this.connection.endpoint();
+      const path = panePath('/phone-screen', id, this.session.workspaceCwd, 'pi');
+      const token = util.generateRandomUUID();
+      this.meetingId = token;
+      this.meetingView.attach(context, (_status: string): void => {});
+      await this.screenShare.start(context, this.streamSync.draftKey(id),
+        async (operation: string, image?: string): Promise<void> => {
+          await this.client.request(endpoint, path, { id: id, token: token, operation: operation, image: image });
+        });
+      this.syncMeetingView();
+    } catch (error) {
+      this.meetingId = '';
+      void this.meetingView.dispose();
+      this.session.status = error instanceof Error && error.message === 'capture_background'
+        ? '鸿蒙未允许在后台共享屏幕。'
+        : '无法启动手机的屏幕采集。';
     }
   }
 
-  attachSharedScreen(): void {
-    if (this.screenShareInSession()) {
-      void this.shareController.attachImage('screen', () => this.screenShare.image());
+  syncMeetingView(): void {
+    if (!this.meetingId || this.screenShare.state < 0) return;
+    this.meetingView.sync({
+      meetingId: this.meetingId,
+      meetingVoice: this.screenVoice.state !== '',
+      address: this.base, sessionId: this.session.currentId, foreground: this.visible,
+      title: 'Pi Go AI 会议', badge: 'AI 会议',
+      state: 'AI 会议',
+      summary: this.screenShare.state === 0 ? '等待屏幕授权' :
+        this.screenVoice.state || (this.screenShare.connected ? '正在共享屏幕' : '正在连接电脑')
+    });
+  }
+
+  onMeetingAction(): void {
+    const action = this.appState.meetingAction;
+    if (!action) return;
+    this.appState.meetingAction = '';
+    if (!this.meetingId || !action.startsWith(`${this.meetingId}:`)) return;
+    const operation = action.split(':')[1];
+    if (operation === 'end') this.screenShare.stop();
+    else if (operation === 'voice-off') this.screenVoice.stop();
+    else if (operation === 'voice-on' && !this.screenVoice.state) void this.toggleScreenVoice();
+  }
+
+  async toggleScreenVoice(): Promise<void> {
+    if (this.screenVoice.state) { this.screenVoice.stop(); return; }
+    if (!this.screenShareInSession() || !this.screenShare.connected) return;
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+    if (!context) return;
+    const id = this.session.currentId;
+    const endpoint = this.connection.endpoint();
+    const cwd = this.session.workspaceCwd;
+    this.voiceComposer.resetVoice();
+    this.voiceComposer.stopReplySpeech();
+    try {
+      await this.screenVoice.start(context, (text: string, current: () => boolean): Promise<string> =>
+        this.screenVoiceTurn(id, cwd, endpoint, text, current));
+    } catch {
+      this.session.status = '无法开启语音通话。请检查麦克风授权。';
     }
+  }
+
+  private async screenVoiceTurn(id: string, cwd: string, endpoint: BridgeEndpoint, spoken: string,
+    current: () => boolean): Promise<string> {
+    const chatPath = panePath('/chat', id, cwd, 'pi');
+    const previous = await this.client.request(endpoint, chatPath);
+    if (!current() || !previous.session?.idle || previous.session.queued) return 'Pi 正在处理另一条消息。';
+    const seen = new Set<string>((previous.messages ?? []).map((message: ChatMessage): string => message.id));
+    const text = spoken.startsWith('/') ? `语音转录：${spoken}` : spoken;
+    const prompt = await this.client.request(endpoint, panePath('/prompt', id, cwd, 'pi'),
+      { id: id, text: text, requestId: util.generateRandomUUID(), mode: 'send' });
+    if (!prompt.dispatched || prompt.handled) return '';
+    const deadline = Date.now() + 60000;
+    while (current() && Date.now() < deadline) {
+      await new Promise<void>((resolve: () => void) => { setTimeout(resolve, 850); });
+      if (!current()) return '';
+      const update = await this.client.request(endpoint, chatPath);
+      if (!update.session?.idle) continue;
+      const added = (update.messages ?? []).filter((message: ChatMessage): boolean => !seen.has(message.id));
+      const user = added.findIndex((message: ChatMessage): boolean => message.role === 'user' && message.text.trim() === text.trim());
+      if (user < 0) continue;
+      let answer = '';
+      for (const message of added.slice(user + 1)) {
+        if (message.role === 'user') break;
+        if (message.role === 'assistant' && message.text.trim()) answer = message.text;
+      }
+      if (answer) return replySpeechText(answer);
+    }
+    return '';
   }
 
   chatHeaderMenu(): MenuElement[] {
     const items: MenuElement[] = [];
     if (this.session.currentId && !this.session.noSession && this.activeTab === 'tasks') {
       items.push({
-        value: this.screenShare.state >= 0 ? '停止共享屏幕' : '共享屏幕',
+        value: this.screenShare.state >= 0 ? '结束 AI 会议' : '开始 AI 会议',
         action: () => {
           if (this.screenShare.state >= 0) this.screenShare.stop();
           else void this.startScreenShare();
@@ -2329,6 +2459,8 @@ export class PiGoPageStore {
     try {
       const settings = openSettings(context);
       this.settings = settings;
+      this.quickActions.restore();
+      this.quickActions.setWorkspace(this.session.workspaceCwd);
       this.runCenter.restoreSettings(settings);
       this.themeId = themeStyle(settings.getSync('theme_style', 'sakura') as string).id;
       appUiState().themeId = this.themeId;
@@ -2565,12 +2697,22 @@ export class PiGoPageStore {
     return (this.showRootBottomTabs() ? this.bottomTabsHeight() + 10 : 0) + this.bottomPad() + 8;
   }
 
+  showQuickActionsBar(): boolean {
+    return this.quickActions.state.items.length > 0 && !this.session.draft && !this.session.busy &&
+      this.session.idle && !(this.toolCmd.state.commandPalette && this.toolCmd.commandPaletteActive());
+  }
+
+  private quickActionsClearance(): number {
+    // 34 高的胶囊 + 上下各 2 的内边距 + 与输入框之间 6 的间距。
+    return this.showQuickActionsBar() ? 44 : 0;
+  }
+
   chatScrollBottomOffset(): number {
-    return this.composerBottomMargin() + (this.session.attachments.length ? 186 : 114);
+    return this.composerBottomMargin() + (this.session.attachments.length ? 186 : 114) + this.quickActionsClearance();
   }
 
   chatBottomClearance(): number {
-    return this.composerBottomMargin() + (this.session.attachments.length ? 194 : 122);
+    return this.composerBottomMargin() + (this.session.attachments.length ? 194 : 122) + this.quickActionsClearance();
   }
 
   splitHorizontal(): boolean {

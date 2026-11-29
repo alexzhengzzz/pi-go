@@ -14,6 +14,7 @@ import {
 } from '../ActionTasks';
 import { PiGoPageStore } from '../model/PiGoPageStore';
 import { themedCardSurface } from '../Immersive';
+import { isPendingDecisionPlan } from '../DecisionCards';
 
 interface TaskGroup {
   key: string;
@@ -323,6 +324,11 @@ export struct ActionBoardView {
             .fontColor(item.status !== 'done' && isTaskOverdue(item.dueAt)
               ? $r('app.color.pigo_error')
               : $r('app.color.pigo_muted'))
+          if (isPendingDecisionPlan(item.plan) && item.status !== 'done') {
+            Text('待决策').fontSize(10).fontWeight(FontWeight.Medium).fontColor('#D97706')
+              .padding({ left: 6, right: 6, top: 1, bottom: 1 }).borderRadius(5)
+              .backgroundColor(this.store.darkMode ? '#3B2811' : '#FEF3E2')
+          }
           if (item.calendarSynced) {
             Text('已入日程').fontSize(10).fontColor(this.store.accent())
               .padding({ left: 6, right: 6, top: 1, bottom: 1 }).borderRadius(5)

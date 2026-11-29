@@ -215,6 +215,10 @@ export default class EntryAbility extends UIAbility {
         /^[a-zA-Z0-9._:-]{1,200}$/.test(pushPending) ? pushPending : '';
       this.appState.pushLaunchEvent = pushEvent;
     }
+    const meetingAction = want.parameters?.['pigoMeetingAction'];
+    if (typeof meetingAction === 'string' && /^[a-f0-9-]{36}:(voice-on|voice-off|end)$/.test(meetingAction)) {
+      this.appState.meetingAction = meetingAction;
+    }
     const liveSession = want.parameters?.['pigoLiveSession'];
     const liveAddress = want.parameters?.['pigoLiveAddress'];
     if (typeof liveSession === 'string' && /^[a-zA-Z0-9._-]{1,200}$/.test(liveSession) &&

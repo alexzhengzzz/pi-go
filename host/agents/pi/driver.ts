@@ -4,6 +4,7 @@ import { realpathSync } from "node:fs";
 import { dirname } from "node:path";
 import { SessionManager, type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { createWorkerServer } from "../worker-core.mjs";
+import { createPhoneScreen } from "../../bridge/phone-screen.mjs";
 import { generatedSessionTitle, imageParts, messageText,
   sessionPromptText, sessionTitlePreview, toolDetail } from "../../bridge/message-view.mjs";
 
@@ -90,6 +91,7 @@ export function createPiWorker() {
   let regenerate: { nonce: string; run: (ctx: ExtensionCommandContext) => Promise<void> } | undefined;
   let switching = false;
   const events = new EventEmitter();
+  const screen = createPhoneScreen();
 
   const clearDispatch = () => {
     clearTimeout(dispatchTimer);
@@ -112,6 +114,7 @@ export function createPiWorker() {
 
   const driver = {
     agent: "pi",
+    phoneScreen: screen.update,
     interactions: "host",
     permission: "host",
     capabilities: {
@@ -329,11 +332,13 @@ export function createPiWorker() {
   }
 
   return {
+    phoneScreen: screen,
     bind(pi: ExtensionAPI, ctx: ExtensionContext) {
       if (runtime?.ctx.sessionManager === ctx.sessionManager &&
           runtime.ctx.sessionManager.getSessionId() === ctx.sessionManager.getSessionId()) return;
       titleRequest?.abort();
       clearDispatch();
+      screen.clear();
       runtime = { pi, ctx };
       const firstUser = ctx.sessionManager.getEntries().find((entry) => entry.type === "message" && entry.message.role === "user");
       firstUserSeen = firstUser !== undefined;
@@ -344,6 +349,7 @@ export function createPiWorker() {
       core.resetSession({ notify: !switching });
     },
     unbind() {
+      screen.clear();
       clearDispatch();
       regenerate = undefined;
       titleRequest?.abort();
@@ -411,6 +417,7 @@ export function createPiWorker() {
     },
     setCommandContext(ctx: ExtensionCommandContext) { command = ctx; },
     stop() {
+      screen.clear();
       titleRequest?.abort();
       clearDispatch();
       regenerate = undefined;

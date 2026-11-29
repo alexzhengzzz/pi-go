@@ -34,7 +34,7 @@ const allowedRoutes = new Set([
   'GET /session', 'GET /session/snapshot', 'GET /chat', 'GET /history',
   'GET /tool-detail', 'GET /message-image', 'GET /message-text', 'GET /sessions',
   'GET /models', 'GET /commands', 'GET /events', 'GET /pending',
-  'POST /prompt', 'POST /upload', 'POST /abort', 'POST /receipt', 'POST /model',
+  'POST /prompt', 'POST /upload', 'POST /phone-screen', 'POST /abort', 'POST /receipt', 'POST /model',
   'POST /rename', 'POST /fork', 'POST /regenerate', 'POST /answer', 'POST /shutdown',
 ]);
 
@@ -667,6 +667,14 @@ export function createWorkerServer(driver, {
         if (!ok) return fail(409, 'rename_failed');
         emit('session/changed', { session: status() });
         return reply(response, 200, { session: status() });
+      }
+
+      if (route === 'POST /phone-screen') {
+        if (local || !target || !driver.phoneScreen) return fail(404, 'not_found');
+        const input = await readJsonBody(request, maxPromptBody);
+        if (binding !== streamId || input.id !== status()?.id) return fail(409, 'session_changed');
+        const result = driver.phoneScreen(input);
+        return result.error ? fail(result.status, result.error) : reply(response, result.status, { ok: true });
       }
 
       if (route === 'POST /upload') {

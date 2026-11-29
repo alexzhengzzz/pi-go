@@ -1,7 +1,7 @@
 import { PiGoPageStore } from '../model/PiGoPageStore';
 import { glassComposerSurface, hasImmersiveMaterial, immersiveSheetMaterial } from '../Immersive';
 import { skillCommands } from '../model/CommandState';
-import { ModelOption, DraftAttachment, CommandRow, Payload } from '../model/PiGoTypes';
+import { ModelOption, DraftAttachment, CommandRow, Payload, WorkspaceAction } from '../model/PiGoTypes';
 import { setImageDragData, setPixelMapDragData } from '../DragDrop';
 import { uniformTypeDescriptor as utd } from '@kit.ArkData';
 
@@ -244,11 +244,76 @@ export struct ChatComposer {
         .constraintSize({ maxHeight: Math.min(320, Math.max(72, this.store.windowHeight - 180)) })
     }
   }
+  private quickActionCandidates(): WorkspaceAction[] {
+    return this.store.quickActions.candidates();
+  }
+
+  @Builder
+  quickActionRow(action: WorkspaceAction, added: boolean) {
+    Row({ space: 10 }) {
+      Column({ space: 3 }) {
+        Text(action.label).fontSize(15).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text'))
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(action.mode === 'send' ? '点击直接发送' : '点击填入输入框').fontSize(12).fontColor($r('app.color.pigo_muted'))
+      }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+      Button({ type: ButtonType.Circle }) {
+        SymbolGlyph(added ? $r('sys.symbol.minus') : $r('sys.symbol.plus')).fontSize(17)
+          .fontColor([added ? $r('app.color.pigo_error') : this.store.accent()])
+      }.id(`${added ? 'remove' : 'add'}-quick-action-${action.id}`).width(36).height(36).padding(0)
+        .backgroundColor($r('app.color.pigo_control'))
+        .accessibilityText(`${added ? '移除' : '添加'}快捷胶囊 ${action.label}`)
+        .enabled(!this.store.quickActions.state.saving)
+        .onClick(() => {
+          if (added) void this.store.quickActions.remove(action.id);
+          else void this.store.quickActions.add(action);
+        })
+    }.width('100%').constraintSize({ minHeight: 52 }).padding({ left: 12, right: 6, top: 6, bottom: 6 })
+      .borderRadius(12).backgroundColor($r('app.color.pigo_control'))
+  }
+
+  @Builder
+  quickActionPicker() {
+    Row({ space: 8 }) {
+      Button({ type: ButtonType.Normal }) {
+        SymbolGlyph($r('sys.symbol.chevron_left')).fontSize(20).fontColor([$r('app.color.pigo_text')])
+      }.width(44).height(44).borderRadius(12).padding(0).backgroundColor(Color.Transparent)
+        .accessibilityText('返回添加菜单').onClick(() => { this.store.toolCmd.state.showQuickActionPicker = false; })
+      Text('快捷胶囊').fontSize(20).fontWeight(FontWeight.Bold).fontColor($r('app.color.pigo_text'))
+    }.width('100%')
+    Text('从系统预制的 4 个胶囊中为当前工作区挑选绑定，仅在该工作区生效。').fontSize(13).fontColor($r('app.color.pigo_muted')).width('100%')
+    if (this.store.quickActions.state.error) {
+      Text(this.store.quickActions.state.error).fontSize(13).fontColor($r('app.color.pigo_error')).width('100%')
+    }
+    Scroll() {
+      Column({ space: 8 }) {
+        if (this.store.quickActions.state.items.length) {
+          Text('当前工作区已绑定').fontSize(13).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_muted')).width('100%')
+          ForEach(this.store.quickActions.state.items, (action: WorkspaceAction) => {
+            this.quickActionRow(action, true)
+          }, (action: WorkspaceAction) => `added-${action.id}`)
+        }
+        if (this.quickActionCandidates().length) {
+          Text('可添加').fontSize(13).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_muted'))
+            .width('100%').padding({ top: this.store.quickActions.state.items.length ? 6 : 0 })
+          ForEach(this.quickActionCandidates(), (action: WorkspaceAction) => {
+            this.quickActionRow(action, false)
+          }, (action: WorkspaceAction) => `candidate-${action.id}`)
+        } else {
+          Text('4 个预制胶囊都已绑定到当前工作区。').fontSize(13).fontColor($r('app.color.pigo_muted'))
+            .width('100%').padding({ top: 8, bottom: 8 })
+        }
+      }.width('100%')
+    }.width('100%').align(Alignment.TopStart).scrollBar(BarState.Off)
+      .constraintSize({ maxHeight: Math.min(390, Math.max(120, this.store.windowHeight - 220)) })
+  }
+
   @Builder
   composerMenu() {
     Column({ space: 12 }) {
       if (this.store.toolCmd.state.showSkillPicker) {
         this.skillPicker()
+      } else if (this.store.toolCmd.state.showQuickActionPicker) {
+        this.quickActionPicker()
       } else {
         Row({ space: 8 }) {
           this.composerMenuAction('拍照', $r('sys.symbol.camera'), 'composer-camera', this.store.session.acceptsImage, () => {
@@ -275,6 +340,15 @@ export struct ChatComposer {
           }.width('100%')
         }.id('composer-skills').width('100%').height(48).padding({ left: 10, right: 10 })
           .borderRadius(12).backgroundColor(Color.Transparent).onClick(() => { this.store.toolCmd.openSkillPicker(); })
+        Button({ type: ButtonType.Normal }) {
+          Row({ space: 10 }) {
+            SymbolGlyph($r('sys.symbol.wand_and_stars')).fontSize(22).fontColor([$r('app.color.pigo_text')])
+            Text('快捷胶囊').fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text')).layoutWeight(1)
+            Text(`${this.store.quickActions.state.items.length}`).fontSize(13).fontColor($r('app.color.pigo_muted'))
+            SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(15).fontColor([$r('app.color.pigo_muted')])
+          }.width('100%')
+        }.id('composer-quick-actions').width('100%').height(48).padding({ left: 10, right: 10 })
+          .borderRadius(12).backgroundColor(Color.Transparent).onClick(() => { this.store.toolCmd.openQuickActionPicker(); })
       }
     }.id('composer-menu').width('100%').constraintSize({ maxWidth: 560 })
       .padding({ left: 16, right: 16, top: 14, bottom: 16 })

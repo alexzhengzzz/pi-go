@@ -12,6 +12,7 @@ import {
 } from '../ActionTasks';
 import type { ActionDraftItem, ActionQuadrant, ActionTaskItem } from '../ActionTasks';
 import { addTaskToHarmonyCalendar } from '../CalendarSync';
+import { buildPendingTaskFollowUpPrompt, isPendingDecisionPlan } from '../DecisionCards';
 import type { WidgetTaskToggle } from '../InboxWidget';
 import type { BridgeEndpoint, BridgeReply, Payload, TaskWireItem } from './PiGoTypes';
 
@@ -778,7 +779,9 @@ export class ActionTaskController {
       return;
     }
     const planLine = item.plan ? `\n行动计划：${item.plan}` : '';
-    const prompt = `请跟进事项「${item.title}」（${item.quadrant}，责任人：${item.owner}，闭环时间：${item.dueAt || '待定'}）。${planLine}\n请帮我梳理当前卡点或准备催办话术。`;
+    const prompt = isPendingDecisionPlan(item.plan)
+      ? buildPendingTaskFollowUpPrompt(item.title, item.quadrant, item.owner, item.dueAt, item.plan)
+      : `请跟进事项「${item.title}」（${item.quadrant}，责任人：${item.owner}，闭环时间：${item.dueAt || '待定'}）。${planLine}\n请帮我梳理当前卡点或准备催办话术。`;
     await this.host.openFollowUpSession(computer, cwd, prompt);
   }
 }

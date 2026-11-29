@@ -345,7 +345,7 @@ export class ShareAttachmentController {
     }
   }
 
-  async attachImage(source: string, captureFrame?: () => Promise<PromptImage | undefined>): Promise<void> {
+  async attachImage(source: string): Promise<void> {
     if (this.host.busy() || this.host.openingSession() || !this.host.currentId() || this.host.hasPendingSend()) return;
     if (!this.host.acceptsImage()) { this.host.setStatus('当前模型不支持图片输入，可改发文件。'); return; }
     const key = this.host.draftKey(this.host.currentId());
@@ -361,11 +361,7 @@ export class ShareAttachmentController {
     this.host.setStatus('');
     try {
       let picked: PromptImage[] = [];
-      if (captureFrame) {
-        const frame = await captureFrame();
-        if (frame) picked = [frame];
-        else if (epoch === this.host.epoch()) this.host.setStatus('没有可用画面。请先切到想分享的应用，再回到 Pi Go。');
-      } else if (source === 'camera') {
+      if (source === 'camera') {
         const context = this.host.getUIContext().getHostContext();
         const image = context ? await capturePromptImage(context) : undefined;
         if (image) picked = [image];
@@ -374,7 +370,7 @@ export class ShareAttachmentController {
         const addition: DraftAttachment[] = [];
         for (const image of picked) {
           if (addition.length < slots) {
-            addition.push({ kind: 'image', name: captureFrame ? 'screen.jpg' : 'photo.jpg', size: image.jpeg.length, image: image });
+            addition.push({ kind: 'image', name: 'photo.jpg', size: image.jpeg.length, image: image });
           } else image.preview.release().catch((): void => {});
         }
         this.commitDraftAttachments(key, this.host.attachments().concat(addition));

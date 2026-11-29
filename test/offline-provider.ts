@@ -34,6 +34,8 @@ export default function (pi: ExtensionAPI) {
         tools: system.toolsAdded?.length ?? 0, model: model.id }) + "\n");
       const approvalProbe = last?.role === "user" && Array.isArray(last.content) &&
         last.content.some((item) => item.type === "text" && item.text === "Pi Go fixture: check native tool approval");
+      const phoneToolProbe = last?.role === "user" && Array.isArray(last.content) &&
+        last.content.some((item) => item.type === "text" && item.text === "Pi Go fixture: read phone screen");
       const imageToolProbe = last?.role === "user" && Array.isArray(last.content) &&
         last.content.some((item) => item.type === "text" && item.text === "Pi Go fixture: read image");
       const longAnswer = last?.role === "user" && Array.isArray(last.content) &&
@@ -57,6 +59,13 @@ export default function (pi: ExtensionAPI) {
         usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
           cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
       };
+      if (phoneToolProbe) {
+        message.content = [{ type: "toolCall", id: "pi-go-phone-screen-call", name: "phone_screen", arguments: {} }];
+        message.stopReason = "toolUse";
+        stream.push({ type: "done", reason: "toolUse", message });
+        stream.end();
+        return stream;
+      }
       if (imageToolProbe) {
         message.content = [{ type: "toolCall", id: "pi-go-image-call", name: "read", arguments: { path: "fixture.jpg" } }];
         message.stopReason = "toolUse";

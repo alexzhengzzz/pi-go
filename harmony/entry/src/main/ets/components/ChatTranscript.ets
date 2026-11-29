@@ -68,6 +68,8 @@ export struct ChatTranscript {
   @Event openReferencedFile: (cwd: string, path: string, lookupName: boolean) => Promise<void> = unboundAction;
   @Event openToolDetails: (tool: LiveTool, messageId: string) => void = unboundAction;
   @Event openTaskDraft: (rawJson: string, cwd: string) => void = unboundAction;
+  @Event openDecisionCard: (rawJson: string) => void = unboundAction;
+  @Event submitDecision: (text: string, sendNow: boolean) => void = unboundAction;
   @Param @Require openingFile: boolean;
   @Event positionTranscript: (id: string, contentHeight: number) => void = unboundAction;
   @Param queued: boolean = false;
@@ -93,10 +95,18 @@ export struct ChatTranscript {
   @Event setTranscriptViewport: (height: number) => void = unboundAction;
 
   @Local private processOpenIds: string[] = [];
+  private bottomPaddingScrollPending: boolean = false;
 
   @Monitor('currentId')
   private onSessionChanged(): void {
     this.processOpenIds = [];
+    this.bottomPaddingScrollPending = false;
+  }
+
+  @Monitor('bottomPadding')
+  private onBottomPaddingChanged(): void {
+    // 等内容区完成新留白布局后，再保持贴底，避免新增胶囊遮住最后一条消息。
+    this.bottomPaddingScrollPending = true;
   }
 
   private latestReplyId(): string {
@@ -293,7 +303,14 @@ export struct ChatTranscript {
               }, (message: QueuedSteering) => message.id)
           }.width('100%').padding({ left: 16, right: 16, top: this.topPadding, bottom: this.bottomPadding })
             .onAreaChange((_oldArea: Area, newArea: Area) => {
-              this.positionTranscript(transcriptId, Number(newArea.height));
+              const contentHeight = Number(newArea.height);
+              this.positionTranscript(transcriptId, contentHeight);
+              if (this.bottomPaddingScrollPending) {
+                this.bottomPaddingScrollPending = false;
+                if (this.transcriptFollow) {
+                  this.transcript.scrollTo({ xOffset: 0, yOffset: contentHeight, animation: false });
+                }
+              }
             })
         }.width('100%').height('100%').align(Alignment.TopStart)
           .scrollBar(BarState.Off)
@@ -719,7 +736,9 @@ export struct ChatTranscript {
       },
       openLandscape: (source: string): void => { this.openMarkdownTableReader(source, cwd, documentPath); },
       copyCode: (value: string): void => { void this.copyText(value); },
-      openTaskDraft: (rawJson: string): void => { this.openTaskDraft(rawJson, cwd); }
+      openTaskDraft: (rawJson: string): void => { this.openTaskDraft(rawJson, cwd); },
+      openDecisionCard: (rawJson: string): void => { this.openDecisionCard(rawJson); },
+      submitDecision: (replyText: string, sendNow: boolean): void => { this.submitDecision(replyText, sendNow); }
     })
   }
 

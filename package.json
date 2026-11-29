@@ -32,6 +32,7 @@
     "host/bridge/broker-pairing.mjs",
     "host/bridge/attachments.mjs",
     "host/bridge/screen-capture.mjs",
+    "host/bridge/phone-screen.mjs",
     "host/bridge/message-view.mjs",
     "host/bridge/run-results.mjs",
     "host/bridge/run-push.mjs",

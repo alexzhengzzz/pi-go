@@ -11,6 +11,8 @@ export interface LiveActivitySnapshot {
   summary?: string;
   badge?: string;
   progress?: number;
+  meetingId?: string;
+  meetingVoice?: boolean;
 }
 
 const LIVE_VIEW_ID: number = 18977;
@@ -29,6 +31,14 @@ function clipLiveText(value: string | undefined, maxChars: number, fallback: str
  * Calls are serialized and only the newest requested state is applied.
  */
 export class LiveActivityController {
+  private readonly viewId: number;
+  private readonly requestCode: number;
+
+  constructor(viewId: number = LIVE_VIEW_ID, requestCode: number = WANT_REQUEST_CODE) {
+    this.viewId = viewId;
+    this.requestCode = requestCode;
+  }
+
   private context?: common.UIAbilityContext = undefined;
   private work: Promise<void> = Promise.resolve();
   private revision: number = 0;
@@ -94,7 +104,7 @@ export class LiveActivityController {
     if (!this.context || Date.now() < this.retryAfter) return;
     const key = `${snapshot.address}|${snapshot.sessionId}`;
     if (this.dismissedKey === key) return;
-    const signature = `${snapshot.state}|${snapshot.title ?? ''}|${snapshot.summary ?? ''}|${snapshot.badge ?? ''}|${snapshot.progress ?? 0}`;
+    const signature = `${snapshot.state}|${snapshot.title ?? ''}|${snapshot.summary ?? ''}|${snapshot.badge ?? ''}|${snapshot.progress ?? 0}|${snapshot.meetingId ?? ''}|${snapshot.meetingVoice ?? false}`;
     if (this.started && this.activeKey === key && this.lastSignature === signature) return;
     if (this.started && this.activeKey !== key) await this.stopCurrent();
     if (this.started && this.activeKey !== key) return;
@@ -146,7 +156,7 @@ export class LiveActivityController {
 
   private async adoptCurrent(snapshot: LiveActivitySnapshot, key: string, signature: string): Promise<void> {
     try {
-      const active = await liveViewManager.getActiveLiveView(LIVE_VIEW_ID);
+      const active = await liveViewManager.getActiveLiveView(this.viewId);
       this.started = true;
       this.activeKey = key;
       this.activeSnapshot = snapshot;
@@ -228,7 +238,7 @@ export class LiveActivityController {
     const accent = waiting ? '#FFD97706' : '#FF356B5F';
     const track = waiting ? '#1FD97706' : '#1F356B5F';
     const clickAction = await this.getClickAction(snapshot);
-    const title = stopping ? '本轮任务已完成' : clipLiveText(snapshot.title, 40, 'Agent 运行中');
+    const title = stopping ? (snapshot.meetingId ? 'AI 会议已结束' : '本轮任务已完成') : clipLiveText(snapshot.title, 40, 'Agent 运行中');
     const summary = clipLiveText(snapshot.summary, 90, waiting ? '点按返回会话处理' : '点按查看任务进展');
     const badge = stopping ? '已完成' : clipLiveText(snapshot.badge, 12, state === '重新连接中' ? '重连中' : state);
     const progress = stopping ? 100 : Math.max(5, Math.min(95, Math.round(snapshot.progress ?? 35)));
@@ -242,6 +252,11 @@ export class LiveActivityController {
       lineType: liveViewManager.LineType.LINE_TYPE_NORMAL_SOLID_LINE,
       nodeIcons: ['pigo.png', 'pigo.png']
     };
+    const meetingLayout: liveViewManager.LayoutData = {
+      layoutType: liveViewManager.LayoutType.LAYOUT_TYPE_DEFAULT,
+      isServiceButtonsDisplayed: !stopping,
+      serviceButtons: snapshot.meetingId && !stopping ? await this.meetingButtons(snapshot) : []
+    };
     const primary: liveViewManager.PrimaryData = {
       title: title,
       content: [{ text: summary }],
@@ -250,9 +265,10 @@ export class LiveActivityController {
       clickAction: clickAction,
       extensionData: {
         type: liveViewManager.ExtensionType.EXTENSION_TYPE_CAPSULE_TEXT,
-        text: badge
+        text: badge,
+        clickAction: snapshot.meetingId ? clickAction : undefined
       },
-      layoutData: progressLayout
+      layoutData: snapshot.meetingId ? meetingLayout : progressLayout
     };
     const elapsed = this.startedAt > 0 ? Math.max(0, Date.now() - this.startedAt) : 0;
     const capsule: liveViewManager.TimerCapsule = {
@@ -268,7 +284,7 @@ export class LiveActivityController {
       isTailIconDisplayed: false
     };
     const view: liveViewManager.LiveView = {
-      id: LIVE_VIEW_ID,
+      id: this.viewId,
       event: 'PROGRESS',
       sequence: sequence,
       isMute: true,
@@ -278,6 +294,29 @@ export class LiveActivityController {
       view.lifeCycleMode = liveViewManager.LifeCycleMode.AUTO_STOP_WHEN_APP_TERMINATE;
     }
     return view;
+  }
+
+  private async meetingButtons(snapshot: LiveActivitySnapshot): Promise<liveViewManager.ServiceButton[]> {
+    const context = this.context;
+    if (!context || !snapshot.meetingId) return [];
+    const voice = snapshot.meetingVoice ? 'voice-off' : 'voice-on';
+    const button = async (name: string, action: string, offset: number): Promise<liveViewManager.ServiceButton> => {
+      const agent = await wantAgent.getWantAgent({
+        wants: [{
+          bundleName: context.applicationInfo.name,
+          abilityName: 'EntryAbility',
+          parameters: { pigoMeetingAction: `${snapshot.meetingId}:${action}` }
+        } as Want],
+        operationType: wantAgent.OperationType.START_ABILITY,
+        requestCode: this.requestCode + offset,
+        wantAgentFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
+      });
+      return { name: name, clickAction: agent };
+    };
+    return [
+      await button(snapshot.meetingVoice ? '关闭语音' : '开启语音', voice, 1),
+      await button('结束会议', 'end', 2)
+    ];
   }
 
   private async getClickAction(snapshot: LiveActivitySnapshot): Promise<WantAgent | undefined> {
@@ -293,7 +332,7 @@ export class LiveActivityController {
           parameters: { pigoLiveSession: snapshot.sessionId, pigoLiveAddress: snapshot.address }
         } as Want],
         actionType: wantAgent.OperationType.START_ABILITIES,
-        requestCode: WANT_REQUEST_CODE,
+        requestCode: this.requestCode,
         actionFlags: [wantAgent.WantAgentFlags.UPDATE_PRESENT_FLAG]
       };
       this.clickAction = await wantAgent.getWantAgent(info);

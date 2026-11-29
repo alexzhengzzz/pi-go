@@ -7,6 +7,7 @@ export class AppUiState {
   @Trace themeId: string = 'sakura';
   @Trace address: string = 'http://127.0.0.1:18977';
   @Trace launchTicket: string = '';
+  @Trace meetingAction: string = '';
   @Trace liveLaunchSession: string = '';
   @Trace liveLaunchAddress: string = '';
   @Trace pushLaunchEvent: string = '';

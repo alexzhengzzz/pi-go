@@ -176,7 +176,7 @@ function paneWorker(live, target) {
 const paneRoutes = new Set([
   'GET /session/snapshot', 'GET /chat', 'GET /history', 'GET /events', 'GET /tool-detail',
   'GET /message-image', 'GET /message-text', 'POST /upload', 'POST /prompt', 'POST /abort',
-  'POST /answer', 'POST /receipt', 'POST /regenerate'
+  'POST /answer', 'POST /receipt', 'POST /regenerate', 'POST /phone-screen'
 ]);
 
 function selectionFor(live) {
@@ -682,13 +682,16 @@ const publicHandler = async (request, response) => {
       if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
       return result ? reply(response, result.status, result.data) : error(response, 409, 'desktop_handoff_unconfirmed');
     }
-    if (!['GET /session', 'GET /session/snapshot', 'GET /chat', 'GET /history', 'GET /tool-detail', 'GET /message-image', 'GET /message-text', 'GET /sessions', 'GET /sessions/status', 'GET /models', 'GET /commands', 'GET /events', 'GET /files/download', 'POST /open', 'POST /session/open', 'POST /new', 'POST /fork', 'POST /regenerate', 'POST /prompt', 'POST /upload', 'POST /abort', 'POST /answer', 'POST /receipt', 'POST /model', 'POST /rename', 'POST /session-meta', 'POST /create-workspace', 'POST /close-workspace', 'POST /files/list', 'POST /files/actions', 'POST /files/read', 'POST /files/save'].includes(route)) return error(response, 404, 'not_found');
+    if (!['GET /session', 'GET /session/snapshot', 'GET /chat', 'GET /history', 'GET /tool-detail', 'GET /message-image', 'GET /message-text', 'GET /sessions', 'GET /sessions/status', 'GET /models', 'GET /commands', 'GET /events', 'GET /files/download', 'POST /open', 'POST /session/open', 'POST /new', 'POST /fork', 'POST /regenerate', 'POST /prompt', 'POST /upload', 'POST /phone-screen', 'POST /abort', 'POST /answer', 'POST /receipt', 'POST /model', 'POST /rename', 'POST /session-meta', 'POST /create-workspace', 'POST /close-workspace', 'POST /files/list', 'POST /files/actions', 'POST /files/read', 'POST /files/save'].includes(route)) return error(response, 404, 'not_found');
     const paneParams = new URL(request.url ?? '/', 'http://pi-go').searchParams;
     const paneId = paneParams.get('pane');
     const paneCwd = paneParams.get('paneCwd');
     const paneAgent = paneParams.get('paneAgent');
     const target = paneId && paneCwd && paneAgent !== '' ? { id: paneId, cwd: paneCwd, agent: paneAgent ?? undefined } : undefined;
     if ((paneId !== null || paneCwd !== null || paneAgent !== null) && (!target || !paneRoutes.has(route))) {
+      return error(response, 400, 'invalid_target');
+    }
+    if (route === 'POST /phone-screen' && (!target || target.agent !== 'pi')) {
       return error(response, 400, 'invalid_target');
     }
     if (route === 'GET /events') {
@@ -766,7 +769,7 @@ const publicHandler = async (request, response) => {
       if (!result) return error(response, 409, 'session_unavailable');
       return reply(response, result.status, result.data);
     }
-    const input = request.method === 'POST' ? await body(request, route === 'POST /prompt' ? maxPromptBody :
+    const input = request.method === 'POST' ? await body(request, route === 'POST /prompt' || route === 'POST /phone-screen' ? maxPromptBody :
       route === 'POST /files/save' ? 512 * 1024 : undefined) : undefined;
     if (route === 'POST /create-workspace') {
       if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
@@ -1079,7 +1082,8 @@ const publicHandler = async (request, response) => {
     const sessionScopedMessage = isImage || route === 'GET /message-text';
     const scopedRead = sessionScopedMessage || snapshot || route === 'GET /history';
     const version = selectionVersion;
-    const result = await localRequest(activeCurrent.socket, request.method, workerPath(request.url, activeCurrent.session, true), input,
+    const upstreamPath = workerPath(request.url, activeCurrent.session, { requireTarget: route === 'POST /phone-screen' });
+    const result = await localRequest(activeCurrent.socket, request.method, upstreamPath, input,
       isImage ? 8000 : undefined, isImage ? maxHistoryImageBase64 + 1024 : undefined).catch(() => undefined);
     if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
     if (!result) return error(response, 409, 'session_unavailable');

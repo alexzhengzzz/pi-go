@@ -19,6 +19,7 @@ bool background = false;
 bool privateScene = false;
 int32_t width = 0;
 int32_t height = 0;
+uint32_t frameNumber = 0;
 Clock::time_point receivedAt;
 std::vector<uint8_t> pixels;
 
@@ -95,6 +96,7 @@ void OnBuffer(OH_AVScreenCapture *instance, OH_AVBuffer *buffer, OH_AVScreenCapt
             std::memcpy(pixels.data() + row * rowBytes, static_cast<uint8_t *>(data) + row * config.stride, rowBytes);
         }
         receivedAt = now;
+        ++frameNumber;
     }
     OH_NativeBuffer_Unmap(native);
 }
@@ -203,6 +205,13 @@ napi_value Status(napi_env env, napi_callback_info info)
     return Integer(env, capture && captureId == id ? state : -1);
 }
 
+napi_value Sequence(napi_env env, napi_callback_info info)
+{
+    const uint32_t id = ReadId(env, info);
+    std::lock_guard lock(mutex);
+    return Integer(env, capture && captureId == id && state == 1 && !privateScene && !pixels.empty() ? frameNumber : 0);
+}
+
 napi_value Frame(napi_env env, napi_callback_info info)
 {
     const uint32_t id = ReadId(env, info);
@@ -215,6 +224,7 @@ napi_value Frame(napi_env env, napi_callback_info info)
     std::memcpy(data, pixels.data(), pixels.size());
     napi_value frame = nullptr;
     napi_create_object(env, &frame);
+    napi_set_named_property(env, frame, "sequence", Integer(env, frameNumber));
     napi_set_named_property(env, frame, "width", Integer(env, width));
     napi_set_named_property(env, frame, "height", Integer(env, height));
     napi_set_named_property(env, frame, "pixels", bytes);
@@ -228,6 +238,7 @@ napi_value Init(napi_env env, napi_value exports)
         {"stop", nullptr, StopCapture, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"setBackground", nullptr, SetBackground, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"status", nullptr, Status, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"sequence", nullptr, Sequence, nullptr, nullptr, nullptr, napi_default, nullptr},
         {"frame", nullptr, Frame, nullptr, nullptr, nullptr, napi_default, nullptr},
     };
     napi_define_properties(env, exports, sizeof(descriptors) / sizeof(descriptors[0]), descriptors);

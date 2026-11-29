@@ -17,6 +17,7 @@ import { headerSymbol } from '../components/HeaderSymbol';
 import { InboxFeedPanel } from '../components/InboxFeedPanel';
 import { ActionBoardView } from '../components/ActionBoardView';
 import { ActionDraftOverlay } from '../components/ActionDraftOverlay';
+import { DecisionOverlay } from '../components/DecisionOverlay';
 import { bannerTransition, drawerSlideTransition, modalFadeTransition, pagePushTransition, subPageTransition } from '../components/PageTransitions';
 import { RunResultView } from '../components/RunResultView';
 import { ScheduleOverlay } from '../components/ScheduleOverlay';
@@ -97,6 +98,12 @@ struct Index {
   onPageHide(): void { this.store.onPageHide(); }
   aboutToDisappear(): void { this.store.aboutToDisappear(); }
 
+  @SyncMonitor('store.appState.meetingAction')
+  private onMeetingAction(): void { this.store.onMeetingAction(); }
+
+  @SyncMonitor('store.screenShare.state', 'store.screenShare.connected', 'store.screenVoice.state')
+  private onMeetingState(): void { this.store.syncMeetingView(); }
+
   @SyncMonitor('store.appState.launchTicket')
   private onLaunchTicket(): void { this.store.onLaunchTicket(); }
 
@@ -127,11 +134,15 @@ struct Index {
   @SyncMonitor('store.session.currentId')
   private onFocusedSessionChange(): void {
     this.store.onFocusedSessionChange();
+    this.store.quickActions.setWorkspace(this.store.session.workspaceCwd);
     if (this.store.session.workspaceCwd) void this.store.loadWorkspaceActions(this.store.session.workspaceCwd, true);
   }
 
   @SyncMonitor('store.session.workspaceCwd', 'store.session.reachable')
-  private onWorkspaceActionsScopeChange(): void { void this.store.loadWorkspaceActions(this.store.session.workspaceCwd); }
+  private onWorkspaceActionsScopeChange(): void {
+    this.store.quickActions.setWorkspace(this.store.session.workspaceCwd);
+    void this.store.loadWorkspaceActions(this.store.session.workspaceCwd);
+  }
 
   @SyncMonitor('store.sessions', 'store.expandedSpaces', 'store.sessionView', 'store.loadedView', 'store.projects', 'store.workspaces', 'store.workspacePages', 'store.sessionNextCursor')
   private updateSidebarRows(): void { this.store.updateSidebarRows(); }
@@ -494,6 +505,18 @@ struct Index {
       openTaskDraft: (rawJson: string, cwd: string): void => {
         this.store.actionTasks.openDraft(rawJson, cwd || state.workspaceCwd, state.currentId);
       },
+      openDecisionCard: (rawJson: string): void => {
+        if (focused) this.store.openDecisionCard(rawJson);
+        else void this.store.split.focusOtherPane().then((ready: boolean): void => {
+          if (ready) this.store.openDecisionCard(rawJson);
+        });
+      },
+      submitDecision: (replyText: string, sendNow: boolean): void => {
+        if (focused) this.store.submitDecision(replyText, sendNow);
+        else void this.store.split.focusOtherPane().then((ready: boolean): void => {
+          if (ready) this.store.submitDecision(replyText, sendNow);
+        });
+      },
       openingFile: this.store.fileController.state.openingFile,
       positionTranscript: (id: string, contentHeight: number): void => {
         if (focused) this.store.positionTranscript(id, contentHeight);
@@ -747,9 +770,8 @@ struct Index {
               pickCommand: (row: CommandRow): void => this.store.toolCmd.pickCommand(row)
             })
           }
-          if (this.store.workspaceActions.length && !this.store.session.draft && !this.store.session.busy &&
-            this.store.session.idle && !(this.store.toolCmd.state.commandPalette && this.store.toolCmd.commandPaletteActive())) {
-            this.workspaceActionsBar()
+          if (this.store.showQuickActionsBar()) {
+            this.quickActionsBar()
           }
           this.composer()
         }.width('100%').padding({
@@ -763,20 +785,20 @@ struct Index {
   }
 
   @Builder
-  workspaceActionsBar() {
+  quickActionsBar() {
     Scroll() {
       Row({ space: 8 }) {
-        ForEach(this.store.workspaceActions, (action: WorkspaceAction) => {
+        ForEach(this.store.quickActions.state.items, (action: WorkspaceAction) => {
           Button({ type: ButtonType.Normal }) {
             Row({ space: 5 }) {
               SymbolGlyph(action.mode === 'send' ? $r('sys.symbol.wand_and_stars') : $r('sys.symbol.pencil_line'))
                 .fontSize(13).fontColor([this.store.accent()])
               Text(action.label).fontSize(13).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text')).maxLines(1)
             }.padding({ left: 12, right: 12 })
-          }.id(`workspace-action-${action.id}`).height(34).padding(0).borderRadius(17)
+          }.id(`quick-action-${action.id}`).height(34).padding(0).borderRadius(17)
             .attributeModifier(glassCardSurface(this.store.darkMode, 17))
             .enabled(this.store.session.reachable && !this.store.session.busy && !this.store.session.openingSession)
-            .onClick(() => { this.store.runWorkspaceAction(action); })
+            .onClick(() => { this.store.runQuickAction(action); })
         }, (action: WorkspaceAction) => `${action.id}:${action.label}:${action.mode}`)
       }.padding({ top: 2, bottom: 2 })
     }.scrollable(ScrollDirection.Horizontal).scrollBar(BarState.Off).width('100%')
@@ -787,11 +809,13 @@ struct Index {
     if (this.store.screenShareInSession()) {
       Row({ space: 8 }) {
         Text(this.store.screenShare.state === 0 ? '等待屏幕共享授权' :
-          this.store.screenShare.state === 2 ? '屏幕共享已暂停' : '正在共享屏幕')
+          this.store.screenShare.state === 2 ? '屏幕共享已暂停' :
+          !this.store.screenShare.connected ? '正在连接电脑端屏幕共享…' :
+          this.store.screenVoice.state || (this.store.screenShare.hasFrame ? 'Pi 正在接收屏幕画面' : '共享已开启 · 切到要分享的应用'))
           .fontSize(13).fontColor($r('app.color.pigo_text')).layoutWeight(1)
-        Button('附上画面').fontSize(13).height(36)
-          .enabled(this.store.screenShare.state === 1 && !this.store.session.busy)
-          .onClick(() => { this.store.attachSharedScreen(); })
+        Button(this.store.screenVoice.state ? '关闭语音' : '开启语音').fontSize(13).height(36)
+          .enabled(this.store.screenShare.connected)
+          .onClick(() => { void this.store.toggleScreenVoice(); })
         Button('停止').fontSize(13).height(36).onClick(() => { this.store.screenShare.stop(); })
       }.width('100%').padding({ bottom: 6 })
     }
@@ -1156,6 +1180,14 @@ struct Index {
       }
       if (this.store.actionTasks.state.draftVisible) {
         ActionDraftOverlay({ store: this.store })
+      }
+      if (this.store.activeDecisionCard) {
+        DecisionOverlay({
+          store: this.store,
+          card: this.store.activeDecisionCard,
+          close: (): void => { this.store.closeDecisionCard(); },
+          submit: (replyText: string, sendNow: boolean): void => { this.store.submitDecision(replyText, sendNow); },
+        })
       }
       if (this.store.runCenter.state.reviewedRun) {
         RunResultView({

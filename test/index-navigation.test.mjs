@@ -14,6 +14,7 @@ const { buildWidgetSnapshot, applyWidgetTaskToggle } = await import('../harmony/
 const { RunCenterController } = await import('../harmony/entry/src/main/ets/model/RunCenterController.ets');
 const { ScheduleController } = await import('../harmony/entry/src/main/ets/model/ScheduleController.ets');
 const { WorkspaceFileController } = await import('../harmony/entry/src/main/ets/model/WorkspaceFileController.ets');
+const { QuickActionController } = await import('../harmony/entry/src/main/ets/model/QuickActionController.ets');
 const { SidebarRows } = await import('../harmony/entry/src/main/ets/model/SidebarRows.ets');
 const { BridgeFailure, sessionScopeKey } = await import('../harmony/entry/src/main/ets/model/PiGoTypes.ets');
 const { ChatState } = await import('../harmony/entry/src/main/ets/model/ChatState.ets');
@@ -113,6 +114,10 @@ function fixture() {
     tryPublicConnection: async () => {},
     scheduleEndpoint: (item) => item, scheduleComputerName: () => 'Desktop',
     accountSync: { state: {} },
+    quickActions: new QuickActionController({
+      readSetting: key => state.settings?.getSync(key, '') ?? '',
+      saveSetting: (key, value) => state.saveSetting(key, value),
+    }),
     syncMode: 'legacy', busy: false, sessionLoading: false, epoch: 1, reachable: true,
     runningSessionIds: [], runningSessions: [], sessionStatusAt: 0, currentId: '', idle: true, queued: false,
     messages: [],

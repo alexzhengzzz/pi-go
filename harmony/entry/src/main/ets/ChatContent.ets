@@ -8,6 +8,15 @@ import {
   quadrantShortLabel,
   quadrantTintHex,
 } from './ActionTasks';
+import {
+  DecisionCard,
+  DecisionItem,
+  DecisionOption,
+  formatDecisionFollowUpPrompt,
+  formatDecisionReply,
+  isDecisionCardLanguage,
+  parseDecisionCard,
+} from './DecisionCards';
 
 const TABLE_COLUMN_WIDTH = 144;
 
@@ -59,7 +68,7 @@ function tableCells(line: string): string[] {
 
 export function replySpeechText(source: string): string {
   return contentBlocks(source).map((block: ContentBlock): string => {
-    if (block.kind === 'code' && isTaskDraftLanguage(block.language)) return '';
+    if (block.kind === 'code' && (isTaskDraftLanguage(block.language) || isDecisionCardLanguage(block.language))) return '';
     if (block.kind === 'code') return block.text;
     if (block.rows) {
       return block.rows.map((row: string[]): string =>
@@ -173,12 +182,243 @@ export struct ChatContent {
   @Param allowLandscape: boolean = false;
   @Param darkMode: boolean = false;
   @Local private contentWidth: number = 0;
+  @Local private inlineSelections: Record<string, string> = {};
+  @Local private inlineExpandedIds: string[] = [];
   @Event loadImage: (target: string) => Promise<string> = async (): Promise<string> => '';
   @Event openImage: (source: string, label: string) => void = () => {};
   @Event openLink: (target: string) => void = () => {};
   @Event openLandscape: (source: string) => void = () => {};
   @Event copyCode?: (value: string) => void;
   @Event openTaskDraft?: (rawJson: string) => void;
+  @Event openDecisionCard?: (rawJson: string) => void;
+  @Event submitDecision?: (text: string, sendNow: boolean) => void;
+
+  private inlineKey(rawJson: string, itemId: string): string {
+    return `${rawJson.length}:${itemId}`;
+  }
+
+  private inlineSelected(rawJson: string, itemId: string): string {
+    return this.inlineSelections[this.inlineKey(rawJson, itemId)] ?? '';
+  }
+
+  private setInlineSelected(rawJson: string, itemId: string, optionKey: string): void {
+    const next: Record<string, string> = {};
+    for (const key of Object.keys(this.inlineSelections)) {
+      next[key] = this.inlineSelections[key];
+    }
+    next[this.inlineKey(rawJson, itemId)] = optionKey;
+    this.inlineSelections = next;
+  }
+
+  private isInlineExpanded(key: string): boolean {
+    return this.inlineExpandedIds.includes(key);
+  }
+
+  private toggleInlineExpanded(key: string): void {
+    if (this.isInlineExpanded(key)) {
+      this.inlineExpandedIds = this.inlineExpandedIds.filter((id: string): boolean => id !== key);
+    } else {
+      this.inlineExpandedIds = this.inlineExpandedIds.concat([key]);
+    }
+  }
+
+  private itemHasDetails(item: DecisionItem): boolean {
+    if (item.thinking.length > 0) return true;
+    return item.options.some((opt: DecisionOption): boolean =>
+      opt.reason.length > 0 || opt.tradeoff.length > 0);
+  }
+
+  @Builder
+  inlineDecisionCard(card: DecisionCard, rawJson: string) {
+    Column({ space: 12 }) {
+      Column({ space: 6 }) {
+        Row({ space: 8 }) {
+          Text('决策卡').fontSize(12).fontWeight(FontWeight.Bold).fontColor(this.accent)
+          Blank().layoutWeight(1)
+          if (this.openDecisionCard) {
+            Button('全屏查看', { type: ButtonType.Normal })
+              .height(26).padding({ left: 10, right: 10 }).borderRadius(8)
+              .fontSize(12).fontColor(this.accent).backgroundColor($r('app.color.pigo_control'))
+              .onClick(() => { this.openDecisionCard?.(rawJson); })
+          }
+        }.width('100%').alignItems(VerticalAlign.Center)
+
+        Text(card.items[0].topic).fontSize(16).fontWeight(FontWeight.Bold).lineHeight(23)
+          .fontColor($r('app.color.pigo_text')).width('100%')
+
+        if (card.items[0].context) {
+          Text(card.items[0].context).fontSize(13).lineHeight(20)
+            .fontColor($r('app.color.pigo_muted')).width('100%')
+        }
+      }.width('100%').alignItems(HorizontalAlign.Start)
+
+      Column({ space: 9 }) {
+        ForEach(card.items[0].options, (opt: DecisionOption) => {
+          Column({ space: 6 }) {
+            Row({ space: 8 }) {
+              Text(`方案 ${opt.key}`).fontSize(12).fontWeight(FontWeight.Bold)
+                .fontColor(this.inlineSelected(rawJson, card.items[0].id) === opt.key ? this.accent : $r('app.color.pigo_muted'))
+              if (card.items[0].preferred === opt.key) {
+                Text('推荐').fontSize(11).fontWeight(FontWeight.Bold)
+                  .fontColor(this.accent).backgroundColor($r('app.color.pigo_panel'))
+                  .padding({ left: 7, right: 7, top: 2, bottom: 2 }).borderRadius(6)
+              }
+              Blank().layoutWeight(1)
+              SymbolGlyph(this.inlineSelected(rawJson, card.items[0].id) === opt.key
+                ? $r('sys.symbol.checkmark_circle_fill')
+                : $r('sys.symbol.circle'))
+                .fontSize(19)
+                .fontColor([this.inlineSelected(rawJson, card.items[0].id) === opt.key ? this.accent : $r('app.color.pigo_muted')])
+            }.width('100%').alignItems(VerticalAlign.Center)
+
+            Text(opt.label).fontSize(14).fontWeight(FontWeight.Bold).lineHeight(21)
+              .fontColor($r('app.color.pigo_text')).width('100%')
+
+            if (opt.summary) {
+              Text(opt.summary).fontSize(13).lineHeight(19)
+                .fontColor($r('app.color.pigo_muted')).width('100%')
+            }
+            if (this.isInlineExpanded(this.inlineKey(rawJson, card.items[0].id)) && (opt.reason || opt.tradeoff)) {
+              Column({ space: 4 }) {
+                Divider().color($r('app.color.pigo_line')).opacity(0.6)
+                if (opt.reason) {
+                  Text(`收益：${opt.reason}`).fontSize(13).lineHeight(19)
+                    .fontColor($r('app.color.pigo_text')).width('100%')
+                }
+                if (opt.tradeoff) {
+                  Text(`代价：${opt.tradeoff}`).fontSize(13).lineHeight(19)
+                    .fontColor($r('app.color.pigo_muted')).width('100%')
+                }
+              }.width('100%').padding({ top: 3 }).alignItems(HorizontalAlign.Start)
+            }
+          }.width('100%').padding(12).borderRadius(12)
+            .backgroundColor($r('app.color.pigo_control'))
+            .border({
+              width: this.inlineSelected(rawJson, card.items[0].id) === opt.key ? 1.5 : 0.5,
+              color: this.inlineSelected(rawJson, card.items[0].id) === opt.key ? this.accent : $r('app.color.pigo_line'),
+            })
+            .alignItems(HorizontalAlign.Start)
+            .onClick(() => { this.setInlineSelected(rawJson, card.items[0].id, opt.key); })
+        }, (opt: DecisionOption) => `${card.items[0].id}-${opt.key}-${opt.label}`)
+
+        Row({ space: 8 }) {
+          Text('暂缓拍板 · 先带回看板过两天决定').fontSize(13)
+            .fontWeight(this.inlineSelected(rawJson, card.items[0].id) === '' ? FontWeight.Medium : FontWeight.Normal)
+            .fontColor(this.inlineSelected(rawJson, card.items[0].id) === '' ? $r('app.color.pigo_text') : $r('app.color.pigo_muted'))
+            .layoutWeight(1)
+          SymbolGlyph(this.inlineSelected(rawJson, card.items[0].id) === ''
+            ? $r('sys.symbol.checkmark_circle_fill')
+            : $r('sys.symbol.circle'))
+            .fontSize(18)
+            .fontColor([this.inlineSelected(rawJson, card.items[0].id) === '' ? '#D97706' : $r('app.color.pigo_muted')])
+        }.width('100%').padding({ left: 12, right: 12, top: 10, bottom: 10 }).borderRadius(10)
+          .backgroundColor($r('app.color.pigo_control'))
+          .border({
+            width: this.inlineSelected(rawJson, card.items[0].id) === '' ? 1 : 0.5,
+            color: this.inlineSelected(rawJson, card.items[0].id) === '' ? '#D97706' : $r('app.color.pigo_line'),
+          })
+          .onClick(() => { this.setInlineSelected(rawJson, card.items[0].id, ''); })
+      }.width('100%')
+
+      if (this.isInlineExpanded(this.inlineKey(rawJson, card.items[0].id)) && card.items[0].thinking) {
+        Column({ space: 5 }) {
+          Text('AI 思考与推荐理由').fontSize(12).fontWeight(FontWeight.Bold).fontColor(this.accent)
+          Text(card.items[0].thinking).fontSize(13).lineHeight(20).fontColor($r('app.color.pigo_text')).width('100%')
+        }.width('100%').padding(11).borderRadius(10)
+          .backgroundColor($r('app.color.pigo_control'))
+          .border({ width: { left: 3 }, color: this.accent })
+          .alignItems(HorizontalAlign.Start)
+      }
+
+      Row({ space: 8 }) {
+        if (this.itemHasDetails(card.items[0])) {
+          Button(this.isInlineExpanded(this.inlineKey(rawJson, card.items[0].id)) ? '收起思考' : '查看思考与对比', { type: ButtonType.Normal })
+            .height(32).padding({ left: 11, right: 11 }).borderRadius(9)
+            .fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.accent).backgroundColor($r('app.color.pigo_control'))
+            .onClick(() => { this.toggleInlineExpanded(this.inlineKey(rawJson, card.items[0].id)); })
+        }
+        Blank().layoutWeight(1)
+        Button('追问此项', { type: ButtonType.Normal })
+          .height(32).padding({ left: 11, right: 11 }).borderRadius(9)
+          .fontSize(12).fontColor($r('app.color.pigo_muted')).backgroundColor($r('app.color.pigo_control'))
+          .onClick(() => { this.submitDecision?.(formatDecisionFollowUpPrompt(card.items[0]), false); })
+      }.width('100%').alignItems(VerticalAlign.Center)
+
+      if (this.submitDecision) {
+        Row({ space: 8 }) {
+          Button('带入输入框', { type: ButtonType.Normal })
+            .height(40).padding({ left: 14, right: 14 }).borderRadius(11)
+            .fontSize(13).fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.pigo_text')).backgroundColor($r('app.color.pigo_control'))
+            .onClick(() => {
+              const sel: Record<string, string> = {};
+              sel[card.items[0].id] = this.inlineSelected(rawJson, card.items[0].id);
+              this.submitDecision?.(formatDecisionReply(card, sel), false);
+            })
+          Button(this.inlineSelected(rawJson, card.items[0].id)
+            ? `确认选 ${this.inlineSelected(rawJson, card.items[0].id)} 并发送`
+            : '暂缓并发送', { type: ButtonType.Normal })
+            .layoutWeight(1).height(40).borderRadius(11)
+            .fontSize(14).fontWeight(FontWeight.Bold)
+            .fontColor(Color.White).backgroundColor(this.accent)
+            .onClick(() => {
+              const sel: Record<string, string> = {};
+              sel[card.items[0].id] = this.inlineSelected(rawJson, card.items[0].id);
+              this.submitDecision?.(formatDecisionReply(card, sel), true);
+            })
+        }.width('100%')
+      }
+    }.width('100%').padding(14).alignItems(HorizontalAlign.Start)
+      .backgroundColor(this.codeBg || $r('app.color.pigo_panel'))
+      .borderRadius(this.codeRadius)
+      .border({ width: 1, radius: this.codeRadius, color: this.codeBorder || $r('app.color.pigo_line') })
+  }
+
+  @Builder
+  decisionSummaryCard(card: DecisionCard, rawJson: string) {
+    Column({ space: 12 }) {
+      Row({ space: 8 }) {
+        Text(card.title).fontSize(16).fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.pigo_text')).layoutWeight(1).maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(`${card.items.length} 项待决策`).fontSize(12).fontWeight(FontWeight.Medium)
+          .fontColor(this.accent)
+      }.width('100%').alignItems(VerticalAlign.Center)
+
+      Column({ space: 10 }) {
+        ForEach(card.items.slice(0, 3), (item: DecisionItem, idx: number) => {
+          Column({ space: 4 }) {
+            Text(`${idx + 1}. ${item.topic}`).fontSize(14).fontWeight(FontWeight.Medium).lineHeight(20)
+              .fontColor($r('app.color.pigo_text')).maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+              .width('100%')
+            Text(item.options.map((opt: DecisionOption): string =>
+              item.preferred === opt.key ? `方案${opt.key}(推荐): ${opt.label}` : `方案${opt.key}: ${opt.label}`
+            ).join('  ·  '))
+              .fontSize(12).lineHeight(18).fontColor($r('app.color.pigo_muted'))
+              .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis })
+              .width('100%')
+          }.width('100%').padding(10).borderRadius(10)
+            .backgroundColor($r('app.color.pigo_control'))
+            .alignItems(HorizontalAlign.Start)
+        }, (item: DecisionItem) => `${item.id}-${item.topic}`)
+
+        if (card.items.length > 3) {
+          Text(`还有 ${card.items.length - 3} 项待决策...`).fontSize(12).fontColor($r('app.color.pigo_muted'))
+        }
+      }.width('100%')
+
+      if (this.openDecisionCard) {
+        Button(`展开逐项拍板 (${card.items.length} 项)`, { type: ButtonType.Normal })
+          .width('100%').height(40).borderRadius(11)
+          .fontSize(14).fontWeight(FontWeight.Bold)
+          .fontColor(Color.White).backgroundColor(this.accent)
+          .onClick(() => { this.openDecisionCard?.(rawJson); })
+      }
+    }.width('100%').padding(14).alignItems(HorizontalAlign.Start)
+      .backgroundColor(this.codeBg || $r('app.color.pigo_panel'))
+      .borderRadius(this.codeRadius)
+      .border({ width: 1, radius: this.codeRadius, color: this.codeBorder || $r('app.color.pigo_line') })
+  }
 
   @Builder
   taskDraftCard(draft: ActionTaskDraft, rawJson: string) {
@@ -282,6 +522,20 @@ export struct ChatContent {
           } else {
             Row({ space: 8 }) {
               Text('正在整理行动事项草案...').fontSize(13).fontColor($r('app.color.pigo_muted'))
+            }.width('100%').padding(12).borderRadius(this.codeRadius)
+              .backgroundColor(this.codeBg || $r('app.color.pigo_panel'))
+              .border({ width: 1, radius: this.codeRadius, color: this.codeBorder || $r('app.color.pigo_line') })
+          }
+        } else if (block.kind === 'code' && isDecisionCardLanguage(block.language)) {
+          if (parseDecisionCard(block.text)) {
+            if (parseDecisionCard(block.text)!.items.length === 1 && this.submitDecision) {
+              this.inlineDecisionCard(parseDecisionCard(block.text)!, block.text)
+            } else {
+              this.decisionSummaryCard(parseDecisionCard(block.text)!, block.text)
+            }
+          } else {
+            Row({ space: 8 }) {
+              Text('正在整理决策分支...').fontSize(13).fontColor($r('app.color.pigo_muted'))
             }.width('100%').padding(12).borderRadius(this.codeRadius)
               .backgroundColor(this.codeBg || $r('app.color.pigo_panel'))
               .border({ width: 1, radius: this.codeRadius, color: this.codeBorder || $r('app.color.pigo_line') })

@@ -12,6 +12,7 @@ export interface ToolCommandHost {
   voiceState: VoiceComposerState;
   sessionActions: SessionActions;
   request: (path: string, input?: Payload) => Promise<BridgeReply>;
+  loadWorkspaceActions: () => Promise<void>;
   dismissKeyboard: () => void;
   leaveComputer: (revoked?: boolean) => void;
   themeId: () => string;
@@ -31,6 +32,7 @@ export class ToolCommandState {
   @Trace commandError: string = '';
   @Trace showComposerMenu: boolean = false;
   @Trace showSkillPicker: boolean = false;
+  @Trace showQuickActionPicker: boolean = false;
   @Trace showModelMenu: boolean = false;
   @Trace sakuraBurstSeq: number = 0;
   @Trace sakuraBurstKind: string = 'send';
@@ -142,6 +144,8 @@ export class ToolCommandController {
     this.state.commandPalette = false;
     this.state.commandRows = [];
     this.state.showComposerMenu = false;
+    this.state.showSkillPicker = false;
+    this.state.showQuickActionPicker = false;
   }
 
   async loadCommands(): Promise<void> {
@@ -162,12 +166,19 @@ export class ToolCommandController {
   openComposerMenu(): void {
     this.host.dismissKeyboard();
     this.state.showSkillPicker = false;
+    this.state.showQuickActionPicker = false;
     this.state.showComposerMenu = true;
   }
 
   openSkillPicker(): void {
+    this.state.showQuickActionPicker = false;
     this.state.showSkillPicker = true;
     if (this.commandState.stale()) void this.loadCommands();
+  }
+
+  openQuickActionPicker(): void {
+    this.state.showSkillPicker = false;
+    this.state.showQuickActionPicker = true;
   }
 
   pickSkill(row: CommandRow): void {
