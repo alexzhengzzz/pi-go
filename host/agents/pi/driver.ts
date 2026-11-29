@@ -92,10 +92,12 @@ export function createPiWorker() {
   let switching = false;
   const events = new EventEmitter();
   const screen = createPhoneScreen();
+  let spokenPrompt: string | undefined;
 
   const clearDispatch = () => {
     clearTimeout(dispatchTimer);
     dispatchTimer = undefined;
+    spokenPrompt = undefined;
   };
   const trackDispatch = (requestId?: string, onUnconfirmed?: () => Promise<void>) => {
     const timer = setTimeout(async () => {
@@ -232,12 +234,13 @@ export function createPiWorker() {
     },
     abort: () => runtime?.ctx.abort(),
     prompt(payload: { text: string; images: { bytes: Buffer }[]; mode: "send" | "steer" | "followUp";
-      command?: { source: string }; requestId: string }) {
+      command?: { source: string }; requestId: string; phoneVoice?: boolean }) {
       const deliverAs = payload.mode === "send" ? undefined : payload.mode;
       const parts: PromptContentPart[] = [{ type: "text", text: payload.text }];
       for (const { bytes } of payload.images) parts.push({ type: "image", mimeType: "image/jpeg", data: bytes.toString("base64") });
       const waitForStart = !deliverAs && !driver.dispatchAfterReply(payload.command);
       if (waitForStart) trackDispatch(payload.requestId);
+      if (payload.phoneVoice) spokenPrompt = payload.text;
       try {
         runtime!.pi.sendUserMessage(parts.length > 1 ? parts : payload.text, {
           expandPromptTemplates: payload.command !== undefined, deliverAs,
@@ -333,6 +336,11 @@ export function createPiWorker() {
 
   return {
     phoneScreen: screen,
+    takeSpokenPrompt(text: string) {
+      const spoken = spokenPrompt === text;
+      spokenPrompt = undefined;
+      return spoken;
+    },
     bind(pi: ExtensionAPI, ctx: ExtensionContext) {
       if (runtime?.ctx.sessionManager === ctx.sessionManager &&
           runtime.ctx.sessionManager.getSessionId() === ctx.sessionManager.getSessionId()) return;

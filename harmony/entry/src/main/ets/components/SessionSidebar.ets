@@ -109,12 +109,13 @@ export struct SessionSidebar {
             .enabled(this.store.session.reachable && !this.store.session.busy && !this.store.session.openingSession).onClick(() => { void (() => this.store.session.reachable ? this.store.loadSessions(false, true) : Promise.resolve())(); })
         }
         this.sessionLibrary()
+        this.sidebarProfileFooter()
       }.width('100%').height('100%')
         .padding({
           left: this.store.compactSessionPane() ? 8 : 12,
           right: 12,
           top: this.store.statusBarHeight + (this.store.compactSessionPane() ? 58 : 64),
-          bottom: this.store.bottomPad() + 18
+          bottom: this.store.bottomPad() + 14
         })
     }.id('session-sidebar').width(this.store.dockedSessions() ? this.store.sessionPaneWidth() : this.store.drawerWidth()).height('100%')
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP, SafeAreaEdge.BOTTOM])
@@ -386,6 +387,55 @@ export struct SessionSidebar {
     .layoutWeight(1).width('100%')
     .pullToRefresh((this.groupedWorkspaces() || this.store.session.reachable) && !this.store.session.busy && !this.store.session.openingSession && !this.store.sessionLoading)
     .onRefreshing(() => { void this.refreshLibrary(); })
+  }
+
+  @Builder
+  sidebarProfileFooter() {
+    Button({ type: ButtonType.Normal }) {
+      Row({ space: this.store.compactSessionPane() ? 8 : 10 }) {
+        Stack() {
+          if (this.store.accountSync.state.huaweiProfile?.avatar && !this.store.avatarUnavailable) {
+            Image(this.store.accountSync.state.huaweiProfile.avatar)
+              .width(this.store.compactSessionPane() ? 32 : 36)
+              .height(this.store.compactSessionPane() ? 32 : 36)
+              .objectFit(ImageFit.Cover)
+              .onError(() => { this.store.avatarUnavailable = true; })
+          } else {
+            SymbolGlyph($r('sys.symbol.person')).fontSize(this.store.compactSessionPane() ? 17 : 19)
+              .fontColor([this.store.accent()])
+          }
+        }.width(this.store.compactSessionPane() ? 32 : 36)
+          .height(this.store.compactSessionPane() ? 32 : 36)
+          .backgroundColor(this.store.accentTint())
+          .borderRadius(18)
+          .clip(true)
+        Column({ space: 2 }) {
+          Text(this.store.accountSync.state.huaweiProfile?.name || '我的')
+            .fontSize(this.store.compactSessionPane() ? 13 : 14)
+            .fontWeight(FontWeight.Medium)
+            .fontColor($r('app.color.pigo_text'))
+            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          if (!this.store.compactSessionPane()) {
+            Text(this.store.isPaired
+              ? `${this.store.computerTitle()}${this.store.session.reachable ? '' : ' · 离线'}`
+              : '设置与电脑管理')
+              .fontSize(11).fontColor($r('app.color.pigo_muted'))
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          }
+        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+        SymbolGlyph($r('sys.symbol.gearshape')).fontSize(18)
+          .fontColor([$r('app.color.pigo_muted')])
+      }.width('100%').padding({
+        left: this.store.compactSessionPane() ? 8 : 10,
+        right: this.store.compactSessionPane() ? 8 : 12,
+        top: 8,
+        bottom: 8
+      })
+    }.id('sidebar-mine').width('100%').padding(0)
+      .attributeModifier(glassCardSurface(this.store.darkMode, 14))
+      .accessibilityText('我的与设置')
+      .enabled(!this.store.session.busy)
+      .onClick(() => { this.store.openMine(); })
   }
 
   private async refreshLibrary(): Promise<void> {

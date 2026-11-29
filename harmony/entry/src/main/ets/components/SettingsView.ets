@@ -30,6 +30,7 @@ import { validUsb } from '../PairingCode';
 import { connectionLabel } from '../CompanionCheck';
 import { ComputerGroup, computerGroups, computerGroupTitle } from '../ComputerGroups';
 import { parentPageTransition, subPageTransition } from './PageTransitions';
+import { TaskPanel } from './TaskPanel';
 
 @Extend(Button)
 function chatAction() {
@@ -74,6 +75,27 @@ export struct SettingsView {
             .padding({ left: 16, right: 16, top: this.store.topContentClearance(), bottom: this.store.bottomContentClearance() })
         }.width('100%').height('100%').align(Alignment.TopStart).scrollBar(BarState.Off)
           .edgeEffect(EdgeEffect.Spring).transition(subPageTransition())
+      } else if (this.store.minePage === 'automation') {
+        if (this.store.isPaired) {
+          Column() {
+            TaskPanel({ store: this.store })
+          }.width('100%').height('100%').transition(subPageTransition())
+        } else {
+          Column({ space: 14 }) {
+            Stack() {
+              SymbolGlyph($r('sys.symbol.clock')).fontSize(28).fontColor([this.store.accent()])
+            }.width(56).height(56).borderRadius(16).backgroundColor(this.store.accentTint())
+            Text('请先配对电脑').fontSize(19).fontWeight(FontWeight.Bold).fontColor($r('app.color.pigo_text'))
+            Text('配对并连接电脑后，即可在此管理定时任务与提醒源。')
+              .fontSize(14).fontColor($r('app.color.pigo_muted')).textAlign(TextAlign.Center).lineHeight(22)
+              .constraintSize({ maxWidth: 300 })
+            Button('去配对电脑').chatAction().id('automation-pair-computer').height(44).padding({ left: 22, right: 22 })
+              .backgroundColor(this.store.accent()).fontColor(this.store.accentForeground())
+              .onClick(() => { this.store.openComputers(); })
+          }.width('100%').height('100%').justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
+            .padding({ left: 24, right: 24, top: this.store.topContentClearance(), bottom: this.store.bottomContentClearance() })
+            .transition(subPageTransition())
+        }
       } else if (this.store.minePage === 'notifications') {
         Scroll() {
           Column({ space: 12 }) {
@@ -90,6 +112,7 @@ export struct SettingsView {
             this.mineEntry('computers', '电脑管理', this.store.isPaired ?
               `${this.computerTitle()}${this.store.session.reachable ? '' : ' · 离线'}` :
               (this.store.computers.length ? `${computerGroups(this.store.computers).length} 台电脑` : '配对并连接电脑'))
+            this.mineEntry('automation', '自动化设置', this.store.isPaired ? '定时任务、提醒源' : '请先配对电脑')
             this.mineEntry('theme', '系统主题', `${themeStyle(this.store.themeId).label} · ${appearanceMode(this.store.modeId).label}`)
             this.mineEntry('notifications', '通知', '系统推送、任务实况窗')
           }.width('100%').alignItems(HorizontalAlign.Start)
@@ -410,6 +433,8 @@ export struct SettingsView {
         Stack() {
           if (page === 'computers') {
             SymbolGlyph($r('sys.symbol.computer')).fontSize(21).fontColor([this.store.accent()])
+          } else if (page === 'automation') {
+            SymbolGlyph($r('sys.symbol.clock')).fontSize(21).fontColor([this.store.accent()])
           } else if (page === 'notifications') {
             SymbolGlyph($r('sys.symbol.bell')).fontSize(21).fontColor([this.store.accent()])
           } else {
@@ -435,7 +460,10 @@ export struct SettingsView {
     }.id(`mine-${page}`).width('100%').padding(0)
       .accessibilityText(`${label}，${summary}${page === 'computers' && this.store.isPaired && this.store.session.reachable ? '，已连接' : ''}`)
       .attributeModifier(themedCardSurface(this.store.darkMode, this.store.themeId))
-      .onClick(() => { this.store.minePage = page; })
+      .onClick(() => {
+        if (page === 'automation') this.store.openAutomation();
+        else this.store.minePage = page;
+      })
   }
   @Builder
   themePreviewCard() {

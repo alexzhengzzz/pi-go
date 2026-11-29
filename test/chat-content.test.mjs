@@ -24,7 +24,9 @@ test('chat Markdown keeps code and escaped images literal and resolves image des
   assert.equal(blocks[0].text, 'C#');
   assert.equal(blocks[2].target, 'images/项目 图.png');
   assert.equal(blocks[4].language, 'ts');
+  assert.equal(blocks[4].closed, true);
   assert.equal(blocks[4].text, '![不是图](never.png)\n~~~');
+  assert.equal(blocks[5].closed, false);
   assert.equal(blocks[5].text, 'const partial = true;');
 });
 

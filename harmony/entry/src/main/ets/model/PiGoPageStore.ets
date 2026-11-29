@@ -82,8 +82,8 @@ export class PiGoPageStore {
   readonly actionTasks: ActionTaskController;
   readonly quickActions: QuickActionController;
   readonly shareController: ShareAttachmentController;
-  readonly screenShare: ScreenShare = new ScreenShare();
-  readonly screenVoice: ScreenVoice = new ScreenVoice();
+  @Trace screenShare: ScreenShare = new ScreenShare();
+  @Trace screenVoice: ScreenVoice = new ScreenVoice();
   private readonly meetingView: LiveActivityController = new LiveActivityController(18981, 18982);
   private meetingId: string = '';
   @Trace session: SessionViewState = new SessionViewState();
@@ -114,7 +114,11 @@ export class PiGoPageStore {
 
   constructor(appState: AppUiState) {
     this.appState = appState;
+    this.screenShare.onUnavailable = (): void => {
+      this.session.status = '当前电脑端或 Pi 会话版本未支持 AI 会议。请更新电脑端后重新打开会话。';
+    };
     this.screenShare.onStop = (): void => {
+      console.info('[PiGoMeeting] screen share stopped -> voice stop');
       this.screenVoice.stop();
       this.meetingId = '';
       void this.meetingView.dispose();
@@ -187,6 +191,7 @@ export class PiGoPageStore {
   @Trace offlineDismissed: boolean = false;
   @Trace activeTab: string = 'inbox';
   @Trace inboxSelecting: boolean = false;
+  @Trace showMine: boolean = false;
   @Trace minePage: string = '';
   @Trace addingComputer: boolean = false;
   @Trace themeId: string = 'sakura';
@@ -293,7 +298,7 @@ export class PiGoPageStore {
       else if (!this.split.state.splitNavigating) this.split.clearSplit();
       return true;
     }
-    if (this.activeTab === 'mine' && this.minePage) {
+    if (this.showMine) {
       if (!this.session.busy) this.mineBack();
       return true;
     }
@@ -481,6 +486,8 @@ export class PiGoPageStore {
         this.liveLaunchSession = '';
         this.liveLaunchAddress = '';
         this.activeTab = 'tasks';
+        this.showMine = false;
+        this.minePage = '';
         this.showFiles = false;
         this.session.showSettings = false;
         this.showSessions = false;
@@ -515,6 +522,7 @@ export class PiGoPageStore {
     this.addingComputer = false;
     this.restoringComputer = undefined;
     this.activeTab = initialRestore ? 'inbox' : 'tasks';
+    this.showMine = false;
     this.minePage = '';
     this.session.status = '';
     this.session.noSession = '正在加载该电脑的会话…';
@@ -787,6 +795,8 @@ export class PiGoPageStore {
       alertRows: (): InboxRun[] => this.runCenter.displayedInboxRuns(),
       showScheduleInbox: (): void => this.showScheduleInbox(),
       selectRootTab: (tab: string): boolean => this.selectRootTab(tab),
+      openAutomation: (): void => this.openAutomation(),
+      inAutomation: (): boolean => this.isAutomationVisible(),
       openWorkspaceFiles: (): boolean => this.openWorkspaceFiles(),
       openNewSession: (): void => this.openNewSession(),
       openActionTask: (taskId: string): void => {
@@ -884,6 +894,8 @@ export class PiGoPageStore {
     if (!await this.sessionActions.requestAction('/new', { cwd: cwd })) return false;
     if (this.base !== computer.address) return false;
     this.activeTab = 'tasks';
+    this.showMine = false;
+    this.minePage = '';
     this.showFiles = false;
     this.session.showSettings = false;
     this.inboxSelecting = false;
@@ -912,6 +924,8 @@ export class PiGoPageStore {
       }
     }
     this.activeTab = 'tasks';
+    this.showMine = false;
+    this.minePage = '';
     this.showFiles = false;
     this.session.showSettings = false;
     this.inboxSelecting = false;
@@ -962,6 +976,8 @@ export class PiGoPageStore {
       return false;
     }
     this.activeTab = 'tasks';
+    this.showMine = false;
+    this.minePage = '';
     this.showFiles = false;
     this.session.showSettings = false;
     this.inboxSelecting = false;
@@ -1146,6 +1162,8 @@ export class PiGoPageStore {
       },
       showChat: (): void => {
         this.showFiles = false;
+        this.showMine = false;
+        this.minePage = '';
         this.activeTab = 'tasks';
       },
       resetCommands: (): void => this.toolCmd.resetCommands(),
@@ -1157,7 +1175,7 @@ export class PiGoPageStore {
       getUIContext: (): UIContext => this.getUIContext(),
       restoreOnlineNotice: (): void => { this.offlineDismissed = false; },
       refreshVisibleCatalog: (connected: boolean): void => this.refreshVisibleCatalog(connected),
-      hasBackgroundTasks: (): boolean => this.backgroundActive() || this.activeTab === 'pending',
+      hasBackgroundTasks: (): boolean => this.backgroundActive() || this.isAutomationVisible(),
       sessionDeleted: (id: string): void => this.sessionDeleted(id),
       showTextPreview: (cwd: string, path: string, text: string): void => this.fileController.showTextPreview(cwd, path, text),
       observeRun: (id: string, active: boolean, stopped: boolean = false): void => {
@@ -1191,6 +1209,7 @@ export class PiGoPageStore {
       setDrawer: (open: boolean): void => this.setDrawer(open),
       showTasksTab: (): void => {
         this.activeTab = 'tasks';
+        this.showMine = false;
         this.minePage = '';
         this.session.showSettings = false;
         this.showFiles = false;
@@ -1370,8 +1389,8 @@ export class PiGoPageStore {
     this.session.project = '';
     this.session.workspaceCwd = '';
     this.showFiles = false;
-    if (!next && this.activeTab !== 'mine') {
-      this.activeTab = 'mine';
+    if (!next && !this.showMine) {
+      this.showMine = true;
       this.minePage = 'computers';
     }
     this.addingComputer = false;
@@ -1800,6 +1819,8 @@ export class PiGoPageStore {
       return false;
     }
     this.activeTab = 'tasks';
+    this.showMine = false;
+    this.minePage = '';
     this.session.showSettings = false;
     this.showFiles = true;
     this.session.status = '';
@@ -1955,7 +1976,7 @@ export class PiGoPageStore {
       title: 'Pi Go AI 会议', badge: 'AI 会议',
       state: 'AI 会议',
       summary: this.screenShare.state === 0 ? '等待屏幕授权' :
-        this.screenVoice.state || (this.screenShare.connected ? '正在共享屏幕' : '正在连接电脑')
+        this.screenVoice.state || (this.screenShare.state === 2 ? '屏幕共享已暂停' : this.screenShare.connected ? '正在共享屏幕' : '正在连接电脑')
     });
   }
 
@@ -1996,7 +2017,7 @@ export class PiGoPageStore {
     const seen = new Set<string>((previous.messages ?? []).map((message: ChatMessage): string => message.id));
     const text = spoken.startsWith('/') ? `语音转录：${spoken}` : spoken;
     const prompt = await this.client.request(endpoint, panePath('/prompt', id, cwd, 'pi'),
-      { id: id, text: text, requestId: util.generateRandomUUID(), mode: 'send' });
+      { id: id, text: text, requestId: util.generateRandomUUID(), mode: 'send', phoneVoice: true });
     if (!prompt.dispatched || prompt.handled) return '';
     const deadline = Date.now() + 60000;
     while (current() && Date.now() < deadline) {
@@ -2079,7 +2100,11 @@ export class PiGoPageStore {
       closeNewSession: (): void => this.closeNewSession(),
       loadSessions: (): Promise<void> => this.loadSessions(),
       addWorkspace: (cwd: string, name: string): void => this.addWorkspace(cwd, name),
-      showTasks: (): void => { this.activeTab = 'tasks'; },
+      showTasks: (): void => {
+        this.activeTab = 'tasks';
+        this.showMine = false;
+        this.minePage = '';
+      },
       animateSend: (): void => {
         this.toolCmd.state.sakuraBurstKind = 'send';
         this.toolCmd.state.sakuraBurstSeq += 1;
@@ -2349,6 +2374,7 @@ export class PiGoPageStore {
       project: (): string => this.session.project,
       liveText: (): string => this.session.liveText,
       activeTab: (): string => this.activeTab,
+      showMine: (): boolean => this.showMine,
       minePage: (): string => this.minePage,
       busy: (): boolean => this.session.busy,
       setBusy: (value: boolean): void => { this.session.busy = value; },
@@ -2375,6 +2401,8 @@ export class PiGoPageStore {
       openComputers: (): void => this.openComputers(),
       showChat: (): void => {
         this.activeTab = 'tasks';
+        this.showMine = false;
+        this.minePage = '';
         this.session.showSettings = false;
         this.showFiles = false;
       },
@@ -2404,7 +2432,7 @@ export class PiGoPageStore {
   }
 
   canAddShareToCurrent(): boolean {
-    return this.isPaired && !!this.session.currentId && this.activeTab === 'tasks' && !this.showFiles && !this.session.showSettings &&
+    return this.isPaired && !!this.session.currentId && !this.showMine && this.activeTab === 'tasks' && !this.showFiles && !this.session.showSettings &&
       !this.scheduleController.state.schedulePage && !this.runCenter.state.reviewedRun && !this.fileController.state.markdownTableReader && !this.fileController.state.textFilePreview &&
       !this.shareTargetLocked() && !this.drawerOpen();
   }
@@ -2597,7 +2625,12 @@ export class PiGoPageStore {
     if (this.applyAppearanceMode(mode)) this.accountSync.writeCloudRow({ key: SYNC_MODE, payload: mode.id });
   }
 
-  openComputers(): void {
+  isAutomationVisible(): boolean {
+    return this.showMine && this.minePage === 'automation';
+  }
+
+  openMine(page: string = ''): void {
+    this.dismissKeyboard();
     if (this.fileController.state.editingPath && this.fileController.state.fileText !== this.fileController.state.fileOriginal) {
       this.session.status = '请先保存或放弃文件修改。';
       return;
@@ -2605,8 +2638,23 @@ export class PiGoPageStore {
     if (this.showSessions) this.setDrawer(false);
     this.session.showSettings = false;
     this.showFiles = false;
-    this.activeTab = 'mine';
-    this.minePage = 'computers';
+    this.inboxSelecting = false;
+    this.showMine = true;
+    this.minePage = page;
+  }
+
+  openAutomation(): void {
+    this.openMine('automation');
+    if (this.isPaired) {
+      void this.loadSessionStatus();
+      if (this.residentComputerId) this.queueComputerRefresh();
+      else void this.scheduleController.loadScheduleJobs();
+      this.runCenter.queueRunSync(0);
+    }
+  }
+
+  openComputers(): void {
+    this.openMine('computers');
   }
 
   mineBack(): void {
@@ -2618,8 +2666,10 @@ export class PiGoPageStore {
       this.restoringComputer = undefined;
       this.ticket = '';
       this.pairingBundle = '';
-    } else {
+    } else if (this.minePage) {
       this.minePage = '';
+    } else {
+      this.showMine = false;
     }
     this.removeTarget = '';
     this.session.status = '';
@@ -2752,7 +2802,7 @@ export class PiGoPageStore {
     if (this.showSessions) {
       if (event.offsetX < 0) this.setDrawer(false);
     } else if (event.offsetX > 0 && !this.session.busy) {
-      if (!this.session.showSettings && !(this.activeTab === 'mine' && this.minePage)) this.setDrawer(true);
+      if (!this.session.showSettings && !this.showMine) this.setDrawer(true);
     }
   }
 
@@ -2932,9 +2982,7 @@ export class PiGoPageStore {
   tabSymbol(tab: string, selected: boolean): Resource {
     if (tab === 'inbox') return $r('sys.symbol.bell');
     if (tab === 'actions') return selected ? $r('sys.symbol.checkmark_circle_fill') : $r('sys.symbol.checkmark_circle');
-    if (tab === 'tasks') return selected ? $r('sys.symbol.message_fill') : $r('sys.symbol.message');
-    if (tab === 'pending') return selected ? $r('sys.symbol.play_circle_fill') : $r('sys.symbol.play_circle');
-    return selected ? $r('sys.symbol.person_fill') : $r('sys.symbol.person');
+    return selected ? $r('sys.symbol.message_fill') : $r('sys.symbol.message');
   }
 
   bottomTabsHeight(): number {
@@ -2942,7 +2990,7 @@ export class PiGoPageStore {
   }
 
   rootTabs(): string[] {
-    return this.isPaired ? ['inbox', 'actions', 'tasks', 'pending', 'mine'] : ['inbox', 'mine'];
+    return this.isPaired ? ['inbox', 'actions', 'tasks'] : ['inbox'];
   }
 
   activeTabIndex(): number {
@@ -2957,16 +3005,21 @@ export class PiGoPageStore {
       this.session.status = '请先保存或放弃文件修改。';
       return false;
     }
+    if (tab === 'pending') {
+      this.openAutomation();
+      return true;
+    }
+    if (tab === 'mine') {
+      this.openMine();
+      return true;
+    }
     this.showFiles = false;
     this.session.showSettings = false;
+    this.showMine = false;
+    this.minePage = '';
     if (tab !== 'inbox') this.inboxSelecting = false;
-    if (tab === 'mine' && this.minePage) {
-      this.mineBack();
-      this.minePage = '';
-    }
     if (tab !== this.activeTab) {
       this.session.status = '';
-      this.minePage = '';
       this.addingComputer = false;
       this.pairingComputerId = '';
       this.closeComputerEditors();
@@ -2981,20 +3034,16 @@ export class PiGoPageStore {
     } else if (tab === 'actions') {
       this.actionTasks.state.postCommitBanner = '';
       void this.actionTasks.syncAll();
-    } else if (tab === 'pending') {
-      void this.loadSessionStatus();
-      if (this.residentComputerId) this.queueComputerRefresh();
-      else void this.scheduleController.loadScheduleJobs();
     }
     return true;
   }
 
   showRootBottomTabs(): boolean {
-    if (this.loading) return false;
-    if (this.activeTab === 'mine' && this.minePage) return false;
+    if (this.loading || !this.isPaired) return false;
+    if (this.showMine) return false;
     if (this.session.showSettings || this.showFiles) return false;
     if (!this.keyboardHeight) return true;
-    return this.isPaired && this.activeTab !== 'mine' && this.activeTab !== 'tasks';
+    return this.activeTab !== 'tasks';
   }
 
   confirmDeleteSchedule(job: ScheduleJob, computerId: string = ''): void {
@@ -3065,13 +3114,13 @@ export class PiGoPageStore {
   }
 
   sakuraConversationFocus(): boolean {
-    return this.activeTab !== 'mine' &&
+    return !this.showMine &&
       (this.session.messages.length > 0 || this.session.optimisticMessages.length > 0 ||
         !!this.session.liveText || !!this.session.liveThinking || this.session.liveTools.length > 0);
   }
 
   sakuraGirlInteractive(): boolean {
-    return this.themeId === 'sakura' && this.activeTab === 'tasks' && !this.showFiles && !this.session.showSettings &&
+    return this.themeId === 'sakura' && !this.showMine && this.activeTab === 'tasks' && !this.showFiles && !this.session.showSettings &&
       !this.sakuraConversationFocus() && !this.drawerOpen() && this.keyboardHeight <= 0;
   }
 

@@ -31,9 +31,11 @@ test('parseDecisionCard normalizes items, option keys, preferred, and fallback a
         context: '偶发重连丢消息',
         preferred: 'a',
         thinking: '先稳住现网，避免大改引入回归。',
+        assumptions: '假设现网掉线主要由并发刷新竞态引起；若抓包显示服务端主动断开则改选 B。',
+        firstStep: '今天先加并发锁并在测试环境压测 100 次重连。',
         options: [
-          { key: 'a', label: '增量加锁', summary: '补并发锁', pros: '2天上线', cons: '留兼容代码' },
-          { label: '重写鉴权', summary: '新握手协议', reason: '架构干净', risk: '2周工期' },
+          { key: 'a', label: '增量加锁', summary: '补并发锁', pros: '2天上线', cons: '留兼容代码', whyNot: '' },
+          { label: '重写鉴权', summary: '新握手协议', reason: '架构干净', risk: '2周工期', whyNot: '当前排期不允许 2 周改造' },
         ],
       },
       {
@@ -53,6 +55,9 @@ test('parseDecisionCard normalizes items, option keys, preferred, and fallback a
   assert.equal(card.items[0].options[0].tradeoff, '留兼容代码');
   assert.equal(card.items[0].options[1].key, 'B');
   assert.equal(card.items[0].options[1].tradeoff, '2周工期');
+  assert.equal(card.items[0].options[1].whyNot, '当前排期不允许 2 周改造');
+  assert.match(card.items[0].assumptions, /服务端主动断开/);
+  assert.match(card.items[0].firstStep, /压测 100 次/);
 });
 
 test('parseDecisionCard returns undefined for malformed or empty JSON', () => {

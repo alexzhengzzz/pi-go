@@ -773,6 +773,7 @@ export function createWorkerServer(driver, {
           mode,
           runId,
           requestId: input.requestId,
+          phoneVoice: input.phoneVoice === true && mode === 'send' && !command,
         };
 
         if (driver.dispatchAfterReply?.(command)) {

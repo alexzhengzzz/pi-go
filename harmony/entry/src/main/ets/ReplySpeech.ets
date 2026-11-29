@@ -1,4 +1,5 @@
 import { textToSpeech } from '@kit.CoreSpeechKit';
+import { audio } from '@kit.AudioKit';
 
 const CHUNK_LENGTH = 2500;
 
@@ -26,6 +27,12 @@ function splitReplySpeech(text: string): string[] {
 }
 
 export class ReplySpeech {
+  private readonly backgroundPlayback: boolean;
+
+  constructor(backgroundPlayback: boolean = false) {
+    this.backgroundPlayback = backgroundPlayback;
+  }
+
   private engine?: textToSpeech.TextToSpeechEngine = undefined;
   private initializing?: Promise<textToSpeech.TextToSpeechEngine> = undefined;
   private engineRevision: number = 0;
@@ -81,7 +88,10 @@ export class ReplySpeech {
   }
 
   private async initializeEngine(revision: number): Promise<textToSpeech.TextToSpeechEngine> {
-    const engine = await textToSpeech.createEngine({ language: 'zh-CN', person: 13, online: 1 });
+    const engine = await textToSpeech.createEngine({
+      language: 'zh-CN', person: 13, online: 1,
+      extraParams: this.backgroundPlayback ? { 'isBackStage': true } : undefined
+    });
     if (revision !== this.engineRevision) {
       engine.shutdown();
       throw new Error('speech_disposed');
@@ -114,7 +124,13 @@ export class ReplySpeech {
     }
     this.requestId = `pigo${++this.sequence}`;
     try {
-      engine.speak(this.chunks[this.next++], { requestId: this.requestId });
+      engine.speak(this.chunks[this.next++], {
+        requestId: this.requestId,
+        extraParams: this.backgroundPlayback ? {
+          'isBackStage': true,
+          'soundChannel': audio.StreamUsage.STREAM_USAGE_MUSIC
+        } : undefined
+      });
     } catch { this.finish(true); }
   }
 

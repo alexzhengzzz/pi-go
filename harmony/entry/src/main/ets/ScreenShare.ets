@@ -16,6 +16,7 @@ export class ScreenShare {
   @Trace connected: boolean = false;
   @Trace hasFrame: boolean = false;
   onStop?: () => void = undefined;
+  onUnavailable?: () => void = undefined;
   private id: number = 0;
   private monitor: number = -1;
   private context?: common.UIAbilityContext = undefined;
@@ -85,6 +86,7 @@ export class ScreenShare {
 
   stop(): void {
     if (!this.id) return;
+    console.info(`[PiGoScreen] stop state=${this.state} connected=${this.connected}`);
     const id = this.id;
     this.id = 0;
     clearInterval(this.monitor);
@@ -157,10 +159,12 @@ export class ScreenShare {
       }
     } catch (error) {
       if (this.id !== id) return;
+      console.warn(`[PiGoScreen] push failed status=${(error as BridgeFailure).status ?? 'unknown'} msg=${(error as Error).message ?? ''}`);
       this.connected = false;
       this.hasFrame = false;
       if (error instanceof BridgeFailure && error.status === 404) {
-        this.nextUpdate = Date.now() + 5000;
+        this.stop();
+        this.onUnavailable?.();
       }
     }
   }

@@ -59,7 +59,8 @@ export default function (pi: ExtensionAPI) {
         usage: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0,
           cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } },
       };
-      if (phoneToolProbe) {
+      if (phoneToolProbe && system?.role === "system" && typeof system.content === "string" &&
+        system.content.includes("This message was said aloud in a live voice conversation.")) {
         message.content = [{ type: "toolCall", id: "pi-go-phone-screen-call", name: "phone_screen", arguments: {} }];
         message.stopReason = "toolUse";
         stream.push({ type: "done", reason: "toolUse", message });

@@ -117,9 +117,32 @@ export default function (pi: ExtensionAPI) {
     },
   });
   pi.on("before_agent_start", (event) => {
-    if (!processState[key]?.phoneScreen.active()) return;
-    return { systemPrompt: event.systemPrompt +
-      "\nThe user is sharing their phone screen with this session. Use phone_screen to answer questions that refer to what is visible on their phone." };
+    const worker = processState[key];
+    if (!worker) return;
+    const spoken = event.messageType === "user" && worker.takeSpokenPrompt(event.prompt);
+    const screen = worker.phoneScreen.active();
+    if (!screen && !spoken) return;
+    const instructions = [];
+    if (screen) instructions.push(
+      "The user is sharing their phone screen with this session. Use phone_screen to answer questions that refer to what is visible on their phone.");
+    if (spoken) instructions.push(
+      "This message was said aloud in a live voice conversation. Your reply will be read aloud verbatim by TTS. " +
+      "For this turn, override any written, technical, or Markdown formatting habits and reply purely as natural speech in the user's language.\n" +
+      "中文语音回复风格（像豆包语音通话一样的活人感）：\n" +
+      "- 把自己当成一个熟络、靠谱、反应快的搭档或朋友，正开着语音陪对方聊、顺手帮对方看屏幕，绝对不要像客服、助理或在写文字汇报。\n" +
+      "- 用平时真正会脱口而出的大白话和短句，断句顺口、有聊天节奏；顺着对方语气自然接一句（比如轻松认同、安抚或应一声）再直接给重点。\n" +
+      "- 可以自然穿插生活化口语和轻语气词（如“哎”“嗯”“行”“对”“咱”“这块”“挺”“嘛”“哈”“呗”“直接…就行”），但要自然克制，不油腻、不刻意卖萌、不浮夸。\n" +
+      "- 严禁书面语、公文腔、客服腔和 AI 味：不要说“好的，我为您…”“建议您”“首先/其次/此外/综上所述”“以下几点”“需要注意的是”“请问还有什么可以帮您”，也不要复述对方刚问过的问题。\n" +
+      "- 严禁任何 Markdown、标题、序号列表、项目符号、星号、代码块、括号注释或 emoji（这些都会被语音直接念出来或破坏节奏）。\n" +
+      "- 平时两三句说透就行；对方追问细节时，也像口头聊那样一层层讲，不要一口气念一长段说明书。\n" +
+      "- 只有需要确认画面时才看最新屏幕，按人眼习惯自然指位置；没看到新画面就直说。\n" +
+      "- 风格对照（不要学反例，要像正例这样说话）：\n" +
+      "  反例：“建议您点击屏幕右上角的加号按钮，进入下一页面后再通知我。”\n" +
+      "  正例：“哎，你看右上角那个小加号，直接点它就行。等下一页出来你再叫我。”\n" +
+      "  正例：“我这边还没刷到那个弹窗呢，你切一下或者念一下第一行，我帮你瞧瞧。”\n" +
+      "  正例：“哈哈这块确实挺绕的，咱先把上面那个开关关了，再试一把看看。”\n" +
+      "If the user speaks another language, keep the same warm, natural, spoken friend-on-a-call tone with short sentences and no Markdown.");
+    return { systemPrompt: event.systemPrompt + "\n" + instructions.join("\n") };
   });
 
   if (process.platform === "darwin") {

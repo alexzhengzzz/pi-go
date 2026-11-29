@@ -235,3 +235,25 @@ test('recognizer errors preserve the unfinished tail for review', async () => {
   assert.equal(await session.finish(), '先构建。再运行测试');
   assert.equal(session.hasFinalTranscript, false);
 });
+
+test('meeting speech uses the media channel and permits background playback', async () => {
+  const requests = [];
+  const textToSpeech = {
+    async createEngine(params) {
+      requests.push(params);
+      return { setListener() {}, speak(_text, options) { requests.push(options); } };
+    }
+  };
+  const source = harmonyFile('ReplySpeech.ets').replace(/^import .*;\n|^export /gm, '');
+  const ReplySpeech = new Function('textToSpeech', 'audio',
+    stripTypeScriptTypes(source) + '; return ReplySpeech;')(
+      textToSpeech, { StreamUsage: { STREAM_USAGE_MUSIC: 1 } });
+  await new ReplySpeech(true).play('会议回复', () => {});
+  await new ReplySpeech().play('会话朗读', () => {});
+  assert.deepEqual(requests.map(({ extraParams }) => extraParams), [
+    { isBackStage: true },
+    { isBackStage: true, soundChannel: 1 },
+    undefined,
+    undefined,
+  ]);
+});

@@ -25,6 +25,7 @@ export interface ShareAttachmentHost {
   project: () => string;
   liveText: () => string;
   activeTab: () => string;
+  showMine?: () => boolean;
   minePage: () => string;
   busy: () => boolean;
   setBusy: (value: boolean) => void;
@@ -192,7 +193,8 @@ export class ShareAttachmentController {
   showIncomingShare(): boolean {
     if (!this.host.appState.incomingShare.text && !this.host.appState.incomingShare.attachments.length && !this.host.appState.incomingShare.skipped) return false;
     if (this.state.shareTargetPicker === 'session' && this.host.drawerOpen()) return false;
-    if (this.state.shareTargetPicker === 'computer' && this.host.activeTab() === 'mine' && this.host.minePage() === 'computers') return false;
+    const inMine = this.host.showMine ? this.host.showMine() : this.host.activeTab() === 'mine';
+    if (this.state.shareTargetPicker === 'computer' && inMine && this.host.minePage() === 'computers') return false;
     return true;
   }
 

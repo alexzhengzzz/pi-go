@@ -299,6 +299,7 @@ test('Index page collects paginated history and full truncated replies before in
   });
 
   state.session = { currentId: state.currentId, epoch: state.epoch, noSession: '' };
+  state.screenShare = { state: -1 };
   state.streamSync = new StreamSyncController({ session: state.session, request: (path) => state.request(path) });
   state.shareController = new ShareAttachmentController({
     currentId: () => state.currentId,
@@ -318,7 +319,7 @@ test('Index page collects paginated history and full truncated replies before in
     computerTitle: () => state.computerTitle(),
   });
   try {
-    assert.equal(state.chatHeaderMenu()[0].value, '分享会话');
+    assert.ok(state.chatHeaderMenu().some(({ value }) => value === '分享会话'));
     await state.shareController.shareCurrentSession('session-settings');
     assert.equal(requests.length, 2);
     assert.equal(shareCalls.length, 1);

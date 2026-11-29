@@ -4,6 +4,7 @@ export interface DecisionOption {
   summary: string;
   reason: string;
   tradeoff: string;
+  whyNot: string;
 }
 
 export interface DecisionItem {
@@ -12,6 +13,8 @@ export interface DecisionItem {
   context: string;
   preferred: string;
   thinking: string;
+  assumptions: string;
+  firstStep: string;
   options: DecisionOption[];
 }
 
@@ -32,6 +35,7 @@ interface RawDecisionOption {
   tradeoff?: string;
   cons?: string;
   risk?: string;
+  whyNot?: string;
 }
 
 interface RawDecisionItem {
@@ -45,6 +49,10 @@ interface RawDecisionItem {
   recommended?: string;
   thinking?: string;
   rationale?: string;
+  assumptions?: string;
+  reversalCondition?: string;
+  firstStep?: string;
+  nextStep?: string;
   options?: RawDecisionOption[];
 }
 
@@ -59,15 +67,10 @@ const OPTION_KEYS: string[] = ['A', 'B', 'C', 'D', 'E', 'F'];
 export const PENDING_DECISION_PREFIX = '[待决策]';
 
 export const DECISION_CARD_FORMAT_GUIDE =
-  '请使用 ```pigo-decisions JSON 代码块输出结构化决策卡，格式为 ' +
-  '{"title":"决策主题","items":[{"id":"1","topic":"事项或问题","context":"背景（可选）","preferred":"A","thinking":"综合思考与推荐原因","options":[{"key":"A","label":"方案名","summary":"一句话做法","reason":"核心收益","tradeoff":"代价与风险"},{"key":"B","label":"方案名","summary":"一句话做法","reason":"核心收益","tradeoff":"代价与风险"}]}]}。';
+  '请严格使用 ```pigo-decisions JSON 代码块输出结构化决策卡（不要在卡片里敷衍写一句摘要，必须把完整、缜密的推理直接写进字段中，可用 \\n 分段）：\n' +
+  '{"title":"决策主题","items":[{"id":"1","topic":"待决策的核心问题","context":"当前约束、背景与真正要解决的矛盾","preferred":"A","thinking":"完整推演过程：为什么在当前条件下明确推荐 A？核心判断标准和关键取舍是什么？为什么其他方案排在后面？（请写出充分、具体的依据，不少于 3 点或 2 段）","assumptions":"关键前提与改判条件：这个结论依赖什么假设？出现什么具体证据或条件变化时应该改选其他方案？","firstStep":"拍板后立刻可执行的第一步具体动作","options":[{"key":"A","label":"方案名","summary":"具体怎么做（说清关键机制与范围）","reason":"充分的收益与支撑依据（结合当前约束讲透为什么成立）","tradeoff":"真实代价、隐性成本与最值得担心的风险","whyNot":"如果放弃此方案或它的核心短板是什么（可选）"},{"key":"B","label":"方案名","summary":"具体怎么做","reason":"充分的收益与支撑依据","tradeoff":"真实代价与最值得担心的风险","whyNot":"为什么当前排在推荐方案后面"}]}]}。';
 
-export const SYSTEM_DECISION_TRIGGER_PROMPT =
-  '请基于当前会话的内容，梳理出需要拍板的事项或关键分叉点。对每一项给出 A/B 可行方案、明确标注推荐项（preferred），并写清综合思考（thinking）、收益（reason）与代价风险（tradeoff）。\n\n' +
-  DECISION_CARD_FORMAT_GUIDE +
-  '\n\n如果当前会话还没有明确议题，请先简短问我这次要决定的问题。';
-
-function cleanLine(value?: string, limit: number = 300): string {
+function cleanTextBlock(value?: string, limit: number = 1000): string {
   if (typeof value !== 'string') return '';
   return value.replace(/\r\n?/g, '\n').trim().slice(0, limit);
 }
@@ -96,16 +99,16 @@ export function parseDecisionCard(raw: string): DecisionCard | undefined {
     : (Array.isArray(parsed.items) ? parsed.items : []);
   if (!rawItems.length) return undefined;
 
-  const title = !Array.isArray(parsed) && cleanLine(parsed.title, 80)
-    ? cleanLine(parsed.title, 80)
+  const title = !Array.isArray(parsed) && cleanTextBlock(parsed.title, 80)
+    ? cleanTextBlock(parsed.title, 80)
     : '方案决策确认';
-  const nextHint = !Array.isArray(parsed) ? cleanLine(parsed.nextHint, 80) : '';
+  const nextHint = !Array.isArray(parsed) ? cleanTextBlock(parsed.nextHint, 80) : '';
 
   const items: DecisionItem[] = [];
   for (let i = 0; i < rawItems.length && items.length < 20; i++) {
     const entry = rawItems[i];
     if (!entry || typeof entry !== 'object') continue;
-    const topic = cleanLine(entry.topic ?? entry.title ?? entry.question, 120);
+    const topic = cleanTextBlock(entry.topic ?? entry.title ?? entry.question, 160);
     if (!topic) continue;
     const rawOptions = Array.isArray(entry.options) ? entry.options : [];
     const options: DecisionOption[] = [];
@@ -113,9 +116,9 @@ export function parseDecisionCard(raw: string): DecisionCard | undefined {
     for (let j = 0; j < rawOptions.length && options.length < 6; j++) {
       const opt = rawOptions[j];
       if (!opt || typeof opt !== 'object') continue;
-      const label = cleanLine(opt.label ?? opt.title, 80);
+      const label = cleanTextBlock(opt.label ?? opt.title, 100);
       if (!label) continue;
-      const rawKey = cleanLine(opt.key ?? opt.id, 8).toUpperCase();
+      const rawKey = cleanTextBlock(opt.key ?? opt.id, 8).toUpperCase();
       const key = rawKey && !seenKeys.has(rawKey)
         ? rawKey
         : (OPTION_KEYS[options.length] ?? `${options.length + 1}`);
@@ -123,22 +126,25 @@ export function parseDecisionCard(raw: string): DecisionCard | undefined {
       options.push({
         key: key,
         label: label,
-        summary: cleanLine(opt.summary, 240),
-        reason: cleanLine(opt.reason ?? opt.pros, 320),
-        tradeoff: cleanLine(opt.tradeoff ?? opt.cons ?? opt.risk, 320),
+        summary: cleanTextBlock(opt.summary, 500),
+        reason: cleanTextBlock(opt.reason ?? opt.pros, 1000),
+        tradeoff: cleanTextBlock(opt.tradeoff ?? opt.cons ?? opt.risk, 1000),
+        whyNot: cleanTextBlock(opt.whyNot, 600),
       });
     }
     if (!options.length) continue;
 
-    const rawPreferred = cleanLine(entry.preferred ?? entry.prefer ?? entry.recommended, 8).toUpperCase();
+    const rawPreferred = cleanTextBlock(entry.preferred ?? entry.prefer ?? entry.recommended, 8).toUpperCase();
     const preferred = options.some((opt: DecisionOption): boolean => opt.key === rawPreferred) ? rawPreferred : '';
-    const itemId = cleanLine(entry.id, 32) || `d-${i + 1}`;
+    const itemId = cleanTextBlock(entry.id, 32) || `d-${i + 1}`;
     items.push({
       id: itemId,
       topic: topic,
-      context: cleanLine(entry.context, 240),
+      context: cleanTextBlock(entry.context, 600),
       preferred: preferred,
-      thinking: cleanLine(entry.thinking ?? entry.rationale, 800),
+      thinking: cleanTextBlock(entry.thinking ?? entry.rationale, 2400),
+      assumptions: cleanTextBlock(entry.assumptions ?? entry.reversalCondition, 800),
+      firstStep: cleanTextBlock(entry.firstStep ?? entry.nextStep, 600),
       options: options,
     });
   }
@@ -178,7 +184,7 @@ export function formatDecisionReply(card: DecisionCard, selections: Record<strin
   } else if (deferredCount > 0) {
     lines.push('以上事项暂缓拍板，如需先落盘到待办看板，请在每条的 plan 开头标注 `[待决策]` 并保留 A/B 简要对比与推荐项，方便我过两天再决定。');
   } else {
-    lines.push('请按以上已确认的方案继续推进；如已具备落盘条件，请输出 ```pigo-tasks``` 待办草案，若仍有下一层关键分叉可继续输出 ```pigo-decisions``` 决策卡。');
+    lines.push('请按以上已确认的方案继续推进；如已具备落盘条件，请输出 ```pigo-tasks JSON 待办草案（格式：{"title":"待办主题","items":[{"title":"事项","plan":"行动计划","owner":"我","quadrant":"Q1","dueAt":"YYYY-MM-DD HH:mm"}]}），若仍有下一层关键分叉可继续输出 ```pigo-decisions``` 决策卡。');
   }
 
   return lines.join('\n');
@@ -186,7 +192,7 @@ export function formatDecisionReply(card: DecisionCard, selections: Record<strin
 
 export function formatDecisionFollowUpPrompt(item: DecisionItem): string {
   const names = item.options.map((opt: DecisionOption): string => `${opt.key}（${opt.label}）`).join(' / ');
-  return `关于「${item.topic}」，我还拿不准。请围绕现有方案（${names}）进一步拆解具体落地步骤、关键风险或下一层分支，并继续输出 \`\`\`pigo-decisions\`\`\` 决策卡帮我拍板。`;
+  return `关于「${item.topic}」，我还觉得论证不够充分。请围绕现有方案（${names}）更深入地补充依据、关键边界条件、具体落地步骤与潜在风险，并继续输出 \`\`\`pigo-decisions\`\`\` 决策卡帮我拍板。`;
 }
 
 export function buildPendingTaskFollowUpPrompt(
@@ -197,5 +203,5 @@ export function buildPendingTaskFollowUpPrompt(
   plan: string,
 ): string {
   const planLine = plan ? `\n当前待决上下文：\n${plan}` : '';
-  return `请围绕待决策事项「${title}」（${quadrant}，责任人：${owner}，闭环时间：${dueAt || '待定'}）展开方案对比与拍板。${planLine}\n\n请给出 A/B 可行方案、明确推荐项与详细思考，并输出 \`\`\`pigo-decisions\`\`\` 决策卡，方便我直接点选拍板。`;
+  return `请围绕待决策事项「${title}」（${quadrant}，责任人：${owner}，闭环时间：${dueAt || '待定'}）展开深度方案推演与拍板。${planLine}\n\n请充分论证为什么推荐该方案、其他方案排在后面的原因、关键假设与改判条件以及落地第一步，并输出完整的决策卡：\n${DECISION_CARD_FORMAT_GUIDE}`;
 }

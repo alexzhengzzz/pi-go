@@ -36,6 +36,9 @@ test('system exposes exactly 4 preset capsules', () => {
     assert.ok(action.prompt.length > 0);
     assert.ok(action.mode === 'send' || action.mode === 'fill');
   }
+  assert.match(decompose.prompt, /pigo-tasks/);
+  assert.match(decompose.prompt, /"items"/);
+  assert.match(decompose.prompt, /"quadrant"/);
 });
 
 test('capsules are bound per workspace and isolated across workspaces', async () => {

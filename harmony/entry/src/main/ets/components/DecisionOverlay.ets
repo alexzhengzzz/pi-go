@@ -16,7 +16,7 @@ export struct DecisionOverlay {
   @Event submit: (text: string, sendNow: boolean) => void = () => {};
 
   @Local private selections: Record<string, string> = {};
-  @Local private expandedIds: string[] = [];
+  @Local private collapsedIds: string[] = [];
 
   private selectedKey(itemId: string): string {
     return this.selections[itemId] ?? '';
@@ -49,21 +49,21 @@ export struct DecisionOverlay {
   }
 
   private isExpanded(itemId: string): boolean {
-    return this.expandedIds.includes(itemId);
+    return !this.collapsedIds.includes(itemId);
   }
 
   private toggleExpanded(itemId: string): void {
     if (this.isExpanded(itemId)) {
-      this.expandedIds = this.expandedIds.filter((id: string): boolean => id !== itemId);
+      this.collapsedIds = this.collapsedIds.concat([itemId]);
     } else {
-      this.expandedIds = this.expandedIds.concat([itemId]);
+      this.collapsedIds = this.collapsedIds.filter((id: string): boolean => id !== itemId);
     }
   }
 
   private hasDetails(item: DecisionItem): boolean {
-    if (item.thinking.length > 0) return true;
+    if (item.thinking.length > 0 || item.assumptions.length > 0 || item.firstStep.length > 0) return true;
     return item.options.some((opt: DecisionOption): boolean =>
-      opt.reason.length > 0 || opt.tradeoff.length > 0);
+      opt.reason.length > 0 || opt.tradeoff.length > 0 || opt.whyNot.length > 0);
   }
 
   private decidedCount(): number {
@@ -84,8 +84,47 @@ export struct DecisionOverlay {
   }
 
   @Builder
+  analysisSection(item: DecisionItem) {
+    if (item.thinking || item.assumptions || item.firstStep) {
+      Column({ space: 10 }) {
+        Text(item.preferred ? `推荐方案 ${item.preferred} · 核心推演` : '综合推演与判断依据')
+          .fontSize(13).fontWeight(FontWeight.Bold).fontColor(this.store.accent())
+
+        if (item.thinking) {
+          Text(item.thinking)
+            .fontSize(14).lineHeight(22).fontColor($r('app.color.pigo_text')).width('100%')
+        }
+
+        if (item.assumptions) {
+          Column({ space: 3 }) {
+            Text('关键前提与改判条件')
+              .fontSize(12).fontWeight(FontWeight.Bold).fontColor('#D97706')
+            Text(item.assumptions)
+              .fontSize(13).lineHeight(20).fontColor($r('app.color.pigo_muted')).width('100%')
+          }.width('100%').padding({ top: 4 }).alignItems(HorizontalAlign.Start)
+        }
+
+        if (item.firstStep) {
+          Column({ space: 3 }) {
+            Text('拍板后第一步')
+              .fontSize(12).fontWeight(FontWeight.Bold).fontColor($r('app.color.pigo_success'))
+            Text(item.firstStep)
+              .fontSize(13).lineHeight(20).fontColor($r('app.color.pigo_text')).width('100%')
+          }.width('100%').padding({ top: 4 }).alignItems(HorizontalAlign.Start)
+        }
+      }
+      .width('100%')
+      .padding(14)
+      .borderRadius(12)
+      .backgroundColor($r('app.color.pigo_panel'))
+      .border({ width: { left: 3 }, color: this.store.accent() })
+      .alignItems(HorizontalAlign.Start)
+    }
+  }
+
+  @Builder
   optionCard(item: DecisionItem, opt: DecisionOption) {
-    Column({ space: 8 }) {
+    Column({ space: 9 }) {
       Row({ space: 8 }) {
         Text(`方案 ${opt.key}`)
           .fontSize(12)
@@ -117,34 +156,44 @@ export struct DecisionOverlay {
 
       if (opt.summary) {
         Text(opt.summary)
-          .fontSize(13)
-          .lineHeight(20)
+          .fontSize(13.5)
+          .lineHeight(21)
           .fontColor($r('app.color.pigo_muted'))
           .width('100%')
       }
 
-      if (this.isExpanded(item.id) && (opt.reason || opt.tradeoff)) {
-        Column({ space: 6 }) {
+      if (this.isExpanded(item.id) && (opt.reason || opt.tradeoff || opt.whyNot)) {
+        Column({ space: 8 }) {
           Divider().color($r('app.color.pigo_line')).opacity(0.6)
           if (opt.reason) {
-            Text(`收益：${opt.reason}`)
-              .fontSize(13)
-              .lineHeight(20)
-              .fontColor($r('app.color.pigo_text'))
-              .width('100%')
+            Column({ space: 2 }) {
+              Text('收益与支撑依据')
+                .fontSize(12).fontWeight(FontWeight.Bold).fontColor($r('app.color.pigo_success'))
+              Text(opt.reason)
+                .fontSize(13.5).lineHeight(21).fontColor($r('app.color.pigo_text')).width('100%')
+            }.width('100%').alignItems(HorizontalAlign.Start)
           }
           if (opt.tradeoff) {
-            Text(`代价：${opt.tradeoff}`)
-              .fontSize(13)
-              .lineHeight(20)
-              .fontColor($r('app.color.pigo_muted'))
-              .width('100%')
+            Column({ space: 2 }) {
+              Text('代价与核心风险')
+                .fontSize(12).fontWeight(FontWeight.Bold).fontColor('#D97706')
+              Text(opt.tradeoff)
+                .fontSize(13.5).lineHeight(21).fontColor($r('app.color.pigo_muted')).width('100%')
+            }.width('100%').alignItems(HorizontalAlign.Start)
+          }
+          if (opt.whyNot) {
+            Column({ space: 2 }) {
+              Text('局限 / 未优先原因')
+                .fontSize(12).fontWeight(FontWeight.Bold).fontColor($r('app.color.pigo_muted'))
+              Text(opt.whyNot)
+                .fontSize(13).lineHeight(20).fontColor($r('app.color.pigo_muted')).width('100%')
+            }.width('100%').alignItems(HorizontalAlign.Start)
           }
         }.width('100%').padding({ top: 4 }).alignItems(HorizontalAlign.Start)
       }
     }
     .width('100%')
-    .padding({ left: 14, right: 14, top: 13, bottom: 13 })
+    .padding({ left: 14, right: 14, top: 14, bottom: 14 })
     .borderRadius(14)
     .backgroundColor(this.selectedKey(item.id) === opt.key ? this.store.accentTint() : $r('app.color.pigo_control'))
     .border({
@@ -177,9 +226,13 @@ export struct DecisionOverlay {
 
         if (item.context) {
           Text(item.context)
-            .fontSize(13).lineHeight(20).fontColor($r('app.color.pigo_muted')).width('100%')
+            .fontSize(13.5).lineHeight(21).fontColor($r('app.color.pigo_muted')).width('100%')
         }
       }.width('100%').alignItems(HorizontalAlign.Start)
+
+      if (this.isExpanded(item.id)) {
+        this.analysisSection(item)
+      }
 
       Column({ space: 10 }) {
         ForEach(item.options, (opt: DecisionOption) => {
@@ -213,24 +266,9 @@ export struct DecisionOverlay {
         .onClick(() => { this.setSelection(item.id, ''); })
       }.width('100%')
 
-      if (this.isExpanded(item.id) && item.thinking) {
-        Column({ space: 6 }) {
-          Text('AI 思考与推荐理由')
-            .fontSize(12).fontWeight(FontWeight.Bold).fontColor(this.store.accent())
-          Text(item.thinking)
-            .fontSize(13).lineHeight(21).fontColor($r('app.color.pigo_text')).width('100%')
-        }
-        .width('100%')
-        .padding(12)
-        .borderRadius(12)
-        .backgroundColor($r('app.color.pigo_panel'))
-        .border({ width: { left: 3 }, color: this.store.accent() })
-        .alignItems(HorizontalAlign.Start)
-      }
-
       Row({ space: 10 }) {
         if (this.hasDetails(item)) {
-          Button(this.isExpanded(item.id) ? '收起思考与对比' : '查看详细思考与对比', { type: ButtonType.Normal })
+          Button(this.isExpanded(item.id) ? '收起详细论证' : '展开详细论证', { type: ButtonType.Normal })
             .height(34).padding({ left: 12, right: 12 }).borderRadius(10)
             .fontSize(13).fontWeight(FontWeight.Medium)
             .fontColor(this.store.accent())
@@ -238,7 +276,7 @@ export struct DecisionOverlay {
             .onClick(() => { this.toggleExpanded(item.id); })
         }
         Blank().layoutWeight(1)
-        Button('追问此项', { type: ButtonType.Normal })
+        Button('追问论证', { type: ButtonType.Normal })
           .height(34).padding({ left: 12, right: 12 }).borderRadius(10)
           .fontSize(13).fontColor($r('app.color.pigo_muted'))
           .backgroundColor($r('app.color.pigo_control'))

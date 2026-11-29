@@ -39,6 +39,8 @@ export interface ScheduleHost {
   alertRows: () => InboxRun[];
   showScheduleInbox: () => void;
   selectRootTab: (tab: string) => boolean;
+  openAutomation?: () => void;
+  inAutomation?: () => boolean;
   openWorkspaceFiles: () => boolean;
   openNewSession: () => void;
   openActionTask?: (taskId: string) => void;
@@ -181,16 +183,19 @@ export class ScheduleController {
     }
     if (destination === 'pending') {
       this.state.schedulePage = '';
-      this.host.selectRootTab('pending');
+      if (this.host.openAutomation) this.host.openAutomation();
+      else this.host.selectRootTab('pending');
       return;
     }
     if (destination === 'new_schedule') {
-      this.host.selectRootTab('pending');
+      if (this.host.openAutomation) this.host.openAutomation();
+      else this.host.selectRootTab('pending');
       this.editSchedule();
       return;
     }
     if (destination === 'schedule_history') {
-      this.host.selectRootTab('pending');
+      if (this.host.openAutomation) this.host.openAutomation();
+      else this.host.selectRootTab('pending');
       this.state.scheduleError = '';
       this.state.schedulePage = 'history';
       return;
@@ -281,7 +286,8 @@ export class ScheduleController {
       message.address === computer.address || (!!watch?.source && message.source === watch.source))
       .map((message: RunMessage): string => message.run.id).slice(0, 80);
     try {
-      const includeJobs = this.host.activeTab() === 'pending' && this.host.base() === computer.address;
+      const inAutomation = (): boolean => this.host.inAutomation ? this.host.inAutomation() : this.host.activeTab() === 'pending';
+      const includeJobs = inAutomation() && this.host.base() === computer.address;
       const result = await this.host.request('/schedules/sync', { knownRuns: knownRuns, includeJobs: includeJobs, pendingManualRuns: this.pendingManualIds(computerGroupId(computer)) },
         this.host.scheduleEndpoint(computer));
       if (!this.host.visible() || mutation !== this.scheduleMutation || !this.host.computers().some((item: Companion): boolean =>
@@ -289,7 +295,7 @@ export class ScheduleController {
       this.acceptScheduleSync(computer, result);
       this.confirmComputerRuns(computerGroupId(computer), result);
       this.setScheduleOffline(computer.address, false);
-      if (includeJobs && generation === this.scheduleComputerGeneration && this.host.activeTab() === 'pending' &&
+      if (includeJobs && generation === this.scheduleComputerGeneration && inAutomation() &&
         !this.state.scheduleSaving && !this.state.scheduleLoading) this.applyScheduleJobs(result);
       this.scheduleRetries.delete(computer.address);
       this.scheduleDue.set(computer.address, Date.now() + 12_000);

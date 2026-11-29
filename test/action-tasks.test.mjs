@@ -2,6 +2,11 @@ import './harmony-modules.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 const { ActionTaskController } = await import('../harmony/entry/src/main/ets/model/ActionTaskController.ets');
+const {
+  TASK_DRAFT_FORMAT_GUIDE,
+  normalizeQuadrant,
+  parseActionTaskDraft,
+} = await import('../harmony/entry/src/main/ets/ActionTasks.ets');
 
 const laptop = { address: 'http://127.0.0.1:18977', computerId: 'laptop', token: 'a'.repeat(64) };
 const resident = { address: 'http://127.0.0.1:18978', computerId: 'mini', token: 'b'.repeat(64) };
@@ -199,4 +204,61 @@ test('toggling a task done can be unchecked again or undone even with a stale it
   assert.deepEqual(action.state.recentlyDoneIds, []);
   assert.equal(action.state.undoTaskId, '');
   assert.equal(action.state.notice, '');
+});
+
+test('parseActionTaskDraft handles standard, quadrant-grouped, aliased, and trailing-comma JSON payloads', () => {
+  assert.match(TASK_DRAFT_FORMAT_GUIDE, /pigo-tasks/);
+  assert.match(TASK_DRAFT_FORMAT_GUIDE, /"items"/);
+
+  // 1. Quadrant-grouped object (common when model groups by Q1-Q4)
+  const grouped = parseActionTaskDraft(`{
+    "title": "版本收口待办",
+    "Q1": [
+      { "task": "修复登录态掉线", "action_plan": ["补充并发锁", "回归压测"], "assignee": "我", "close_time": "2026-12-03 18:00" }
+    ],
+    "Q3": [
+      { "name": "同步测试排期", "steps": ["发群同步"], "responsible": "小王", "dueDate": "2026-12-04 12:00", }
+    ],
+  }`);
+  assert.ok(grouped);
+  assert.equal(grouped.title, '版本收口待办');
+  assert.equal(grouped.items.length, 2);
+  assert.equal(grouped.items[0].quadrant, 'Q1');
+  assert.equal(grouped.items[0].title, '修复登录态掉线');
+  assert.equal(grouped.items[0].plan, '补充并发锁\n回归压测');
+  assert.equal(grouped.items[0].owner, '我');
+  assert.equal(grouped.items[0].dueAt, '2026-12-03 18:00');
+  assert.equal(grouped.items[0].addToCalendar, true);
+  assert.equal(grouped.items[1].quadrant, 'Q3');
+  assert.equal(grouped.items[1].owner, '小王');
+  assert.equal(grouped.items[1].addToCalendar, false);
+
+  // 2. tasks alias + descriptive Chinese quadrant labels
+  const aliased = parseActionTaskDraft(JSON.stringify({
+    topic: '会议行动项',
+    tasks: [
+      { title: '确认上线窗口', plan: '与运维确认', owner: '张三', quadrant: 'Q1 重要且紧急', deadline: '2026-12-05 18:00' },
+      { title: '整理复盘文档', description: '下周汇总', quadrant: '不重要不紧急' },
+    ],
+  }));
+  assert.ok(aliased);
+  assert.equal(aliased.title, '会议行动项');
+  assert.equal(aliased.items[0].quadrant, 'Q1');
+  assert.equal(aliased.items[1].quadrant, 'Q4');
+  assert.equal(normalizeQuadrant('第一象限'), 'Q1');
+  assert.equal(normalizeQuadrant('Q2-重要不紧急'), 'Q2');
+
+  // 3. Nested quadrants array
+  const nested = parseActionTaskDraft(JSON.stringify({
+    quadrants: [
+      { quadrant: 'Q2', items: [{ title: '补齐埋点', plan: '接入统计' }] },
+    ],
+  }));
+  assert.ok(nested);
+  assert.equal(nested.items.length, 1);
+  assert.equal(nested.items[0].quadrant, 'Q2');
+
+  // 4. Incomplete streaming JSON still returns undefined
+  assert.equal(parseActionTaskDraft('{"title":"未完成","items":[{"title":"半截'), undefined);
+  assert.equal(parseActionTaskDraft('{}'), undefined);
 });

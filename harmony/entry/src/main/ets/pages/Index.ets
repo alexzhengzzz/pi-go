@@ -24,7 +24,6 @@ import { ScheduleOverlay } from '../components/ScheduleOverlay';
 import { OfflineNotice, RunningSessionStrip, SessionSettings } from '../components/SessionOverlays';
 import { SessionSidebar } from '../components/SessionSidebar';
 import { SettingsView } from '../components/SettingsView';
-import { TaskPanel } from '../components/TaskPanel';
 import { SakuraGirlHitZone, ThemeBackdrop } from '../components/ThemeBackdrop';
 import { WorkspaceFiles } from '../components/WorkspaceFiles';
 import { SHORT_WINDOW_HEIGHT } from '../model/PiGoConstants';
@@ -74,7 +73,7 @@ struct RootTabBarItem {
             .padding({ left: 2, right: 2 }).backgroundColor(this.store.accent()).borderRadius(7)
         }
       }.width(48).height(25)
-      Text(this.tab === 'inbox' ? '动态' : this.tab === 'actions' ? '事项' : this.tab === 'tasks' ? '会话' : this.tab === 'pending' ? '自动化' : '我的')
+      Text(this.tab === 'inbox' ? '动态' : this.tab === 'actions' ? '事项' : '会话')
         .fontSize(11).fontWeight(this.store.activeTab === this.tab ? FontWeight.Bold : FontWeight.Medium)
         .fontColor(this.store.activeTab === this.tab ? this.store.accent() : $r('app.color.pigo_muted'))
     }.id(`tab-${this.tab}`).width('100%').height('100%').justifyContent(FlexAlign.Center)
@@ -182,22 +181,26 @@ struct Index {
   @Builder
   mineHeader() {
     Row({ space: 12 }) {
-      if (this.store.minePage) {
-        Button({ type: ButtonType.Normal }) {
-          headerSymbol($r('sys.symbol.chevron_left'), $r('app.color.pigo_text'), 21)
-        }.headerAction().attributeModifier(immersiveSurface(this.store.darkMode))
-          .accessibilityText('返回').enabled(!this.store.session.busy).onClick(() => { this.store.mineBack(); })
-      } else if (this.store.isPaired && !this.store.dockedSessions()) {
-        Button({ type: ButtonType.Normal }) {
-          headerSymbol($r('sys.symbol.line_2_horizontal'), $r('app.color.pigo_text'), 20)
-        }.id('mine-history').headerAction().attributeModifier(immersiveSurface(this.store.darkMode))
-          .accessibilityText('打开会话抽屉').enabled(!this.store.session.busy)
-          .onClick(() => { this.store.setDrawer(true); })
-      }
+      Button({ type: ButtonType.Normal }) {
+        headerSymbol($r('sys.symbol.chevron_left'), $r('app.color.pigo_text'), 21)
+      }.id('mine-back').headerAction().attributeModifier(immersiveSurface(this.store.darkMode))
+        .accessibilityText('返回').enabled(!this.store.session.busy).onClick(() => { this.store.mineBack(); })
       Text(this.store.minePage === 'theme' ? '系统主题' : this.store.minePage === 'computers' ?
         (this.store.addingComputer ? (this.store.pairingComputerId ? '添加连接' : '添加电脑') : '电脑管理') :
+        this.store.minePage === 'automation' ? '自动化设置' :
         this.store.minePage === 'notifications' ? '通知' : '我的')
-        .fontSize(this.store.minePage ? 20 : 26).fontWeight(FontWeight.Bold).fontColor($r('app.color.pigo_text')).layoutWeight(1)
+        .fontSize(this.store.minePage ? 20 : 24).fontWeight(FontWeight.Bold).fontColor($r('app.color.pigo_text')).layoutWeight(1)
+      if (this.store.minePage === 'automation' && this.store.isPaired) {
+        Button({ type: ButtonType.Normal }) {
+          headerSymbol($r('sys.symbol.arrow_clockwise'), $r('app.color.pigo_text'), 19)
+        }.id('schedule-refresh').headerAction().attributeModifier(immersiveSurface(this.store.darkMode))
+          .accessibilityText('刷新自动化').enabled(!this.store.scheduleController.state.scheduleSaving)
+          .onClick(() => {
+            if (this.store.residentComputerId) this.store.queueComputerRefresh();
+            else void this.store.scheduleController.loadScheduleJobs();
+            this.store.runCenter.queueRunSync(0);
+          })
+      }
     }.width('100%').height(this.store.headerHeight())
   }
 
@@ -289,34 +292,8 @@ struct Index {
   }
 
   @Builder
-  automationHeader() {
-    Row({ space: 12 }) {
-      if (this.store.isPaired && !this.store.dockedSessions()) {
-        Button({ type: ButtonType.Normal }) {
-          headerSymbol($r('sys.symbol.line_2_horizontal'), $r('app.color.pigo_text'), 20)
-        }.id('automation-history').headerAction().attributeModifier(immersiveSurface(this.store.darkMode))
-          .accessibilityText('打开会话抽屉').enabled(!this.store.session.busy)
-          .onClick(() => { this.store.setDrawer(true); })
-      }
-      Text('自动化').fontSize(24).fontWeight(FontWeight.Bold).fontColor($r('app.color.pigo_text'))
-        .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-      if (this.store.isPaired) {
-        Button({ type: ButtonType.Normal }) {
-          headerSymbol($r('sys.symbol.arrow_clockwise'), $r('app.color.pigo_text'), 19)
-        }.id('schedule-refresh').headerAction().attributeModifier(immersiveSurface(this.store.darkMode))
-          .accessibilityText('刷新自动化').enabled(!this.store.scheduleController.state.scheduleSaving)
-          .onClick(() => {
-            if (this.store.residentComputerId) this.store.queueComputerRefresh();
-            else void this.store.scheduleController.loadScheduleJobs();
-            this.store.runCenter.queueRunSync(0);
-          })
-      }
-    }.width('100%').height(this.store.headerHeight())
-  }
-
-  @Builder
   mineView() {
-    SettingsView({ store: this.store, active: this.store.visible && this.store.activeTab === 'mine' })
+    SettingsView({ store: this.store, active: this.store.visible && this.store.showMine })
   }
 
   @Builder
@@ -384,7 +361,7 @@ struct Index {
           .onClick(() => { this.store.setDrawer(true); })
       }
       Column({ space: 3 }) {
-        Text(this.store.showFiles ? '工作区文件' : this.store.session.showSettings ? '会话设置' : this.store.activeTab === 'pending' ? '任务' : this.store.split.state.splitOpen ? '分屏会话' : this.store.chatTitle())
+        Text(this.store.showFiles ? '工作区文件' : this.store.session.showSettings ? '会话设置' : this.store.split.state.splitOpen ? '分屏会话' : this.store.chatTitle())
           .fontSize(this.store.showFiles || this.store.session.showSettings ? 20 : 18).fontWeight(FontWeight.Bold).fontColor($r('app.color.pigo_text')).maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
         if (!this.store.session.showSettings) {
@@ -432,14 +409,12 @@ struct Index {
   @Builder
   pageHeader() {
     Column() {
-      if (this.store.activeTab === 'mine') {
+      if (this.store.showMine) {
         this.mineHeader()
       } else if (this.store.activeTab === 'inbox') {
         this.inboxHeader()
       } else if (this.store.activeTab === 'actions') {
         this.actionsHeader()
-      } else if (this.store.activeTab === 'pending') {
-        this.automationHeader()
       } else {
         this.chatHeader()
       }
@@ -841,8 +816,12 @@ struct Index {
         .fontSize(15).fontColor($r('app.color.pigo_muted')).textAlign(TextAlign.Center).lineHeight(23)
         .constraintSize({ maxWidth: 320 })
       if (!this.store.loading && !this.store.isPaired) {
-        Button('连接电脑').chatAction().height(46).padding({ left: 24, right: 24 })
-          .backgroundColor(this.store.accent()).fontColor(this.store.accentForeground()).onClick(() => { this.store.openComputers(); })
+        Row({ space: 10 }) {
+          Button('连接电脑').chatAction().height(46).padding({ left: 24, right: 24 })
+            .backgroundColor(this.store.accent()).fontColor(this.store.accentForeground()).onClick(() => { this.store.openComputers(); })
+          Button('设置').chatAction().id('welcome-mine').height(46).padding({ left: 20, right: 20 })
+            .onClick(() => { this.store.openMine(); })
+        }
       } else if (!this.store.loading && this.store.session.noSession && !this.store.dockedSessions()) {
         Button('打开会话列表').chatAction().height(44).padding({ left: 18, right: 18 })
           .backgroundColor(this.store.accent()).fontColor(this.store.accentForeground()).onClick(() => { this.store.setDrawer(true); })
@@ -850,11 +829,6 @@ struct Index {
     }.width('100%').padding({ top: inTranscript && this.store.windowHeight >= SHORT_WINDOW_HEIGHT ? 36 : 8,
       bottom: inTranscript && this.store.windowHeight >= SHORT_WINDOW_HEIGHT ? 24 : 8, left: 16, right: 16 })
       .layoutWeight(inTranscript ? 0 : 1).justifyContent(FlexAlign.Center)
-  }
-
-  @Builder
-  taskView() {
-    TaskPanel({ store: this.store })
   }
 
   @Builder
@@ -914,43 +888,46 @@ struct Index {
   mainNavigation() {
     Navigation() {
       Stack({ alignContent: Alignment.Bottom }) {
-        Tabs({ barPosition: BarPosition.End, index: this.store.activeTabIndex() }) {
-          ForEach(this.store.rootTabs(), (tab: string) => {
-            TabContent() {
-              Column() {
-                if (this.store.loading) {
-                  this.welcome()
-                } else if (tab === 'mine') {
-                  this.mineView()
-                } else if (!this.store.isPaired) {
-                  this.welcome()
-                } else if (tab === 'inbox') {
-                  this.inboxView()
-                } else if (tab === 'actions') {
-                  this.actionsView()
-                } else if (tab === 'pending') {
-                  this.taskView()
-                } else {
-                  this.chat()
-                }
-              }.width('100%').height('100%').alignItems(HorizontalAlign.Start)
-            }.tabBar(this.rootTabBar(tab))
-          }, (tab: string) => tab)
+        if (!this.store.loading && this.store.showMine) {
+          Column() {
+            this.mineView()
+          }.width('100%').height('100%').alignItems(HorizontalAlign.Start)
+            .transition(subPageTransition())
+        } else {
+          Tabs({ barPosition: BarPosition.End, index: this.store.activeTabIndex() }) {
+            ForEach(this.store.rootTabs(), (tab: string) => {
+              TabContent() {
+                Column() {
+                  if (this.store.loading) {
+                    this.welcome()
+                  } else if (!this.store.isPaired) {
+                    this.welcome()
+                  } else if (tab === 'inbox') {
+                    this.inboxView()
+                  } else if (tab === 'actions') {
+                    this.actionsView()
+                  } else {
+                    this.chat()
+                  }
+                }.width('100%').height('100%').alignItems(HorizontalAlign.Start)
+              }.tabBar(this.rootTabBar(tab))
+            }, (tab: string) => tab)
+          }
+          .width('100%').height('100%')
+          .vertical(false).scrollable(false).animationDuration(0)
+          .barOverlap(true)
+          .barHeight(this.store.showRootBottomTabs() ? this.store.bottomTabsHeight() : 0)
+          .barBackgroundColor(Color.Transparent)
+          .attributeModifier(immersiveFloatingTabs(this.store.showRootBottomTabs(), this.store.bottomPad() + 8, this.store.darkMode))
+          .onContentWillChange((_from: number, to: number): boolean => {
+            const tab = this.store.rootTabs()[to];
+            return !!tab && this.store.selectRootTab(tab);
+          })
+          .onTabBarClick((index: number) => {
+            const tab = this.store.rootTabs()[index];
+            if (tab && tab === this.store.activeTab) this.store.selectRootTab(tab);
+          })
         }
-        .width('100%').height('100%')
-        .vertical(false).scrollable(false).animationDuration(0)
-        .barOverlap(true)
-        .barHeight(this.store.showRootBottomTabs() ? this.store.bottomTabsHeight() : 0)
-        .barBackgroundColor(Color.Transparent)
-        .attributeModifier(immersiveFloatingTabs(this.store.showRootBottomTabs(), this.store.bottomPad() + 8, this.store.darkMode))
-        .onContentWillChange((_from: number, to: number): boolean => {
-          const tab = this.store.rootTabs()[to];
-          return !!tab && this.store.selectRootTab(tab);
-        })
-        .onTabBarClick((index: number) => {
-          const tab = this.store.rootTabs()[index];
-          if (tab && tab === this.store.activeTab) this.store.selectRootTab(tab);
-        })
         if (!this.store.loading && this.store.session.status) {
           Column() {
             this.statusNotice()
@@ -961,14 +938,14 @@ struct Index {
           }).hitTestBehavior(HitTestMode.Transparent)
         }
       }.width('100%').height('100%')
-    }.width('100%').height('100%').constraintSize({ maxWidth: this.store.activeTab === 'mine' || this.store.session.showSettings ? 600 : 840 })
+    }.width('100%').height('100%').constraintSize({ maxWidth: (this.store.showMine && this.store.minePage !== 'automation') || this.store.session.showSettings ? 600 : 840 })
       .expandSafeArea([SafeAreaType.SYSTEM], [SafeAreaEdge.TOP])
       .mode(NavigationMode.Stack).hideBackButton(true).hideToolBar(true)
       .title({ builder: this.pageHeader, height: this.store.headerHeight() + this.store.statusBarHeight + 20 }, {
         backgroundColor: Color.Transparent,
         barStyle: BarStyle.STACK
       })
-      .hideTitleBar(this.store.loading || (!this.store.isPaired && this.store.activeTab !== 'mine'))
+      .hideTitleBar(this.store.loading || (!this.store.isPaired && !this.store.showMine))
   }
 
   @Builder
@@ -1016,7 +993,7 @@ struct Index {
           .onTouch((event: TouchEvent) => { this.store.toolCmd.observeThemeTap(event); })
           .onGestureJudgeBegin(() => this.store.dockedSessions() || this.store.showSessions || this.store.voiceComposer.holding() || this.store.voiceComposer.state.recording ||
             this.store.voiceComposer.state.voicePreparing || this.store.voiceComposer.state.voiceFinishing || !this.store.isPaired ||
-            this.store.session.showSettings || (this.store.activeTab === 'mine' && !!this.store.minePage)
+            this.store.session.showSettings || this.store.showMine
             ? GestureJudgeResult.REJECT : GestureJudgeResult.CONTINUE)
           .gesture(PanGesture({ direction: PanDirection.Horizontal }).onActionEnd((event: GestureEvent) => { this.store.swipeDrawer(event); }))
       }.width('100%').height('100%').backgroundColor(this.store.themeCanvas())

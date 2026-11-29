@@ -42,7 +42,7 @@ const methods = ['setDrawer', 'swipeDrawer', 'loadSessions', 'loadRecentCatalog'
   'onWindowWidthChange', 'chatTitle', 'updateCachedSessionTitle', 'observeSessionRun', 'restoreSettings', 'saveSetting',
   'isComputerSectionExpanded', 'toggleComputerSection',
   'setLiveViewsEnabled', 'canSwitchNetwork', 'tryPublicConnection', 'refreshVisibleCatalog', 'sessionDeleted',
-  'streamSyncHost', 'sessionActionsHost'];
+  'streamSyncHost', 'sessionActionsHost', 'rootTabs', 'selectRootTab', 'openMine', 'openAutomation', 'openComputers', 'mineBack', 'isAutomationVisible', 'showRootBottomTabs'];
 const liveViewCalls = [];
 const liveActivity = { sync: snapshot => liveViewCalls.push(snapshot) };
 const Page = new Function('Curve', 'BridgeFailure', 'validUsb', 'Edge', '$r', 'DialogAlignment',
@@ -926,20 +926,22 @@ test('an open drawer docks on unfold and folding back reveals the same conversat
   assert.equal(state.draft, 'Keep this');
 });
 
-test('the sidebar can be swiped open and docked across all root tabs including files and mine', () => {
+test('the sidebar can be swiped open and docked across all root tabs including files', () => {
   const state = fixture();
   let fileBackCalls = 0;
   Object.assign(state, {
     windowWidth: 459,
     isPaired: true,
+    showMine: false,
     fileBack: () => { fileBackCalls += 1; }
   });
   const swipeRight = { offsetX: 80, offsetY: 5 };
   const swipeLeft = { offsetX: -80, offsetY: 5 };
 
-  for (const tab of ['tasks', 'pending', 'files', 'mine']) {
-    state.activeTab = tab;
+  for (const tab of ['inbox', 'actions', 'tasks', 'files']) {
+    state.activeTab = tab === 'files' ? 'tasks' : tab;
     state.showFiles = tab === 'files';
+    state.showMine = false;
     state.minePage = '';
     state.showSettings = false;
     state.showSessions = false;
@@ -951,24 +953,75 @@ test('the sidebar can be swiped open and docked across all root tabs including f
   }
   assert.equal(fileBackCalls, 0);
 
-  // Subpages (mine subpage or session settings) keep swipe right from opening the drawer.
-  state.activeTab = 'mine';
-  state.minePage = 'computers';
+  // Fullscreen Mine page (root or subpage) and session settings keep swipe right from opening the drawer.
+  state.showMine = true;
+  state.minePage = '';
   state.swipeDrawer(swipeRight);
   assert.equal(state.showSessions, false);
 
+  state.minePage = 'automation';
+  state.swipeDrawer(swipeRight);
+  assert.equal(state.showSessions, false);
+
+  state.showMine = false;
   state.activeTab = 'tasks';
   state.minePage = '';
   state.showSettings = true;
   state.swipeDrawer(swipeRight);
   assert.equal(state.showSessions, false);
 
-  // On wide screens the sidebar stays docked across all root tabs including mine.
+  // On wide screens the sidebar stays docked across all root tabs.
   state.windowWidth = 711;
-  for (const tab of ['tasks', 'pending', 'files', 'mine']) {
-    state.activeTab = tab;
+  for (const tab of ['inbox', 'actions', 'tasks', 'files']) {
+    state.activeTab = tab === 'files' ? 'tasks' : tab;
     assert.equal(state.dockedSessions(), true, `sidebar should dock on ${tab}`);
   }
+});
+
+test('bottom tabs collapse to three items and Mine with Automation opens and steps back cleanly', () => {
+  const state = fixture();
+  let scheduleLoads = 0;
+  let runSyncs = 0;
+  Object.assign(state, {
+    isPaired: false,
+    loading: false,
+    activeTab: 'inbox',
+    showMine: false,
+    minePage: '',
+    showFiles: false,
+    keyboardHeight: 0,
+    dismissKeyboard: () => {},
+    closeComputerEditors: () => {},
+    loadSessionStatus: async () => {},
+    fileController: { state: {} },
+    scheduleController: { loadScheduleJobs: async () => { scheduleLoads += 1; }, queueScheduleSync: () => {} },
+    runCenter: { queueRunSync: () => { runSyncs += 1; } },
+    actionTasks: { state: {}, syncAll: async () => {} }
+  });
+
+  assert.deepEqual(state.rootTabs(), ['inbox']);
+  assert.equal(state.showRootBottomTabs(), false);
+
+  state.isPaired = true;
+  assert.deepEqual(state.rootTabs(), ['inbox', 'actions', 'tasks']);
+  assert.equal(state.showRootBottomTabs(), true);
+
+  state.openAutomation();
+  assert.equal(state.showMine, true);
+  assert.equal(state.minePage, 'automation');
+  assert.equal(state.isAutomationVisible(), true);
+  assert.equal(state.showRootBottomTabs(), false);
+  assert.equal(scheduleLoads, 1);
+  assert.equal(runSyncs, 1);
+
+  state.mineBack();
+  assert.equal(state.showMine, true);
+  assert.equal(state.minePage, '');
+  assert.equal(state.isAutomationVisible(), false);
+
+  state.mineBack();
+  assert.equal(state.showMine, false);
+  assert.equal(state.showRootBottomTabs(), true);
 });
 
 test('the user-chosen sidebar width fits the window and is restored when there is room', () => {

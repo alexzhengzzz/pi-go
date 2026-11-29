@@ -13,7 +13,7 @@ export class ScreenVoice {
   private revision: number = 0;
   private recorder?: audio.AudioCapturer = undefined;
   private engine?: speechRecognizer.SpeechRecognitionEngine = undefined;
-  private readonly speaker: ReplySpeech = new ReplySpeech();
+  private readonly speaker: ReplySpeech = new ReplySpeech(true);
   private sessionId: string = '';
   private ready: boolean = false;
   private text: string = '';
@@ -51,6 +51,7 @@ export class ScreenVoice {
         onError: (id: string, _code: number, _message: string): void => {
           if (id === this.sessionId && current()) {
             this.errors += 1;
+            console.warn(`[PiGoVoice] recognizer error code=${_code} msg=${_message} count=${this.errors}`);
             this.text = '';
             this.sessionId = '';
             this.ready = false;
@@ -71,7 +72,8 @@ export class ScreenVoice {
       });
       await recorder.start();
       if (current()) this.listen();
-    } catch {
+    } catch (error) {
+      console.warn(`[PiGoVoice] start failed: ${(error as Error).message ?? error}`);
       if (current()) {
         this.stop();
         throw new Error('voice_start');
@@ -80,6 +82,7 @@ export class ScreenVoice {
   }
 
   stop(): void {
+    console.info(`[PiGoVoice] stop state=${this.state} errors=${this.errors}`);
     this.revision += 1;
     clearTimeout(this.retry);
     this.retry = -1;
@@ -105,7 +108,7 @@ export class ScreenVoice {
     this.engine?.startListening({
       sessionId: this.sessionId,
       audioInfo: { audioType: 'pcm', sampleRate: 16000, soundChannel: 1, sampleBit: 16 },
-      extraParams: { 'recognitionMode': 1, 'vadBegin': 9000, 'vadEnd': 650, 'maxAudioDuration': 12000 }
+      extraParams: { 'recognitionMode': 1, 'vadBegin': 9000, 'vadEnd': 650, 'maxAudioDuration': 20000 }
     });
   }
 
@@ -122,6 +125,7 @@ export class ScreenVoice {
         try {
           engine.writeAudio(this.sessionId, this.buffer);
         } catch {
+          console.warn('[PiGoVoice] writeAudio failed');
           this.ready = false;
           try { engine.finish(this.sessionId); } catch { this.stop(); }
         }

@@ -547,7 +547,14 @@ export struct ChatTranscript {
           .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
           .onClick(() => { this.toggleProcess(turn.processId); })
       }
-      if (summary.latestThinking && (!summary.latestNote || this.liveThinking)) {
+      if (this.liveThinking) {
+        // 和 Mac 端一样直接跟随 thinking_delta 展示原文；不要只保留最后一行，
+        // 否则首行尚未换行时看起来会一直停在同一个词。
+        Text(this.liveThinking).id('live-thinking-stream')
+          .fontSize(12.5).lineHeight(20).fontStyle(FontStyle.Italic)
+          .fontColor($r('app.color.pigo_muted')).copyOption(CopyOptions.LocalDevice).width('100%')
+          .onClick(() => { this.toggleProcess(turn.processId); })
+      } else if (summary.latestThinking && !summary.latestNote) {
         Text(summary.latestThinking)
           .fontSize(12).fontStyle(FontStyle.Italic).fontColor($r('app.color.pigo_muted'))
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
@@ -806,7 +813,9 @@ export struct ChatTranscript {
     const finalSig = turn.message
       ? `${turn.message.id}:${turn.message.text.length}:${turn.message.textTruncated ?? false}:${turn.message.imageCount ?? 0}`
       : '';
-    return `a:${turn.id}:${open}:${finalSig}:${stepSig}:${results}`;
+    // liveText 是追加式增长；把长度纳入 key，确保每个绘制批次都会刷新回复节点。
+    const liveSig = turn.isLive ? `:${turn.liveText.length}` : '';
+    return `a:${turn.id}:${open}:${finalSig}:${stepSig}:${results}${liveSig}`;
   }
 
   private unlistedLiveTools(): LiveTool[] {

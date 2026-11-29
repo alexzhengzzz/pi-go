@@ -60,7 +60,7 @@
     "pigo-task": "./host/scripts/pigo-task.mjs"
   },
   "peerDependencies": {
-    "@earendil-works/pi-coding-agent": "*"
+    "@earendil-works/pi-coding-agent": ">=1.7.0"
   },
   "pi": {
     "extensions": [

@@ -394,6 +394,7 @@ export interface Payload {
   items?: TaskCommitItem[];
   patch?: TaskPatch;
   sourceSessionId?: string;
+  phoneVoice?: boolean;
   taskCursor?: string;
   messageId?: string;
   requestId?: string;

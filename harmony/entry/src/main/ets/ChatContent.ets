@@ -25,6 +25,7 @@ interface ContentBlock {
   text: string;
   level?: number;
   language?: string;
+  closed?: boolean;
   target?: string;
   rows?: string[][];
 }
@@ -114,7 +115,7 @@ function contentBlocks(source: string): ContentBlock[] {
     if (fence) {
       const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line);
       if (close && close[1][0] === fence[0] && close[1].length >= fence.length) {
-        blocks.push({ kind: 'code', text: paragraph.join('\n'), language: language });
+        blocks.push({ kind: 'code', text: paragraph.join('\n'), language: language, closed: true });
         paragraph = [];
         fence = '';
       } else paragraph.push(line);
@@ -166,7 +167,7 @@ function contentBlocks(source: string): ContentBlock[] {
     paragraph.push(line.replace(/^(\s*)[-*+]\s+\[([ xX])\]\s+/, (_match: string, indent: string, checked: string): string =>
       `${indent}${checked === ' ' ? '☐' : '☑'} `).replace(/^(\s*)[-*+]\s+/, '$1• '));
   }
-  if (fence) blocks.push({ kind: 'code', text: paragraph.join('\n'), language: language });
+  if (fence) blocks.push({ kind: 'code', text: paragraph.join('\n'), language: language, closed: false });
   else appendParagraph(blocks, paragraph.join('\n'));
   return blocks;
 }
@@ -183,7 +184,7 @@ export struct ChatContent {
   @Param darkMode: boolean = false;
   @Local private contentWidth: number = 0;
   @Local private inlineSelections: Record<string, string> = {};
-  @Local private inlineExpandedIds: string[] = [];
+  @Local private inlineCollapsedIds: string[] = [];
   @Event loadImage: (target: string) => Promise<string> = async (): Promise<string> => '';
   @Event openImage: (source: string, label: string) => void = () => {};
   @Event openLink: (target: string) => void = () => {};
@@ -211,21 +212,21 @@ export struct ChatContent {
   }
 
   private isInlineExpanded(key: string): boolean {
-    return this.inlineExpandedIds.includes(key);
+    return !this.inlineCollapsedIds.includes(key);
   }
 
   private toggleInlineExpanded(key: string): void {
     if (this.isInlineExpanded(key)) {
-      this.inlineExpandedIds = this.inlineExpandedIds.filter((id: string): boolean => id !== key);
+      this.inlineCollapsedIds = this.inlineCollapsedIds.concat([key]);
     } else {
-      this.inlineExpandedIds = this.inlineExpandedIds.concat([key]);
+      this.inlineCollapsedIds = this.inlineCollapsedIds.filter((id: string): boolean => id !== key);
     }
   }
 
   private itemHasDetails(item: DecisionItem): boolean {
-    if (item.thinking.length > 0) return true;
+    if (item.thinking.length > 0 || item.assumptions.length > 0 || item.firstStep.length > 0) return true;
     return item.options.some((opt: DecisionOption): boolean =>
-      opt.reason.length > 0 || opt.tradeoff.length > 0);
+      opt.reason.length > 0 || opt.tradeoff.length > 0 || opt.whyNot.length > 0);
   }
 
   @Builder
@@ -236,7 +237,7 @@ export struct ChatContent {
           Text('决策卡').fontSize(12).fontWeight(FontWeight.Bold).fontColor(this.accent)
           Blank().layoutWeight(1)
           if (this.openDecisionCard) {
-            Button('全屏查看', { type: ButtonType.Normal })
+            Button('全屏精读', { type: ButtonType.Normal })
               .height(26).padding({ left: 10, right: 10 }).borderRadius(8)
               .fontSize(12).fontColor(this.accent).backgroundColor($r('app.color.pigo_control'))
               .onClick(() => { this.openDecisionCard?.(rawJson); })
@@ -252,9 +253,31 @@ export struct ChatContent {
         }
       }.width('100%').alignItems(HorizontalAlign.Start)
 
+      if (this.isInlineExpanded(this.inlineKey(rawJson, card.items[0].id)) &&
+          (card.items[0].thinking || card.items[0].assumptions || card.items[0].firstStep)) {
+        Column({ space: 8 }) {
+          Text(card.items[0].preferred ? `推荐方案 ${card.items[0].preferred} · 核心推演` : '综合推演与判断依据')
+            .fontSize(12).fontWeight(FontWeight.Bold).fontColor(this.accent)
+          if (card.items[0].thinking) {
+            Text(card.items[0].thinking).fontSize(13.5).lineHeight(21).fontColor($r('app.color.pigo_text')).width('100%')
+          }
+          if (card.items[0].assumptions) {
+            Text(`改判条件：${card.items[0].assumptions}`).fontSize(13).lineHeight(20)
+              .fontColor($r('app.color.pigo_muted')).width('100%')
+          }
+          if (card.items[0].firstStep) {
+            Text(`第一步：${card.items[0].firstStep}`).fontSize(13).lineHeight(20)
+              .fontColor($r('app.color.pigo_text')).width('100%')
+          }
+        }.width('100%').padding(12).borderRadius(10)
+          .backgroundColor($r('app.color.pigo_control'))
+          .border({ width: { left: 3 }, color: this.accent })
+          .alignItems(HorizontalAlign.Start)
+      }
+
       Column({ space: 9 }) {
         ForEach(card.items[0].options, (opt: DecisionOption) => {
-          Column({ space: 6 }) {
+          Column({ space: 7 }) {
             Row({ space: 8 }) {
               Text(`方案 ${opt.key}`).fontSize(12).fontWeight(FontWeight.Bold)
                 .fontColor(this.inlineSelected(rawJson, card.items[0].id) === opt.key ? this.accent : $r('app.color.pigo_muted'))
@@ -271,22 +294,27 @@ export struct ChatContent {
                 .fontColor([this.inlineSelected(rawJson, card.items[0].id) === opt.key ? this.accent : $r('app.color.pigo_muted')])
             }.width('100%').alignItems(VerticalAlign.Center)
 
-            Text(opt.label).fontSize(14).fontWeight(FontWeight.Bold).lineHeight(21)
+            Text(opt.label).fontSize(14.5).fontWeight(FontWeight.Bold).lineHeight(21)
               .fontColor($r('app.color.pigo_text')).width('100%')
 
             if (opt.summary) {
-              Text(opt.summary).fontSize(13).lineHeight(19)
+              Text(opt.summary).fontSize(13).lineHeight(20)
                 .fontColor($r('app.color.pigo_muted')).width('100%')
             }
-            if (this.isInlineExpanded(this.inlineKey(rawJson, card.items[0].id)) && (opt.reason || opt.tradeoff)) {
-              Column({ space: 4 }) {
+            if (this.isInlineExpanded(this.inlineKey(rawJson, card.items[0].id)) &&
+                (opt.reason || opt.tradeoff || opt.whyNot)) {
+              Column({ space: 6 }) {
                 Divider().color($r('app.color.pigo_line')).opacity(0.6)
                 if (opt.reason) {
-                  Text(`收益：${opt.reason}`).fontSize(13).lineHeight(19)
+                  Text(`收益依据：${opt.reason}`).fontSize(13).lineHeight(20)
                     .fontColor($r('app.color.pigo_text')).width('100%')
                 }
                 if (opt.tradeoff) {
-                  Text(`代价：${opt.tradeoff}`).fontSize(13).lineHeight(19)
+                  Text(`代价风险：${opt.tradeoff}`).fontSize(13).lineHeight(20)
+                    .fontColor($r('app.color.pigo_muted')).width('100%')
+                }
+                if (opt.whyNot) {
+                  Text(`局限：${opt.whyNot}`).fontSize(13).lineHeight(19)
                     .fontColor($r('app.color.pigo_muted')).width('100%')
                 }
               }.width('100%').padding({ top: 3 }).alignItems(HorizontalAlign.Start)
@@ -320,25 +348,15 @@ export struct ChatContent {
           .onClick(() => { this.setInlineSelected(rawJson, card.items[0].id, ''); })
       }.width('100%')
 
-      if (this.isInlineExpanded(this.inlineKey(rawJson, card.items[0].id)) && card.items[0].thinking) {
-        Column({ space: 5 }) {
-          Text('AI 思考与推荐理由').fontSize(12).fontWeight(FontWeight.Bold).fontColor(this.accent)
-          Text(card.items[0].thinking).fontSize(13).lineHeight(20).fontColor($r('app.color.pigo_text')).width('100%')
-        }.width('100%').padding(11).borderRadius(10)
-          .backgroundColor($r('app.color.pigo_control'))
-          .border({ width: { left: 3 }, color: this.accent })
-          .alignItems(HorizontalAlign.Start)
-      }
-
       Row({ space: 8 }) {
         if (this.itemHasDetails(card.items[0])) {
-          Button(this.isInlineExpanded(this.inlineKey(rawJson, card.items[0].id)) ? '收起思考' : '查看思考与对比', { type: ButtonType.Normal })
+          Button(this.isInlineExpanded(this.inlineKey(rawJson, card.items[0].id)) ? '收起论证' : '展开论证', { type: ButtonType.Normal })
             .height(32).padding({ left: 11, right: 11 }).borderRadius(9)
             .fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.accent).backgroundColor($r('app.color.pigo_control'))
             .onClick(() => { this.toggleInlineExpanded(this.inlineKey(rawJson, card.items[0].id)); })
         }
         Blank().layoutWeight(1)
-        Button('追问此项', { type: ButtonType.Normal })
+        Button('追问论证', { type: ButtonType.Normal })
           .height(32).padding({ left: 11, right: 11 }).borderRadius(9)
           .fontSize(12).fontColor($r('app.color.pigo_muted')).backgroundColor($r('app.color.pigo_control'))
           .onClick(() => { this.submitDecision?.(formatDecisionFollowUpPrompt(card.items[0]), false); })
@@ -513,12 +531,39 @@ export struct ChatContent {
     }.width('100%')
   }
 
+  @Builder
+  invalidStructuredCard(notice: string, rawText: string) {
+    Column({ space: 8 }) {
+      Row({ space: 8 }) {
+        Text(notice).fontSize(13).fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.pigo_muted')).layoutWeight(1)
+        if (this.copyCode && rawText) {
+          Button('复制原文', { type: ButtonType.Normal })
+            .height(28).padding({ left: 10, right: 10 }).borderRadius(7)
+            .fontSize(12).fontColor($r('app.color.pigo_text'))
+            .backgroundColor($r('app.color.pigo_control'))
+            .onClick(() => { this.copyCode?.(rawText); })
+        }
+      }.width('100%').alignItems(VerticalAlign.Center)
+      if (rawText.trim()) {
+        Text(rawText.trim()).fontSize(13).fontFamily('monospace').lineHeight(20)
+          .fontColor($r('app.color.pigo_text')).wordBreak(WordBreak.BREAK_ALL)
+          .copyOption(CopyOptions.LocalDevice).width('100%')
+      }
+    }.width('100%').padding(12).alignItems(HorizontalAlign.Start)
+      .backgroundColor(this.codeBg || $r('app.color.pigo_panel'))
+      .borderRadius(this.codeRadius)
+      .border({ width: 1, radius: this.codeRadius, color: this.codeBorder || $r('app.color.pigo_line') })
+  }
+
   build() {
     Column({ space: 12 }) {
       ForEach(contentBlocks(this.text), (block: ContentBlock) => {
         if (block.kind === 'code' && isTaskDraftLanguage(block.language)) {
           if (parseActionTaskDraft(block.text)) {
             this.taskDraftCard(parseActionTaskDraft(block.text)!, block.text)
+          } else if (block.closed) {
+            this.invalidStructuredCard('待办草案格式未识别，可复制原始内容或让 AI 按标准 JSON 重新输出', block.text)
           } else {
             Row({ space: 8 }) {
               Text('正在整理行动事项草案...').fontSize(13).fontColor($r('app.color.pigo_muted'))
@@ -533,6 +578,8 @@ export struct ChatContent {
             } else {
               this.decisionSummaryCard(parseDecisionCard(block.text)!, block.text)
             }
+          } else if (block.closed) {
+            this.invalidStructuredCard('决策卡格式未识别，可复制原始内容或让 AI 按标准 JSON 重新输出', block.text)
           } else {
             Row({ space: 8 }) {
               Text('正在整理决策分支...').fontSize(13).fontColor($r('app.color.pigo_muted'))
@@ -584,7 +631,7 @@ export struct ChatContent {
           this.inlineText(block.text, block.kind === 'heading', false, block.level ?? 2)
         }
       }, (block: ContentBlock, index: number) =>
-        `${index}-${block.kind}-${block.level ?? 0}-${block.text}-${block.language ?? ''}-${block.target ?? ''}`)
+        `${index}-${block.kind}-${block.level ?? 0}-${block.closed ? 1 : 0}-${block.text}-${block.language ?? ''}-${block.target ?? ''}`)
     }.width('100%').alignItems(HorizontalAlign.Start)
       .onAreaChange((_: Area, area: Area) => {
         this.contentWidth = Number(area.width);

@@ -1023,7 +1023,10 @@ test("shared bridge selects native runtimes without replacing their sessions", {
   assert.equal((await bridge.post(sharedRoute, { ...screenRequest, operation: "frame", image: screenImage })).status, 200);
   assert.equal((await bridge.post(sharedRoute, { ...screenRequest, operation: "frame", image: screenImage })).status, 200);
   const screenTurn = runtimeB.messages.length;
-  await runtimeB.rpc("prompt", { message: "Pi Go fixture: read phone screen" });
+  const spoken = await bridge.post("/prompt", {
+    id: sessionB.sessionId, requestId: "spoken-screen", text: "Pi Go fixture: read phone screen", phoneVoice: true
+  });
+  assert.equal(spoken.status, 202, await spoken.text());
   await runtimeB.wait((event) => event.type === "agent_settled", screenTurn);
   const screenMessages = await runtimeB.rpc("get_messages");
   const phoneResult = screenMessages.messages.find(({ role, toolName }) => role === "toolResult" && toolName === "phone_screen");
@@ -1036,7 +1039,7 @@ test("shared bridge selects native runtimes without replacing their sessions", {
   await runtimeB.wait((event) => event.type === "message_update", since);
   // Running status includes background tasks, regardless of the selected chat.
   assert.equal((await bridge.post("/open", { id: sessionA.sessionId })).status, 200);
-  const running = await (await bridge.get("/sessions/status")).json();
+  const running = await waitForBridge("/sessions/status", ({ runningSessionIds }) => runningSessionIds.includes(sessionB.sessionId));
   assert.deepEqual(running.runningSessionIds, [sessionB.sessionId]);
   assert.deepEqual(running.idleSessionIds, [sessionA.sessionId]);
   assert.equal((await bridge.post("/open", { id: sessionB.sessionId })).status, 200);

@@ -1,5 +1,5 @@
 import { common, Want, WantAgent, wantAgent } from '@kit.AbilityKit';
-import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
+import { BusinessError } from '@kit.BasicServicesKit';
 import { liveViewManager } from '@kit.LiveViewKit';
 
 export interface LiveActivitySnapshot {
@@ -257,17 +257,19 @@ export class LiveActivityController {
       isServiceButtonsDisplayed: !stopping,
       serviceButtons: snapshot.meetingId && !stopping ? await this.meetingButtons(snapshot) : []
     };
+    // 401 if the key is present with a non-WantAgent value; omit it entirely for plain runs.
+    const extension: liveViewManager.ExtensionData = {
+      type: liveViewManager.ExtensionType.EXTENSION_TYPE_CAPSULE_TEXT,
+      text: badge
+    };
+    if (snapshot.meetingId && clickAction) extension.clickAction = clickAction;
     const primary: liveViewManager.PrimaryData = {
       title: title,
       content: [{ text: summary }],
       keepTime: stopping ? 15 : 0,
       aliveTime: 28800,
       clickAction: clickAction,
-      extensionData: {
-        type: liveViewManager.ExtensionType.EXTENSION_TYPE_CAPSULE_TEXT,
-        text: badge,
-        clickAction: snapshot.meetingId ? clickAction : undefined
-      },
+      extensionData: extension,
       layoutData: snapshot.meetingId ? meetingLayout : progressLayout
     };
     const elapsed = this.startedAt > 0 ? Math.max(0, Date.now() - this.startedAt) : 0;
@@ -290,9 +292,7 @@ export class LiveActivityController {
       isMute: true,
       liveViewData: { primary: primary, capsule: capsule }
     };
-    if (deviceInfo.apiAvailable('26.0.0')) {
-      view.lifeCycleMode = liveViewManager.LifeCycleMode.AUTO_STOP_WHEN_APP_TERMINATE;
-    }
+    // Keep the live view alive after the process is reclaimed; startCurrent adopts it via 1003500006 on next launch.
     return view;
   }
 
