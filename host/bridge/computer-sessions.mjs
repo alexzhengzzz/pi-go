@@ -71,42 +71,41 @@ async function sessionFiles(root, matches, cwd) {
 }
 
 // Match the supported native session filename forms when restoring an ID.
-export async function findComputerSession(id, agent) {
+export async function findComputerSessions({ id, agent, cwd }) {
   const dshIdPattern = /^session-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
-  if (!idPattern.test(id) && !dshIdPattern.test(id)) return;
-  if (!agent || agent === 'pi') {
-    const indexedFile = piFileIndex.get(id);
+  if (!idPattern.test(id) && !dshIdPattern.test(id)) return [];
+  const findPi = async () => {
+    const indexedFile = cwd && piFileIndex.get(JSON.stringify([cwd, id]));
+    const locations = new Map();
     if (indexedFile) {
-      const row = await inspect(indexedFile, id).catch(() => undefined);
-      if (row) return { ...row, agent: 'pi' };
-      piFileIndex.delete(id);
+      const row = await inspect(indexedFile, id, undefined, cwd, locations).catch(() => undefined);
+      if (row) return [{ ...row, cwd, agent: 'pi' }];
+      piFileIndex.delete(JSON.stringify([cwd, id]));
     }
     const root = await sessionRoot();
-    if (root) {
-      const filename = `${id}.jsonl`;
-      const files = await sessionFiles(root, (name) => name === filename || name.endsWith(`_${filename}`));
-      for (const file of files) {
-        if (await realpath(file).catch(() => undefined) !== file) continue;
-        const row = await inspect(file, id).catch(() => undefined);
-        if (row) {
-          piFileIndex.set(id, file);
-          return { ...row, agent: 'pi' };
-        }
+    if (!root) return [];
+    const filename = `${id}.jsonl`;
+    const files = await sessionFiles(root, (name) => name === filename || name.endsWith(`_${filename}`), cwd);
+    const rows = new Map();
+    for (const file of files) {
+      if (await realpath(file).catch(() => undefined) !== file) continue;
+      const row = await inspect(file, id, undefined, cwd, locations).catch(() => undefined);
+      if (!row) continue;
+      const location = await resolveWorkspace(row.cwd, locations) ?? row.cwd;
+      if (!rows.has(location)) {
+        rows.set(location, { ...row, cwd: location, agent: 'pi' });
+        piFileIndex.set(JSON.stringify([location, id]), file);
       }
     }
-  }
-  if (!agent || agent === 'codex') {
-    const codex = await findCodexSession(undefined, id);
-    if (codex) return codex;
-  }
-  if (!agent || agent === 'agy') {
-    const agy = await findAgySession(undefined, id);
-    if (agy) return agy;
-  }
-  if (!agent || agent === 'dsh') {
-    const dsh = await findDshSession(undefined, id);
-    if (dsh) return dsh;
-  }
+    return [...rows.values()];
+  };
+  const matches = await Promise.all([
+    !agent || agent === 'pi' ? findPi() : [],
+    !agent || agent === 'codex' ? findCodexSession(cwd, id).catch(() => undefined) : undefined,
+    !agent || agent === 'agy' ? findAgySession(cwd, id).catch(() => undefined) : undefined,
+    !agent || agent === 'dsh' ? findDshSession(cwd, id).catch(() => undefined) : undefined,
+  ]);
+  return matches.flat().filter(Boolean);
 }
 
 // Read all supported agents' native stores, including projects without an active session.
@@ -194,8 +193,9 @@ async function piComputerSessions(revision, cwd, refresh) {
         }
         entries.set(file, { mtime: info.mtimeMs, size: info.size, ino: info.ino, row });
         if (row) {
-          rows.push(row);
-          piFileIndex.set(row.id, file);
+          const location = await resolveWorkspace(row.cwd, resolvedPaths) ?? row.cwd;
+          rows.push({ ...row, cwd: location });
+          piFileIndex.set(JSON.stringify([location, row.id]), file);
         }
       }
     }));

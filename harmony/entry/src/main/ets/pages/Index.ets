@@ -476,7 +476,7 @@ struct Index {
       loadHistory: (): Promise<void> => (focused ? this.store.streamSync : this.store.split.otherStream).loadHistory(),
       loadHistoryImage: (sessionId: string, messageId: string, index: number, toolId: string): Promise<string> => focused ? this.store.fileController.loadHistoryImage(sessionId, messageId, index, toolId) :
         this.store.fileController.loadHistoryImage(sessionId, messageId, index, toolId, state.workspaceCwd,
-          (path: string): Promise<BridgeReply> => this.store.request(panePath(path, sessionId, state.workspaceCwd))),
+          (path: string): Promise<BridgeReply> => this.store.request(panePath(path, sessionId, state.workspaceCwd, state.currentAgent))),
       loadMarkdownImage: (target: string, cwd: string, documentPath: string): Promise<string> => this.store.fileController.loadMarkdownImage(target, cwd, documentPath),
       loadingMessageText: state.loadingMessageText,
       messages: state.messages,
@@ -784,6 +784,17 @@ struct Index {
 
   @Builder
   composer() {
+    if (this.store.screenShareInSession()) {
+      Row({ space: 8 }) {
+        Text(this.store.screenShare.state === 0 ? '等待屏幕共享授权' :
+          this.store.screenShare.state === 2 ? '屏幕共享已暂停' : '正在共享屏幕')
+          .fontSize(13).fontColor($r('app.color.pigo_text')).layoutWeight(1)
+        Button('附上画面').fontSize(13).height(36)
+          .enabled(this.store.screenShare.state === 1 && !this.store.session.busy)
+          .onClick(() => { this.store.attachSharedScreen(); })
+        Button('停止').fontSize(13).height(36).onClick(() => { this.store.screenShare.stop(); })
+      }.width('100%').padding({ bottom: 6 })
+    }
     ChatComposer({ store: this.store })
   }
 

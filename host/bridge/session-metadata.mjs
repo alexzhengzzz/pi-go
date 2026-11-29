@@ -20,11 +20,15 @@ export class SessionMetadata {
     const directoryInfo = lstatSync(this.directory);
     if (!directoryInfo.isDirectory() || directoryInfo.uid !== process.getuid() || (directoryInfo.mode & 0o077)) throw new Error('unsafe_state_directory');
   }
-  file(row) {
-    return join(this.directory, createHash('sha256').update(JSON.stringify([row.cwd, row.id])).digest('hex') + '.json');
+  file(row, legacy = false) {
+    const key = legacy ? [row.cwd, row.id] : [row.cwd, row.agent ?? 'pi', row.id];
+    return join(this.directory, createHash('sha256').update(JSON.stringify(key)).digest('hex') + '.json');
   }
   get(row) {
-    const file = this.file(row);
+    return this.read(this.file(row)) ?? this.read(this.file(row, true)) ??
+      { version: 1, revision: 0, pinned: false, archived: false };
+  }
+  read(file) {
     try {
       const info = lstatSync(file);
       if (!info.isFile() || info.uid !== process.getuid() || (info.mode & 0o077) || info.size > 2048) throw new Error('invalid_metadata');
@@ -34,7 +38,7 @@ export class SessionMetadata {
         (value.lastVisited !== undefined && !Number.isFinite(Date.parse(value.lastVisited)))) throw new Error('invalid_metadata');
       return value;
     } catch (error) {
-      if (error.code === 'ENOENT') return { version: 1, revision: 0, pinned: false, archived: false };
+      if (error.code === 'ENOENT') return undefined;
       throw error;
     }
   }

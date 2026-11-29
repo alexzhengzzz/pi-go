@@ -1,3 +1,4 @@
+import { sessionScopeKey } from './PiGoTypes';
 import type { BridgeReply, SessionRow, SidebarRow, WorkspaceRow } from './PiGoTypes';
 
 // Sidebar UI choices worth remembering between launches; plain state, no secrets.
@@ -153,7 +154,7 @@ export class SessionStore {
   }
 
   private sessionRow(session: SessionRow, nested: boolean): SidebarRow {
-    const key = `session:${session.id}:${nested}:${session.revision}:${session.archived}:${session.nativeArchived}:${session.cwd ?? ''}:${session.name ?? ''}`;
+    const key = `session:${sessionScopeKey(session.id, session.cwd, session.agent)}:${nested}:${session.revision}:${session.archived}:${session.nativeArchived}:${session.cwd ?? ''}:${session.name ?? ''}`;
     return { key: key, session: session, nested: nested };
   }
 }

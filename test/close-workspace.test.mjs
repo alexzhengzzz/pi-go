@@ -11,19 +11,20 @@ import { test } from "node:test";
 import { localRequest } from "../host/bridge/local-ipc.mjs";
 import { createDaemonHost } from "../host/daemon/host.mjs";
 import { WorkspaceRegistry } from "../host/daemon/registry.mjs";
+import { ScheduleService } from "../host/daemon/schedules.mjs";
 import { TaskService } from "../host/daemon/tasks.mjs";
 
 const project = new URL("../", import.meta.url).pathname;
 const profile = "a".repeat(64);
 
-function fakeWorker(context, ipc, { id, cwd, idle, name }) {
+function fakeWorker(context, ipc, { id, cwd, idle, name, agent }) {
   const path = join(ipc, `w-${process.pid}-${Math.random().toString(16).slice(2, 10)}.sock`);
-  const session = { id, cwd, name, idle, queued: false,
+  const session = { id, cwd, name, idle, agent, queued: false,
     acceptsImage: true, model: { provider: "pi-go-test", id: "fixture", name: "Fixture" } };
   const server = createServer(async (req, res) => {
     const reply = (status, data) => { res.writeHead(status, { "Content-Type": "application/json" }); res.end(JSON.stringify(data)); };
     const pathname = new URL(req.url ?? "/", "http://pi-go").pathname;
-    if (req.method === "GET" && (pathname === "/session" || pathname === "/chat")) {
+    if (req.method === "GET" && (["/session", "/chat", "/session/snapshot"].includes(pathname))) {
       return reply(200, pathname === "/session" ? { session } : { session, messages: [], liveText: "", historyCursor: undefined });
     }
     reply(404, { error: "not_found" });
@@ -423,6 +424,18 @@ test("workspace browsing pages registered folders without adding an opened sessi
   assert.equal((await desktop("/open", { cwd: other, id: oldId })).status, 200);
   assert.deepEqual(opened.map(([path, , id]) => [path, id]), [[other, oldId]]);
   assert.deepEqual(registry.list().map((row) => row.path), [cwd]);
+
+  const copied = join(store, oldId + ".jsonl");
+  await writeFile(copied, [
+    { type: "session", id: oldId, cwd },
+    { type: "message", id: "copied-first", parentId: null, message: { role: "user", content: [{ type: "text", text: "Copied session id" }] } },
+  ].map(JSON.stringify).join("\n") + "\n");
+  assert.equal((await desktop("/open", { cwd, id: oldId })).status, 200);
+  assert.deepEqual(opened.at(-1), [cwd, copied, oldId]);
+  assert.equal((await phone.post("/session/open", { id: oldId, agent: "pi", history: true })).data.error, "session_occupied");
+  const scopedOpen = await phone.post("/session/open", { id: oldId, cwd, agent: "pi", history: true });
+  assert.equal(scopedOpen.status, 200);
+  assert.equal(scopedOpen.data.session.cwd, cwd);
 });
 
 test('removed workspaces stay out after host restart and refresh until explicitly recalled', { timeout: 15000 }, async (context) => {
@@ -528,4 +541,112 @@ test("the paired bridge forwards task receipts and paged snapshots only for gran
   assert.equal(snapshot.data.tasks.length, 1);
   assert.match(snapshot.data.taskCommand, /pigo-task\.mjs/);
   assert.equal((await phone.post("/tasks/local-update", input)).status, 404);
+});
+
+test("session open and pane routing distinguish workspace and agent while accepting legacy clients", async (context) => {
+  const ipc = await realpath(await mkdtemp("/tmp/pigo-session-identity-"));
+  context.after(() => rm(ipc, { recursive: true, force: true }));
+  const cwd = join(ipc, "one");
+  const other = join(ipc, "two");
+  await Promise.all([mkdir(cwd), mkdir(other)]);
+  const id = "aaaaaaaa-0000-4000-8000-000000000034";
+  const pi = fakeWorker(context, ipc, { id, cwd, idle: true, name: "Pi" });
+  await pi.ready;
+  const phone = await pairBroker(context, ipc, await reservePort());
+  assert.equal((await phone.post("/open", { id })).data.session.name, "Pi");
+  assert.equal((await phone.post("/session/open", { id, agent: "codex", cwd })).status, 409);
+  assert.equal((await phone.post("/session/open", { id, agent: "pi", cwd: other })).status, 409);
+
+  const codex = fakeWorker(context, ipc, { id, cwd, idle: true, name: "Codex", agent: "codex" });
+  const copy = fakeWorker(context, ipc, { id, cwd: other, idle: true, name: "Copy" });
+  await Promise.all([codex.ready, copy.ready]);
+  let rows;
+  for (let attempt = 0; attempt < 40; attempt++) {
+    rows = (await phone.get("/sessions")).sessions;
+    if (rows?.length === 3) break;
+    await new Promise((resolve) => setTimeout(resolve, 25));
+  }
+  assert.deepEqual(rows.map(({ name }) => name).sort(), ["Codex", "Copy", "Pi"]);
+  assert.equal((await phone.post("/open", { id })).data.error, "session_occupied");
+  assert.equal((await phone.post("/session/open", { id, cwd, agent: "codex" })).data.session.name, "Codex");
+  const pane = (path) => "/session/snapshot?pane=" + id + "&paneCwd=" + encodeURIComponent(path);
+  assert.equal((await phone.get(pane(cwd) + "&paneAgent=codex")).session.name, "Codex");
+  assert.equal((await phone.get(pane(other))).session.name, "Copy");
+  assert.equal((await phone.get(pane(cwd))).error, "session_unavailable");
+  const latest = (await phone.get("/sessions")).sessions;
+  const codexRow = latest.find(({ agent, cwd: path }) => agent === "codex" && path === cwd);
+  assert.equal((await phone.post("/session-meta", { id, cwd, agent: "codex", revision: codexRow.revision, pinned: true })).status, 200);
+  const pinned = (await phone.get("/sessions?scope=filtered&view=pinned")).sessions;
+  assert.deepEqual(pinned.map(({ name }) => name), ["Codex"]);
+});
+
+test("invalid workspace registries fail to load and preserve the original file", async (context) => {
+  const root = await mkdtemp("/tmp/pigo-invalid-registry-");
+  context.after(() => rm(root, { recursive: true, force: true }));
+  const file = join(root, "workspaces.json");
+  assert.deepEqual(new WorkspaceRegistry(file).list(), []);
+  for (const contents of ['{"workspaces":[', '{}', '{"workspaces":[null]}']) {
+    await writeFile(file, contents);
+    assert.throws(() => new WorkspaceRegistry(file), /invalid_workspace_registry/);
+    assert.equal(await readFile(file, "utf8"), contents);
+  }
+  await writeFile(file, '{"workspaces":[]}');
+  assert.deepEqual(new WorkspaceRegistry(file).removed(), []);
+});
+
+test("workspace close persists its intent before cleanup and resumes after a failed write", async (context) => {
+  const root = await realpath(await mkdtemp("/tmp/pigo-close-recovery-"));
+  const previous = process.env.PIGO_IPC_DIR;
+  process.env.PIGO_IPC_DIR = root;
+  let host;
+  context.after(async () => {
+    host?.shutdown();
+    if (previous === undefined) delete process.env.PIGO_IPC_DIR;
+    else process.env.PIGO_IPC_DIR = previous;
+    await rm(root, { recursive: true, force: true });
+  });
+  const cwd = join(root, "project");
+  await mkdir(cwd);
+  const registryFile = join(root, "workspaces.json");
+  const scheduleFile = join(root, "schedules.json");
+  let registry = new WorkspaceRegistry(registryFile);
+  const workspace = registry.create("Project", cwd);
+  let stops = 0;
+  const runtimes = { killFor: async () => { stops++; } };
+  let schedules = new ScheduleService(scheduleFile, { registry, runtimes });
+  const { job } = schedules.update({ operation: "create", cwd, name: "Review", prompt: "Review", kind: "interval", interval: 5, catchUp: 0 })[1];
+  host = createDaemonHost({ registry, runtimes, schedules });
+  await new Promise((resolve) => host.server.listen(host.path, resolve));
+  const desktop = (path, input) => localRequest(host.path, "POST", path, input);
+  const save = registry.save.bind(registry);
+  registry.save = () => { throw new Error("simulated write failure"); };
+  assert.equal((await desktop("/close-workspace", { cwd })).status, 409);
+  assert.equal(stops, 0);
+  assert.equal(schedules.snapshot([cwd], true, []).jobs[0].enabled, true);
+
+  registry.save = (state) => {
+    if (!state.workspaces.length) throw new Error("simulated final write failure");
+    save(state);
+  };
+  assert.deepEqual(await desktop("/close-workspace", { cwd }), { status: 409, data: { error: "desktop_close_pending" } });
+  assert.equal(stops, 1);
+  assert.equal(schedules.snapshot([cwd], true, []).jobs[0].enabled, false);
+  assert.equal((await desktop("/new", { cwd })).data.error, "desktop_busy");
+  assert.equal((await desktop("/schedules/update", { cwd, operation: "resume", id: job.id, version: job.version + 1 })).data.error, "desktop_busy");
+  const closed = once(host.server, "close");
+  host.shutdown();
+  await closed;
+
+  registry = new WorkspaceRegistry(registryFile);
+  schedules = new ScheduleService(scheduleFile, { registry, runtimes });
+  host = createDaemonHost({ registry, runtimes, schedules });
+  await host.resumeWorkspaceClosures();
+  await new Promise((resolve) => host.server.listen(host.path, resolve));
+  assert.deepEqual(registry.list(), []);
+  assert.deepEqual(registry.removed().map(({ id, path }) => [id, path]), [[workspace.id, cwd]]);
+  assert.equal(stops, 2);
+  assert.equal((await desktop("/close-workspace", { cwd })).status, 404);
+  assert.equal((await desktop("/close-workspace", { cwd, retry: true })).status, 200);
+  assert.equal(stops, 2);
+  assert.ok((await stat(cwd)).isDirectory());
 });

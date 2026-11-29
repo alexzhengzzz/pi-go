@@ -1,1 +1,5 @@
-{ "name": "entry", "version": "1.0.0", "dependencies": {} }
+{
+  "name": "entry",
+  "version": "1.0.0",
+  "dependencies": { "libscreen_share.so": "file:./src/main/cpp/types/libscreen_share" }
+}

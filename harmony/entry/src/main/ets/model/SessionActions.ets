@@ -140,7 +140,7 @@ export class SessionActions {
   private async navigate(path: string, input?: Payload): Promise<boolean> {
     const previous = this.host.chatState().chatCache.get(this.streamSync.draftKey(this.session.currentId));
     if (previous?.session) this.streamSync.cacheChat(previous.session);
-    const cached = path === '/open' && input?.id ? this.host.chatState().chatCache.get(this.streamSync.draftKey(input.id)) : undefined;
+    const cached = path === '/open' && input?.id ? this.host.chatState().chatCache.get(this.streamSync.draftKey(input.id, input.cwd, input.agent)) : undefined;
     const epoch = ++this.session.epoch;
     this.host.resetVoice();
     this.session.openingSession = true;
@@ -152,7 +152,9 @@ export class SessionActions {
       this.session.historyStream = '';
       this.session.historyLeaf = undefined;
     }
-    if (cached) this.streamSync.presentChat(cached, true);
+    const matchesCached = cached?.session && (input?.cwd === undefined || cached.session.cwd === input.cwd) &&
+      (input?.agent === undefined || (cached.session.agent ?? 'pi') === input.agent);
+    if (cached && matchesCached) this.streamSync.presentChat(cached, true);
     this.session.status = '';
     let navigationConfirmed = false;
     let refreshSpace = '';
@@ -162,6 +164,7 @@ export class SessionActions {
       if (path === '/open' && this.session.syncMode !== 'legacy') {
         requestPath = '/session/open';
         payload = { id: input?.id, history: true };
+        if (input?.cwd) payload.cwd = input.cwd;
         if (input?.agent) payload.agent = input.agent;
       }
       let result: BridgeReply;
@@ -184,14 +187,16 @@ export class SessionActions {
         refreshSpace = result.session?.cwd ?? '';
       }
       if (result.session) {
-        if (path === '/open' && result.session.id !== input?.id) throw new Error('session_changed');
+        if (path === '/open' && (result.session.id !== input?.id ||
+          (input.cwd !== undefined && result.session.cwd !== input.cwd) ||
+          (input.agent !== undefined && (result.session.agent ?? 'pi') !== input.agent))) throw new Error('session_changed');
         navigationConfirmed = true;
-        return await this.confirmNavigation(path, result, result.session, epoch, !!cached);
+        return await this.confirmNavigation(path, result, result.session, epoch, !!matchesCached);
       }
       return true;
     } catch (error) {
       if (epoch !== this.session.epoch) return false;
-      if (cached && !navigationConfirmed && !(error instanceof BridgeFailure && error.status === 401)) {
+      if (matchesCached && !navigationConfirmed && !(error instanceof BridgeFailure && error.status === 401)) {
         this.session.pendingSessionReveal = '';
         if (previous) this.streamSync.presentChat(previous, false);
         this.host.revealSessionDrawer();
@@ -217,23 +222,25 @@ export class SessionActions {
     if (!chat.cursor || chat.messages === undefined) {
       const previousId = this.session.currentId;
       const previousCwd = this.session.workspaceCwd;
+      const previousAgent = this.session.currentAgent;
       this.session.currentId = expected.id;
+      this.session.currentAgent = expected.agent ?? 'pi';
       this.session.workspaceCwd = expected.cwd;
       try {
         chat = await this.streamSync.requestSessionSnapshot(epoch, true);
-      } catch (error) {
+      } finally {
         if (epoch === this.session.epoch) {
           this.session.currentId = previousId;
           this.session.workspaceCwd = previousCwd;
+          this.session.currentAgent = previousAgent;
         }
-        throw error as Error;
       }
     } else if (this.session.syncMode === 'probe') {
       this.session.syncMode = 'sequenced';
     }
     if (epoch !== this.session.epoch) return false;
     if (chat.session?.id !== expected.id || chat.session.cwd !== expected.cwd) throw new Error('session_changed');
-    if (path === '/new' && (chat.session.agent ?? 'pi') !== (expected.agent ?? 'pi')) {
+    if ((chat.session.agent ?? 'pi') !== (expected.agent ?? 'pi')) {
       throw new BridgeFailure(409, 'desktop_agent_mismatch');
     }
     if (chat.cursor) {
@@ -306,6 +313,7 @@ export class SessionActions {
         case 'not_found': return '当前电脑端不支持远程移除工作区，请更新 Pi Go。';
         case 'desktop_workspace_unshared': return '该工作区尚未共享给手机。';
         case 'desktop_workspace_not_registered': return '该工作区未在电脑端 Pi Go 的工作区列表中登记。';
+        case 'desktop_close_pending': return '电脑端已记录移除请求，收尾尚未完成。请稍后重试。';
         case 'desktop_close_failed': return '电脑端移除工作区失败，请稍后重试。';
       }
     }

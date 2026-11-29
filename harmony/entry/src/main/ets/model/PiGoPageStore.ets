@@ -1,3 +1,4 @@
+import { ScreenShare } from '../ScreenShare';
 import { SessionActions, SessionActionsHost } from './SessionActions';
 import { SessionViewState, StreamSyncController, StreamSyncHost } from './StreamSyncController';
 import { ShareAttachmentController, ShareAttachmentHost } from './ShareAttachmentController';
@@ -43,7 +44,7 @@ import { ScheduleJob, RunMessage, scheduleTime, parseScheduleTime, isCurrentSche
 import { ModelOption, BridgeEndpoint, SessionState, SessionRow, ChatMessage, DraftAttachment,
   UploadedAttachment, LiveTool, ToolDetails, CommandRow, ReceivedFilePreview,
   PendingInteraction, RunningRow, WorkspaceRow, BridgeReply,
-  AgentInfo, OptimisticMessage, Payload, QueuedSteering, BridgeFailure, WorkspaceAction, WorkspaceActionFile } from './PiGoTypes';
+  AgentInfo, OptimisticMessage, Payload, QueuedSteering, BridgeFailure, sessionScopeKey, WorkspaceAction, WorkspaceActionFile } from './PiGoTypes';
 import { USB_ADDRESS, SPLIT_WINDOW_WIDTH, SHORT_WINDOW_HEIGHT, LIVE_VIEW_SETTING } from './PiGoConstants';
 import { SidebarRows } from './SidebarRows';
 import { buildWidgetSnapshot, drainWidgetTaskToggles, InboxWidget } from '../InboxWidget';
@@ -77,6 +78,7 @@ export class PiGoPageStore {
   readonly scheduleController: ScheduleController;
   readonly actionTasks: ActionTaskController;
   readonly shareController: ShareAttachmentController;
+  readonly screenShare: ScreenShare = new ScreenShare();
   @Trace session: SessionViewState = new SessionViewState();
   readonly streamSync: StreamSyncController;
   readonly split: SplitPaneController;
@@ -284,6 +286,7 @@ export class PiGoPageStore {
     });
   }
   onPageShow(): void {
+    this.screenShare.setBackground(false);
     this.visible = true;
     const context = this.getUIContext().getHostContext();
     if (context) {
@@ -310,6 +313,7 @@ export class PiGoPageStore {
     void this.accountSync.checkHuaweiProfile().then(() => { this.accountSync.scheduleCloudSync(0); });
   }
   onPageHide(): void {
+    this.screenShare.setBackground(true);
     this.visible = false;
     this.split.suspendOtherPane();
     this.voiceComposer.stopReplySpeech();
@@ -328,6 +332,7 @@ export class PiGoPageStore {
     this.voiceComposer.resetVoice();
   }
   aboutToDisappear(): void {
+    this.screenShare.stop();
     this.disposed = true;
     this.unsubscribeVault?.();
     this.unsubscribeVault = undefined;
@@ -671,7 +676,7 @@ export class PiGoPageStore {
     if (!this.selectWorkspaceComputer(id)) return;
     if (this.session.reachable) {
       this.split.openSidebarSession(row, false);
-    } else if (await this.sessionActions.requestAction('/open', { id: row.id, agent: row.agent })) {
+    } else if (await this.sessionActions.requestAction('/open', { id: row.id, agent: row.agent, cwd: row.cwd })) {
       this.activeTab = 'tasks';
       this.setDrawer(false);
     }
@@ -1024,10 +1029,12 @@ export class PiGoPageStore {
     this.lastNetworkFailover = Date.now();
     const epoch = this.session.epoch;
     const session = this.session.currentId;
+    const cwd = this.session.workspaceCwd;
+    const agent = this.session.currentAgent;
     const oldKey = this.streamSync.draftKey(session);
     try {
       for (const target of alternatives) {
-        const newKey = `${target.address}|${session}`;
+        const newKey = `${target.address}|${sessionScopeKey(session, cwd, agent)}`;
         let remote: BridgeReply;
         try {
           remote = await this.request('/session', undefined, this.scheduleEndpoint(target));
@@ -1052,7 +1059,9 @@ export class PiGoPageStore {
           this.chatState.draftAttachments.set(newKey, attachments);
           this.chatState.draftAttachments.delete(oldKey);
         }
-        if (session && remote.session?.id !== session) await this.sessionActions.requestAction('/open', { id: session });
+        if (session && (remote.session?.id !== session || (cwd && (remote.session.cwd !== cwd || (remote.session.agent ?? 'pi') !== agent)))) {
+          await this.sessionActions.requestAction('/open', cwd ? { id: session, cwd: cwd, agent: agent } : { id: session });
+        }
         else if (session) this.showSessions = false;
         return;
       }
@@ -1070,7 +1079,7 @@ export class PiGoPageStore {
       base: (): string => this.base,
       streamPath: (path: string): string =>
         this.session.currentId && this.session.workspaceCwd
-          ? panePath(path, this.session.currentId, this.session.workspaceCwd)
+          ? panePath(path, this.session.currentId, this.session.workspaceCwd, this.session.currentAgent)
           : path,
       liveViewsEnabled: (): boolean => this.liveViewsEnabled,
       selectedTool: (): LiveTool | undefined => this.toolCmd.state.selectedTool,
@@ -1081,7 +1090,8 @@ export class PiGoPageStore {
       chatTitle: (): string => this.chatTitle(),
       closeToolDetails: (): void => this.toolCmd.closeToolDetails(),
       resetVoice: (): void => this.voiceComposer.resetVoice(),
-      updateCachedSessionTitle: (id: string, name?: string): void => this.updateCachedSessionTitle(id, name),
+      updateCachedSessionTitle: (id: string, name?: string, cwd?: string, agent?: string): void =>
+        this.updateCachedSessionTitle(id, name, cwd, agent),
       workspaceChanged: (): void => {
         this.fileController.resetFileTree();
     this.workspaceActions = [];
@@ -1191,7 +1201,7 @@ export class PiGoPageStore {
     const basePath = path.split('?')[0];
     if (!PANE_ROUTES.includes(basePath)) return path;
     if (PANE_ACTIONS.includes(basePath) && input?.id && input.id !== this.session.currentId) return path;
-    return panePath(path, this.session.currentId, this.session.workspaceCwd);
+    return panePath(path, this.session.currentId, this.session.workspaceCwd, this.session.currentAgent);
   }
 
   async request(path: string, input?: Payload, endpoint?: BridgeEndpoint): Promise<BridgeReply> {
@@ -1665,8 +1675,8 @@ export class PiGoPageStore {
   }
 
   appendSessionPage(rows: SessionRow[], page: SessionRow[]): SessionRow[] {
-    const ids = new Set<string>(rows.map((row: SessionRow): string => row.id));
-    return rows.concat(page.filter((row: SessionRow): boolean => !ids.has(row.id)));
+    const ids = new Set<string>(rows.map((row: SessionRow): string => sessionScopeKey(row.id, row.cwd, row.agent)));
+    return rows.concat(page.filter((row: SessionRow): boolean => !ids.has(sessionScopeKey(row.id, row.cwd, row.agent))));
   }
 
   setWorkspacePage(page: WorkspacePage): void {
@@ -1851,9 +1861,42 @@ export class PiGoPageStore {
     };
   }
 
+  screenShareInSession(): boolean {
+    return this.screenShare.state >= 0 &&
+      this.screenShare.sessionKey === this.streamSync.draftKey(this.session.currentId);
+  }
+
+  async startScreenShare(): Promise<void> {
+    if (this.screenShare.state >= 0) return;
+    if (!this.session.reachable || !this.session.currentId || !this.session.acceptsImage) {
+      this.session.status = '请连接电脑，并选择支持图片输入的模型。';
+      return;
+    }
+    const context = this.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+    if (!context) return;
+    try {
+      await this.screenShare.start(context, this.streamSync.draftKey(this.session.currentId));
+    } catch {
+      this.session.status = '无法开始共享屏幕。';
+    }
+  }
+
+  attachSharedScreen(): void {
+    if (this.screenShareInSession()) {
+      void this.shareController.attachImage('screen', () => this.screenShare.image());
+    }
+  }
+
   chatHeaderMenu(): MenuElement[] {
     const items: MenuElement[] = [];
     if (this.session.currentId && !this.session.noSession && this.activeTab === 'tasks') {
+      items.push({
+        value: this.screenShare.state >= 0 ? '停止共享屏幕' : '共享屏幕',
+        action: () => {
+          if (this.screenShare.state >= 0) this.screenShare.stop();
+          else void this.startScreenShare();
+        }
+      });
       if (this.session.workspaceCwd) {
         items.push({
           value: '工作区文件',
@@ -1874,7 +1917,7 @@ export class PiGoPageStore {
   }
 
   async toggleSessionArchive(session: SessionRow): Promise<void> {
-    const payload: Payload = { id: session.id, cwd: session.cwd, revision: session.revision ?? 0, archived: !session.archived };
+    const payload: Payload = { id: session.id, cwd: session.cwd, agent: session.agent, revision: session.revision ?? 0, archived: !session.archived };
     if (await this.sessionActions.requestAction('/session-meta', payload)) {
       if (this.sessionView === 'all' && session.cwd) await this.loadWorkspacePage(session.cwd);
       else await this.loadSessions();
@@ -1914,7 +1957,7 @@ export class PiGoPageStore {
       uploadAttachment: (kind: string, name: string, bytes: Uint8Array): Promise<UploadedAttachment> =>
         this.client.uploadAttachment(this.connection.endpoint(), kind, name, bytes,
           this.session.currentId && this.session.workspaceCwd
-            ? '&' + paneQuery(this.session.currentId, this.session.workspaceCwd) : '')
+            ? '&' + paneQuery(this.session.currentId, this.session.workspaceCwd, this.session.currentAgent) : '')
     };
   }
 
@@ -2626,10 +2669,12 @@ export class PiGoPageStore {
   }
 
   onFocusedSessionChange(): void {
+    if (this.screenShare.state >= 0 && !this.screenShareInSession()) this.screenShare.stop();
     if (this.split.launchedNativeWindow) {
-      findConversationWindow(this.base, this.session.currentId)?.close();
+      findConversationWindow(this.base, this.session.currentId, this.session.workspaceCwd, this.session.currentAgent)?.close();
     }
-    if (this.split.state.splitOpen && !this.split.state.splitNavigating && this.split.state.otherId && this.session.currentId === this.split.state.otherId) {
+    if (this.split.state.splitOpen && !this.split.state.splitNavigating && this.split.state.otherId && this.session.currentId === this.split.state.otherId &&
+        this.session.workspaceCwd === this.split.otherCwd && this.session.currentAgent === this.split.state.otherSession.currentAgent) {
       this.split.clearSplit();
     }
   }
@@ -2666,7 +2711,8 @@ export class PiGoPageStore {
   }
 
   chatTitle(): string {
-    const listed = this.sessions.find((session: SessionRow): boolean => session.id === this.session.currentId);
+    const listed = this.sessions.find((session: SessionRow): boolean => session.id === this.session.currentId &&
+      (session.cwd === undefined || session.cwd === this.session.workspaceCwd) && (session.agent ?? 'pi') === this.session.currentAgent);
     const listedName = listed?.name === '(no messages)' ? '' : listed?.name;
     if (this.session.sessionName || listedName) return this.session.sessionName || listedName || '新任务';
     const firstPrompt = this.session.messages.find((message: ChatMessage): boolean => message.role === 'user');
@@ -2678,12 +2724,15 @@ export class PiGoPageStore {
     return text || (attachmentStart >= 0 || (firstPrompt.imageCount ?? 0) > 0 ? '附件会话' : '新任务');
   }
 
-  updateCachedSessionTitle(id: string, name?: string): void {
+  updateCachedSessionTitle(id: string, name?: string, cwd?: string, agent?: string): void {
     if (!name) return;
-    const index = this.sessions.findIndex((row: SessionRow): boolean => row.id === id && row.name !== name);
-    if (index < 0) return;
+    const matches = (row: SessionRow): boolean => row.id === id &&
+      (cwd === undefined || row.cwd === undefined || row.cwd === cwd) &&
+      (agent === undefined || (row.agent ?? 'pi') === agent);
+    const matching = this.sessions.filter(matches);
+    if (matching.length !== 1 || matching[0].name === name) return;
     const rows = this.sessions.slice();
-    rows[index].name = name;
+    matching[0].name = name;
     this.sessions = rows;
   }
 

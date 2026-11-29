@@ -51,6 +51,7 @@ export function createRemoteLimiter({ maxBudget = 40, refillPerMs = 0.012, maxIn
 export function workerPath(path, session, { remote = false, requireTarget = false } = {}) {
   if (!remote && !requireTarget) return path;
   const url = new URL(path, 'http://pi-go');
+  url.searchParams.delete('paneAgent');
   url.searchParams.set('_pigoSession', session.id);
   url.searchParams.set('_pigoCwd', session.cwd);
   return url.pathname + url.search;

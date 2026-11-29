@@ -100,7 +100,6 @@ export async function listSessions(cwd, refresh = false) {
       const resolved = await realpath(row.cwd).catch(() => undefined);
       if (resolved) {
         rows.push({ ...row, cwd: resolved });
-        piFileIndex.set(row.id, file);
       }
     }
   }));
@@ -118,7 +117,8 @@ export async function findSession(cwd, id) {
     throw error;
   });
   if (!root) return undefined;
-  const indexed = piFileIndex.get(id);
+  const key = JSON.stringify([cwd, id]);
+  const indexed = piFileIndex.get(key);
   if (indexed && indexed.startsWith(`${root}/`)) {
     const resolvedFile = await realpath(indexed).catch(() => undefined);
     if (resolvedFile === indexed) {
@@ -128,15 +128,16 @@ export async function findSession(cwd, id) {
         if (resolved === cwd) return row;
       }
     }
-    piFileIndex.delete(id);
+    piFileIndex.delete(key);
   }
   const filename = `${id}.jsonl`;
   const files = await sessionFiles(root, (name) => name === filename || name.endsWith(`_${filename}`));
-  if (files.length !== 1) return undefined;
-  const row = await inspect(files[0], id).catch(() => undefined);
-  if (!row) return undefined;
-  const resolved = await realpath(row.cwd).catch(() => undefined);
-  if (resolved !== cwd) return undefined;
-  piFileIndex.set(id, files[0]);
-  return row;
+  const matches = [];
+  for (const file of files) {
+    const row = await inspect(file, id).catch(() => undefined);
+    if (row && await realpath(row.cwd).catch(() => undefined) === cwd) matches.push(row);
+  }
+  if (matches.length !== 1) return undefined;
+  piFileIndex.set(key, matches[0].path);
+  return matches[0];
 }

@@ -74,6 +74,10 @@ export interface SessionRow {
   messageCount: number;
 }
 
+export function sessionScopeKey(id: string, cwd?: string, agent?: string): string {
+  return cwd ? JSON.stringify([cwd, agent ?? 'pi', id]) : id;
+}
+
 export interface SidebarRow {
   key: string;
   path?: string;

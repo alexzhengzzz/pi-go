@@ -12,7 +12,7 @@ import { startDiscovery } from './lan-discovery.mjs';
 import { listFiles, previewFile, readWorkspaceActions, saveFile, openWorkspaceDownload, findWorkspaceFileByName } from './workspace-files.mjs';
 import { SessionMetadata, stateDirectory } from './session-metadata.mjs';
 import { readColdSnapshot } from './session-snapshot.mjs';
-import { computerSessions, findComputerSession } from './computer-sessions.mjs';
+import { computerSessions, findComputerSessions } from './computer-sessions.mjs';
 import { agentProviders } from '../agents/registry.mjs';
 import { readRuns, readRunPatch, readRunTextPage } from './run-results.mjs';
 import { RunPush } from './run-push.mjs';
@@ -79,8 +79,7 @@ async function pumpEvents(client, authorization) {
       let live = registry.workers();
       let current = client.target ? paneWorker(live, client.target) : selectionFor(live);
       if (!current) {
-        const warmId = client.target?.id ?? selected?.id;
-        const warm = warmId ? warmingSessions.get(warmId) : undefined;
+        const warm = warmingFor(client.target ?? selected);
         if (warm) {
           await warm.promise;
           if (client.closed || !matches(authorization, bearer)) break;
@@ -96,7 +95,7 @@ async function pumpEvents(client, authorization) {
         await pause(400);
         continue;
       }
-      client.session = current.session.id;
+      client.session = sessionKey(current.session);
       const version = selectionVersion;
       const changed = () => !client.target && version !== selectionVersion;
       let finish;
@@ -146,19 +145,32 @@ async function pumpEvents(client, authorization) {
   }
 }
 
+const sessionAgent = (row) => row.agent ?? 'pi';
+const sessionKey = (row) => JSON.stringify([row.cwd, sessionAgent(row), row.id]);
+const matchesSession = (row, target) => row.id === target.id &&
+  (target.cwd === undefined || row.cwd === target.cwd) &&
+  (target.agent === undefined || sessionAgent(row) === target.agent);
+
+function warmingFor(target) {
+  if (!target) return;
+  if (target.cwd !== undefined && target.agent !== undefined) return warmingSessions.get(sessionKey(target));
+  const matches = [...warmingSessions.values()].filter((row) => matchesSession(row, target));
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
 function select(worker) {
   metadata.visit(worker.session);
   chosen = true;
-  selected = { socket: worker.socket, id: worker.session.id, cwd: worker.session.cwd };
+  selected = { socket: worker.socket, id: worker.session.id, cwd: worker.session.cwd, agent: sessionAgent(worker.session) };
   selectionVersion += 1;
   for (const client of streams) {
-    if (!client.target && (client.sequenced || client.session !== selected.id)) client.upstream?.destroy();
+    if (!client.target && (client.sequenced || client.session !== sessionKey(selected))) client.upstream?.destroy();
   }
 }
 
 function paneWorker(live, target) {
-  const workers = live.filter(({ session }) => session.id === target.id);
-  return workers.length === 1 && workers[0].session.cwd === target.cwd ? workers[0] : undefined;
+  const workers = live.filter(({ session }) => matchesSession(session, target));
+  return workers.length === 1 ? workers[0] : undefined;
 }
 
 const paneRoutes = new Set([
@@ -169,7 +181,7 @@ const paneRoutes = new Set([
 
 function selectionFor(live) {
   if (!chosen && live.length === 1) select(live[0]);
-  return selected && live.find(({ socket, session }) => socket === selected.socket && session.id === selected.id && session.cwd === selected.cwd);
+  return selected && live.find(({ socket, session }) => socket === selected.socket && matchesSession(session, selected));
 }
 
 function recentActivity(row) {
@@ -181,22 +193,27 @@ function recentActivity(row) {
 async function catalog(live, hostSocket, granted = [], includeComputerHistory = true, revision, workspace, refresh = false) {
   if (workspace) live = live.filter(({ session }) => session.cwd === workspace);
   const counts = new Map();
-  for (const { session } of live) counts.set(session.id, (counts.get(session.id) ?? 0) + 1);
-  const rows = new Map(live.map(({ session }) => [session.id, {
-    ...session, agent: session.agent ?? 'pi', active: true, occupied: counts.get(session.id) > 1,
+  for (const { session } of live) {
+    const key = sessionKey(session);
+    counts.set(key, (counts.get(key) ?? 0) + 1);
+  }
+  const rows = new Map(live.map(({ session }) => [sessionKey(session), {
+    ...session, agent: sessionAgent(session), active: true, occupied: counts.get(sessionKey(session)) > 1,
   }]));
-  const projects = new Map(live.map((worker) => [worker.session.cwd, worker]));
+  const projects = new Map(live.map((worker) => [JSON.stringify([worker.session.cwd, sessionAgent(worker.session), worker.historyDirectory]), worker]));
+  const livePaths = new Set(live.map(({ session }) => session.cwd));
   const native = computerAccess && includeComputerHistory ? await computerSessions(revision, workspace, refresh) : [];
-  const nativeProjectsById = new Map(native.map((row) => [row.id, row.cwd]));
+  const nativeKeys = new Set(native.map(sessionKey));
   let nativeRoot;
   if (computerAccess && includeComputerHistory) {
     try { nativeRoot = realpathSync(join(pairingProfile, 'sessions')); } catch {}
   }
-  await Promise.all([...projects].map(async ([cwd, { socket, session, historyDirectory }]) => {
+  await Promise.all([...projects.values()].map(async ({ socket, session, historyDirectory }) => {
+    const { cwd } = session;
     // Reuse native history for workers backed by this broker's Pi data directory.
     // Older workers omit the directory, so match their live ID and project.
-    if (nativeRoot && (historyDirectory ? dirname(historyDirectory) === nativeRoot
-      : nativeProjectsById.get(session.id) === cwd)) return;
+    if (nativeRoot && sessionAgent(session) === 'pi' && (historyDirectory ? dirname(historyDirectory) === nativeRoot
+      : nativeKeys.has(sessionKey(session)))) return;
     let cursor = 0;
     for (let page = 0; page < 3; page += 1) {
       const path = workerPath(`/sessions?limit=100&cursor=${cursor}`, session, true);
@@ -204,9 +221,10 @@ async function catalog(live, hostSocket, granted = [], includeComputerHistory = 
       if (result?.status !== 200 || result.data.current?.cwd !== cwd || !Array.isArray(result.data.sessions)) return;
       for (const record of result.data.sessions) {
         const agent = record.agent ?? session.agent ?? 'pi';
-        const prior = rows.get(record.id);
-        if (!prior) rows.set(record.id, { ...record, agent, cwd, active: false });
-        else if (prior.cwd === cwd && prior.active) rows.set(record.id, { ...record, ...prior, agent: prior.agent ?? agent, name: prior.name || record.name });
+        const key = sessionKey({ ...record, agent, cwd });
+        const prior = rows.get(key);
+        if (!prior) rows.set(key, { ...record, agent, cwd, active: false });
+        else if (prior.cwd === cwd && prior.active) rows.set(key, { ...record, ...prior, agent: prior.agent ?? agent, name: prior.name || record.name });
       }
       const next = result.data.nextCursor;
       if (!Number.isInteger(next) || next <= cursor) break;
@@ -215,16 +233,18 @@ async function catalog(live, hostSocket, granted = [], includeComputerHistory = 
   }));
   // In computer-wide mode the native store supplies history without asking
   // the host to register a workspace during a read-only listing.
-  if (hostSocket && !computerAccess) await Promise.all(granted.filter((cwd) => workspace ? cwd === workspace : !projects.has(cwd)).map(async (cwd) => {
+  if (hostSocket && !computerAccess) await Promise.all(granted.filter((cwd) => workspace ? cwd === workspace : !livePaths.has(cwd)).map(async (cwd) => {
     const result = await localRequest(hostSocket, 'POST', '/catalog', { cwd, scoped: Boolean(workspace), refresh }).catch(() => undefined);
     if (!grants.has(cwd) || result?.status !== 200 || !Array.isArray(result.data.sessions)) return;
     for (const record of result.data.sessions) {
-      if (!rows.has(record.id)) rows.set(record.id, { ...record, agent: record.agent ?? 'pi', cwd, active: false });
+      const key = sessionKey({ ...record, cwd });
+      if (!rows.has(key)) rows.set(key, { ...record, agent: sessionAgent(record), cwd, active: false });
     }
   }));
   for (const record of native) {
-    const liveRow = rows.get(record.id);
-    if (!liveRow) rows.set(record.id, { ...record, agent: record.agent ?? 'pi' });
+    const key = sessionKey(record);
+    const liveRow = rows.get(key);
+    if (!liveRow) rows.set(key, { ...record, agent: sessionAgent(record) });
     else if (!liveRow.modified && record.modified) liveRow.modified = record.modified;
   }
   const merged = [...rows.values()];
@@ -425,7 +445,7 @@ async function replyOpen(request, response, worker, includeHistory, selectTarget
   const chat = snapshot?.data;
   // Older workers may return only the live snapshot. The client can then fetch history separately.
   if (snapshot?.status !== 200 || !Array.isArray(chat.messages) || !chat.cursor) return reply(response, 200, opened);
-  if (chat.session?.id !== worker.session.id || chat.session.cwd !== worker.session.cwd ||
+  if (!chat.session || !matchesSession(chat.session, { ...worker.session, agent: sessionAgent(worker.session) }) ||
       chat.cursor.sessionId !== worker.session.id) return error(response, 409, 'session_changed');
   chat.interaction = interaction;
   return reply(response, 200, chat);
@@ -438,16 +458,17 @@ function enqueueDaemonHandoff(fn) {
 }
 
 function startBackgroundWarmup(row, context, agent, selectTarget) {
-  const existing = warmingSessions.get(row.id);
+  const entry = { id: row.id, cwd: row.cwd, agent: agent ?? sessionAgent(row), promise: undefined };
+  const key = sessionKey(entry);
+  const existing = warmingSessions.get(key);
   if (existing) return existing;
-  const entry = { id: row.id, cwd: row.cwd, agent, promise: undefined };
   entry.promise = enqueueDaemonHandoff(async () => {
     const t0 = performance.now();
     try {
       if (closing || !bearer || !context.socket) return { error: 'desktop_handoff_required' };
-      const already = registry.workers().filter(({ session }) => session.id === row.id);
+      const already = registry.workers().filter(({ session }) => matchesSession(session, entry));
       if (already.length === 1) {
-        if (selectTarget && selected?.id === row.id && selected?.cwd === row.cwd && !selected.socket) select(already[0]);
+        if (selectTarget && selected && matchesSession(selected, entry) && !selected.socket) select(already[0]);
         return { worker: already[0] };
       }
       const payload = agent ? { cwd: row.cwd, id: row.id, agent } : { cwd: row.cwd, id: row.id };
@@ -458,7 +479,7 @@ function startBackgroundWarmup(row, context, agent, selectTarget) {
       }
       const expected = realpathSync(row.cwd);
       const isTarget = ({ session }) => {
-        try { return session.id === row.id && realpathSync(session.cwd) === expected; }
+        try { return session.id === row.id && sessionAgent(session) === entry.agent && realpathSync(session.cwd) === expected; }
         catch { return false; }
       };
       if (typeof result.data.socket === 'string') {
@@ -467,7 +488,7 @@ function startBackgroundWarmup(row, context, agent, selectTarget) {
       await registry.waitForWorker(isTarget, 2500);
       const available = registry.workers().filter(isTarget);
       if (available.length !== 1) return { error: available.length ? 'session_occupied' : 'desktop_share_failed' };
-      if (selectTarget && selected?.id === row.id && selected?.cwd === row.cwd && !selected.socket) {
+      if (selectTarget && selected && matchesSession(selected, entry) && !selected.socket) {
         select(available[0]);
       }
       logTiming('warmup.ready', t0, `agent=${agent ?? 'pi'}`);
@@ -475,10 +496,10 @@ function startBackgroundWarmup(row, context, agent, selectTarget) {
     } catch {
       return { error: 'desktop_handoff_failed' };
     } finally {
-      if (warmingSessions.get(row.id) === entry) warmingSessions.delete(row.id);
+      if (warmingSessions.get(key) === entry) warmingSessions.delete(key);
     }
   });
-  warmingSessions.set(row.id, entry);
+  warmingSessions.set(key, entry);
   return entry;
 }
 
@@ -517,14 +538,14 @@ async function nativeHandoff(request, response, route, cwd, id, context, hasLive
     if (!result) return error(response, 409, 'desktop_handoff_unconfirmed');
     if (result.status !== 200) return error(response, result.status, result.data.error ?? 'desktop_handoff_failed');
     if (typeof result.data.id !== 'string' || (id !== undefined && result.data.id !== id)) return error(response, 409, 'session_changed');
-    const newSessionAgent = route === '/new' ? agent || 'pi' : undefined;
-    if (newSessionAgent && (result.data.agent ?? 'pi') !== newSessionAgent) {
+    const expectedAgent = agent ?? (route === '/new' ? 'pi' : result.data.agent);
+    if (expectedAgent && result.data.agent !== undefined && result.data.agent !== expectedAgent) {
       return error(response, 409, 'desktop_agent_mismatch');
     }
     const expected = realpathSync(cwd);
     const isTarget = ({ session }) => {
       try {
-        return (!newSessionAgent || (session.agent ?? 'pi') === newSessionAgent) &&
+        return (!expectedAgent || sessionAgent(session) === expectedAgent) &&
           session.id === result.data.id && realpathSync(session.cwd) === expected;
       } catch { return false; }
     };
@@ -665,8 +686,9 @@ const publicHandler = async (request, response) => {
     const paneParams = new URL(request.url ?? '/', 'http://pi-go').searchParams;
     const paneId = paneParams.get('pane');
     const paneCwd = paneParams.get('paneCwd');
-    const target = paneId && paneCwd ? { id: paneId, cwd: paneCwd } : undefined;
-    if ((paneId !== null || paneCwd !== null) && (!target || !paneRoutes.has(route))) {
+    const paneAgent = paneParams.get('paneAgent');
+    const target = paneId && paneCwd && paneAgent !== '' ? { id: paneId, cwd: paneCwd, agent: paneAgent ?? undefined } : undefined;
+    if ((paneId !== null || paneCwd !== null || paneAgent !== null) && (!target || !paneRoutes.has(route))) {
       return error(response, 400, 'invalid_target');
     }
     if (route === 'GET /events') {
@@ -727,8 +749,7 @@ const publicHandler = async (request, response) => {
       if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
       let current = target ? paneWorker(live, target) : selectionFor(live);
       if (!current) {
-        const warmId = target?.id ?? selected?.id;
-        const warm = warmId ? warmingSessions.get(warmId) : undefined;
+        const warm = warmingFor(target ?? selected);
         if (warm) {
           await warm.promise;
           if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
@@ -737,7 +758,7 @@ const publicHandler = async (request, response) => {
         }
       }
       if (!current) return error(response, 409, 'session_unavailable');
-      if (live.filter(({ session }) => session.id === current.session.id).length !== 1) return error(response, 409, 'session_occupied');
+      if (!target && live.filter(({ session }) => matchesSession(session, selected)).length !== 1) return error(response, 409, 'session_occupied');
       const bytes = await rawBody(request, kind === 'image' ? maxImageBytes : maxFileBytes);
       if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
       const result = await localUpload(current.socket, workerPath(request.url ?? '/upload', current.session, true), bytes).catch(() => undefined);
@@ -798,8 +819,10 @@ const publicHandler = async (request, response) => {
         (input.archived !== undefined && typeof input.archived !== 'boolean') ||
         (input.pinned === undefined && input.archived === undefined)) return error(response, 400, 'invalid_metadata');
       const context = await hostContext();
-      const row = (await catalog(live, context.socket, context.granted)).find((row) => row.id === input.id && row.cwd === input.cwd);
+      const candidates = (await catalog(live, context.socket, context.granted)).filter((row) => matchesSession(row, input));
       if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
+      if (candidates.length > 1) return error(response, 409, 'session_occupied');
+      const [row] = candidates;
       if (!row) return error(response, 404, 'session_not_found');
       const patch = {};
       if (input.pinned !== undefined) patch.pinned = input.pinned;
@@ -897,18 +920,22 @@ const publicHandler = async (request, response) => {
     if (openingSession) {
       const tOpen = performance.now();
       if (handoffPending) return error(response, 409, 'desktop_busy');
-      if (typeof input.id !== 'string') return error(response, 400, 'invalid_session');
+      // Legacy /open accepted an advisory cwd; explicit agent and detached opens use it for routing.
+      const cwd = detached || input.agent !== undefined ? input.cwd : undefined;
+      if (typeof input.id !== 'string' || (cwd !== undefined && (typeof cwd !== 'string' || !cwd)) ||
+          (input.agent !== undefined && (typeof input.agent !== 'string' || !input.agent))) return error(response, 400, 'invalid_session');
+      const openTarget = { id: input.id, cwd, agent: input.agent };
       const includeHistory = input.history === true;
       const allowFastSnapshot = includeHistory && (detached || input.fast === true);
       let currentLive = live;
-      let targets = currentLive.filter(({ session }) => session.id === input.id);
+      let targets = currentLive.filter(({ session }) => matchesSession(session, openTarget));
       if (targets.length === 0) {
-        const activeWarm = warmingSessions.get(input.id);
+        const activeWarm = warmingFor(openTarget);
         if (activeWarm && !allowFastSnapshot) {
           await activeWarm.promise;
           if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
           currentLive = registry.workers();
-          targets = currentLive.filter(({ session }) => session.id === input.id);
+          targets = currentLive.filter(({ session }) => matchesSession(session, openTarget));
         }
       }
       if (targets.length === 0) {
@@ -918,14 +945,17 @@ const publicHandler = async (request, response) => {
         const [, context, native] = await Promise.all([
           registry.sweep(),
           hostContext(),
-          computerAccess ? findComputerSession(input.id, input.agent) : undefined,
+          computerAccess ? findComputerSessions(openTarget) : [],
         ]);
         logTiming('open.sweep+lookup', tLookup);
         if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
         currentLive = registry.workers();
-        targets = currentLive.filter(({ session }) => session.id === input.id);
+        targets = currentLive.filter(({ session }) => matchesSession(session, openTarget));
         if (targets.length === 0) {
-          const row = native ?? (await catalog(currentLive, context.socket, context.granted, false)).find(({ id }) => id === input.id);
+          const candidates = native.length ? native : (await catalog(currentLive, context.socket, context.granted, false))
+            .filter((row) => matchesSession(row, openTarget));
+          if (candidates.length > 1) return error(response, 409, 'session_occupied');
+          const [row] = candidates;
           if (!row) return error(response, 409, 'desktop_handoff_required');
           const hasLiveProject = currentLive.some(({ session }) => session.cwd === row.cwd);
           const resolvedAgent = input.agent ?? row.agent;
@@ -939,7 +969,7 @@ const publicHandler = async (request, response) => {
               metadata.visit(cold.session);
               if (!detached) {
                 chosen = true;
-                selected = { socket: undefined, id: row.id, cwd: row.cwd };
+                selected = { socket: undefined, id: row.id, cwd: row.cwd, agent: resolvedAgent };
                 selectionVersion += 1;
               }
               startBackgroundWarmup(row, context, resolvedAgent, !detached);
@@ -966,13 +996,15 @@ const publicHandler = async (request, response) => {
     if (route === 'POST /close-workspace') {
       // The host removes the workspace registration and preserves its files.
       if (typeof input.cwd !== 'string') return error(response, 400, 'invalid_target');
+      const priorGrant = grants.get(input.cwd);
       const context = await hostContext();
       if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
       if (!context.socket) return error(response, 409, 'desktop_handoff_required');
-      if (!live.some(({ session }) => session.cwd === input.cwd) && !context.granted.includes(input.cwd)) {
+      const mayRetry = context.removedPaths?.has(input.cwd) && (computerAccess || (priorGrant !== undefined && priorGrant === context.profile));
+      if (!live.some(({ session }) => session.cwd === input.cwd) && !context.granted.includes(input.cwd) && !mayRetry) {
         return error(response, 403, 'desktop_workspace_unshared');
       }
-      const result = await localRequest(context.socket, 'POST', '/close-workspace', { cwd: input.cwd }, 12000).catch(() => undefined);
+      const result = await localRequest(context.socket, 'POST', '/close-workspace', { cwd: input.cwd, retry: true }, 12000).catch(() => undefined);
       if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
       if (!result) {
         await registry.sweep();
@@ -995,8 +1027,7 @@ const publicHandler = async (request, response) => {
     let activeLive = live;
     let activeCurrent = current;
     if (!activeCurrent) {
-      const warmId = target?.id ?? selected?.id;
-      const warm = warmId ? warmingSessions.get(warmId) : undefined;
+      const warm = warmingFor(target ?? selected);
       if (warm) {
         await warm.promise;
         if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
@@ -1022,7 +1053,8 @@ const publicHandler = async (request, response) => {
       return error(response, 409, 'session_unavailable');
     }
     if (route === 'GET /session') return reply(response, 200, { session: activeCurrent.session });
-    if (input && (input.id !== activeCurrent.session.id || activeLive.filter(({ session }) => session.id === input.id).length !== 1)) return error(response, 409, 'session_changed');
+    if (input && (input.id !== activeCurrent.session.id || (!target &&
+        activeLive.filter(({ session }) => matchesSession(session, selected)).length !== 1))) return error(response, 409, 'session_changed');
     if (route === 'POST /fork') {
       const version = selectionVersion;
       const context = await hostContext();
@@ -1053,7 +1085,8 @@ const publicHandler = async (request, response) => {
     if (!result) return error(response, 409, 'session_unavailable');
     if (scopedRead && !target && version !== selectionVersion) return error(response, 409, 'session_changed');
     if ((snapshot || route === 'GET /chat' || (remote && route === 'GET /models')) && result.status === 200 &&
-        (result.data.session?.id !== activeCurrent.session.id || ((snapshot || remote) && result.data.session?.cwd !== activeCurrent.session.cwd))) {
+        (!result.data.session || !matchesSession(result.data.session, { id: activeCurrent.session.id,
+          cwd: snapshot || remote ? activeCurrent.session.cwd : undefined, agent: sessionAgent(activeCurrent.session) }))) {
       return error(response, 409, 'session_changed');
     }
     if ((snapshot || route === 'GET /chat') && result.status === 200) {

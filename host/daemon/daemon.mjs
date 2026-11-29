@@ -50,6 +50,7 @@ async function main() {
   const tasks = new TaskService();
   const host = createDaemonHost({ registry, runtimes, schedules, alerts, tasks });
 
+  await host.resumeWorkspaceClosures();
   await new Promise((resolve, reject) => {
     host.server.once('error', reject);
     host.server.listen(host.path, () => { host.server.off('error', reject); resolve(); });

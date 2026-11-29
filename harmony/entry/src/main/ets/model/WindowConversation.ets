@@ -16,6 +16,7 @@ export class WindowConversation {
   readonly id: string;
   readonly cwd: string;
   readonly endpoint: BridgeEndpoint;
+  readonly agent: string;
   readonly statusChanged: (message: string) => void;
   readonly onSplitReady: () => void;
   readonly markdownImage: (target: string, cwd: string, document: string) => Promise<string>;
@@ -37,13 +38,14 @@ export class WindowConversation {
     this.id = initial.session?.id ?? '';
     this.cwd = initial.session?.cwd ?? '';
     this.endpoint = endpoint;
+    this.agent = initial.session?.agent ?? 'pi';
     this.client = client;
     this.statusChanged = statusChanged;
     this.onSplitReady = onSplitReady;
     this.markdownImage = markdownImage;
     this.historyImage = historyImage;
     this.chat = new ChatState(sharedDrafts);
-    this.pane = paneQuery(this.id, this.cwd);
+    this.pane = paneQuery(this.id, this.cwd, this.agent);
     this.stream = new StreamSyncController(this.streamHost());
     this.actions = new SessionActions(this.actionsHost());
     this.session.reachable = true;
@@ -150,7 +152,7 @@ export class WindowConversation {
 
   async request(path: string, input?: Payload): Promise<BridgeReply> {
     const result = await this.client.request(this.endpoint, appendPane(path, this.pane), input);
-    if (result.session && (result.session.id !== this.id || result.session.cwd !== this.cwd)) {
+    if (result.session && (result.session.id !== this.id || result.session.cwd !== this.cwd || (result.session.agent ?? 'pi') !== this.agent)) {
       throw new Error('session_changed');
     }
     return result;
@@ -225,12 +227,13 @@ export class WindowConversation {
   }
 }
 
-export function paneQuery(id: string, cwd: string): string {
-  return `pane=${encodeURIComponent(id)}&paneCwd=${encodeURIComponent(cwd)}`;
+export function paneQuery(id: string, cwd: string, agent?: string): string {
+  const scoped = `pane=${encodeURIComponent(id)}&paneCwd=${encodeURIComponent(cwd)}`;
+  return agent ? `${scoped}&paneAgent=${encodeURIComponent(agent)}` : scoped;
 }
 
-export function panePath(path: string, id: string, cwd: string): string {
-  return appendPane(path, paneQuery(id, cwd));
+export function panePath(path: string, id: string, cwd: string, agent?: string): string {
+  return appendPane(path, paneQuery(id, cwd, agent));
 }
 
 function appendPane(path: string, query: string): string {

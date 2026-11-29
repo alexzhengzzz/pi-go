@@ -141,6 +141,7 @@ export class ScheduleService {
   }
 
   workspaceAvailable(cwd) {
+    if (this.registry.isClosing?.(cwd)) return false;
     if (!this.registry.list().some(({ path }) => path === cwd)) return false;
     try { return realpathSync(cwd) === cwd; }
     catch { return false; }
@@ -224,7 +225,7 @@ export class ScheduleService {
     if (this.closing) return;
     const now = this.now();
     for (const job of this.state.jobs) {
-      if (!job.enabled || job.nextAt === null || job.nextAt > now) continue;
+      if (!job.enabled || job.nextAt === null || job.nextAt > now || this.registry.isClosing?.(job.cwd)) continue;
       if (!this.workspaceAvailable(job.cwd)) {
         this.pauseWorkspace(job.cwd);
         this.claim(job, job.nextAt, now, 'workspace_closed');

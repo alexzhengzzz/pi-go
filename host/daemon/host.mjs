@@ -16,6 +16,8 @@ import { computerSessions, invalidateComputerSessions } from '../bridge/computer
 import { TaskStoreError } from './tasks.mjs';
 import { currentAgents, invalidateAllAgentCatalogs, listAgentProviders, normalizeAgent } from '../agents/registry.mjs';
 
+const sessionKey = (cwd, agent, id) => JSON.stringify([cwd, agent, id]);
+
 // DSH headless sessions prefix the same UUID with `session-`; ACP sessions
 // use the bare UUID. Other providers continue to receive their own catalog checks.
 const sessionIdPattern = /^(?:session-)?[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
@@ -92,7 +94,7 @@ async function trashSession(path) {
 
 export function createDaemonHost({ registry, runtimes, schedules, alerts, tasks, profile = daemonProfile(), trash = trashSession, hasExternalPi = externalPiRunning }) {
   let revision = randomUUID();
-  const deletedSessions = new Map();
+  const deletedSessions = new Set();
   const busyWorkspaces = new Set();
   const closingWorkspaces = new Set();
   let quitting = false;
@@ -196,6 +198,23 @@ export function createDaemonHost({ registry, runtimes, schedules, alerts, tasks,
     return { id: state.sessionId, socket: state.socketPath };
   }
 
+  async function finishWorkspaceClose({ path, cwd, pauseSchedules }) {
+    if (pauseSchedules) {
+      if (!schedules || schedules.closing) throw new Error('desktop_close_pending');
+      schedules.pauseWorkspace(cwd);
+    }
+    await runtimes.killFor(cwd);
+    registry.remove(path, cwd);
+    revision = randomUUID();
+  }
+
+  async function resumeWorkspaceClosures() {
+    for (const entry of registry.pendingClosures()) {
+      try { await finishWorkspaceClose(entry); }
+      catch (error) { process.stderr.write(`pi-go workspace close pending: ${entry.cwd}: ${error.message}\n`); }
+    }
+  }
+
   async function handle(request, response) {
     if (request.method === 'GET' && request.url === '/health') {
       return reply(response, 200, health());
@@ -210,19 +229,21 @@ export function createDaemonHost({ registry, runtimes, schedules, alerts, tasks,
       const input = await readInput(request);
       if (workspaceRoutes.has(request.url) || workspaceWriteRoutes.has(request.url)) {
         const byId = request.url === '/remove-workspace' || request.url === '/rename-workspace';
+        const closing = request.url === '/close-workspace' || request.url === '/remove-workspace';
         const target = byId ? registry.list().find(({ id }) => id === input.id)?.path : input.cwd;
         if (typeof target === 'string') {
           workspaceTarget = await realpath(target).catch(() => resolve(target));
           if (busyWorkspaces.has(workspaceTarget) && workspaceRoutes.has(request.url)) {
             return reply(response, 409, { error: 'desktop_busy' });
           }
-          if (closingWorkspaces.has(workspaceTarget)) return reply(response, 409, { error: 'desktop_busy' });
+          if (closingWorkspaces.has(workspaceTarget) ||
+              (!closing && (registry.isClosing(workspaceTarget) || registry.isClosing(target)))) {
+            return reply(response, 409, { error: 'desktop_busy' });
+          }
           if (workspaceRoutes.has(request.url)) {
             workspaceLock = workspaceTarget;
             busyWorkspaces.add(workspaceLock);
-            if (request.url === '/close-workspace' || request.url === '/remove-workspace') {
-              closingWorkspaces.add(workspaceLock);
-            }
+            if (closing) closingWorkspaces.add(workspaceLock);
           }
         }
       }
@@ -388,8 +409,10 @@ export function createDaemonHost({ registry, runtimes, schedules, alerts, tasks,
           return reply(response, 400, { error: 'invalid_target' });
         }
         const cwd = await realpath(input.cwd).catch(() => undefined);
-        const deleted = cwd !== undefined && deletedSessions.get(input.id) === cwd &&
-          (await Promise.all(listAgentProviders().map((provider) => provider.findSession(cwd, input.id)))).every((found) => !found);
+        const providers = listAgentProviders(input.agent);
+        const deleted = cwd !== undefined && providers.length > 0 &&
+          providers.some(({ id }) => deletedSessions.has(sessionKey(cwd, id, input.id))) &&
+          (await Promise.all(providers.map((provider) => provider.findSession(cwd, input.id)))).every((found) => !found);
         return reply(response, 200, { deleted });
       }
       if (request.url === '/delete-session') {
@@ -411,9 +434,10 @@ export function createDaemonHost({ registry, runtimes, schedules, alerts, tasks,
         const managed = runtimes.list();
         const live = await liveSessions();
         const knownPids = new Set([...managed, ...live].map(({ pid }) => pid));
+        const agent = session.agent ?? 'pi';
         if (managed.some((runtime) => runtime.sessionId === input.id || runtime.sessionPath === session.path ||
           (runtime.cwd === cwd && !runtime.sessionId)) ||
-          live.some(({ id }) => id === input.id) || (session.agent === 'pi' && await hasExternalPi(knownPids))) {
+          live.some(({ id }) => id === input.id) || (agent === 'pi' && await hasExternalPi(knownPids))) {
           return reply(response, 409, { error: 'session_occupied' });
         }
         const after = await lstat(session.path);
@@ -423,9 +447,10 @@ export function createDaemonHost({ registry, runtimes, schedules, alerts, tasks,
         }
         try { await trash(session.path); }
         catch { return reply(response, 500, { error: 'desktop_trash_failed' }); }
-        deletedSessions.delete(input.id);
-        deletedSessions.set(input.id, cwd);
-        if (deletedSessions.size > 128) deletedSessions.delete(deletedSessions.keys().next().value);
+        const key = sessionKey(cwd, agent, input.id);
+        deletedSessions.delete(key);
+        deletedSessions.add(key);
+        if (deletedSessions.size > 128) deletedSessions.delete(deletedSessions.values().next().value);
         invalidateAllAgentCatalogs();
         invalidateComputerSessions();
         revision = randomUUID();
@@ -474,13 +499,18 @@ export function createDaemonHost({ registry, runtimes, schedules, alerts, tasks,
         const workspace = byId ? registry.list().find(({ id }) => id === target) : undefined;
         const cwd = !byId || workspace ? await realpath(workspace?.path ?? target).catch(() => undefined) : undefined;
         const registered = byId ? (workspace ? [workspace] : []) : await registry.findByRealpath(cwd);
-        if (registered.length === 0) return reply(response, 404, { error: 'desktop_workspace_not_registered' });
+        const pending = registry.pendingClosures().find((entry) => byId ? entry.path === workspace?.path :
+          entry.path === target || entry.cwd === (cwd ?? resolve(target)));
+        if (!pending && registered.length === 0) {
+          const removed = registry.removed().find((entry) => byId ? entry.id === target : entry.path === (cwd ?? resolve(target)));
+          return removed && input.retry === true ? reply(response, 200, { closed: true, cwd: removed.path }) :
+            reply(response, 404, { error: 'desktop_workspace_not_registered' });
+        }
         if (registered.length > 1) return reply(response, 409, { error: 'desktop_workspace_ambiguous' });
-        if (schedules && !schedules.closing) schedules.pauseWorkspace(cwd ?? registered[0].path);
-        await runtimes.killFor(cwd ?? registered[0].path);
-        registry.remove(registered[0].path, cwd ?? registered[0].path);
-        revision = randomUUID();
-        return reply(response, 200, { closed: true, cwd: cwd ?? registered[0].path });
+        const entry = pending ?? registry.beginClose(registered[0].path, cwd ?? registered[0].path, Boolean(schedules && !schedules.closing));
+        try { await finishWorkspaceClose(entry); }
+        catch { return reply(response, 409, { error: 'desktop_close_pending' }); }
+        return reply(response, 200, { closed: true, cwd: entry.cwd });
       }
       const opening = request.url === '/open';
       const requestedAgent = input.agent !== undefined ? normalizeAgent(input.agent) : undefined;
@@ -543,5 +573,5 @@ export function createDaemonHost({ registry, runtimes, schedules, alerts, tasks,
   server.maxConnections = 32;
   server.setTimeout(15000, (socket) => socket.destroy());
   server.on('error', () => {});
-  return { server, shutdown, path: join(ipcDirectory(), `host-${process.pid}.sock`) };
+  return { server, shutdown, resumeWorkspaceClosures, path: join(ipcDirectory(), `host-${process.pid}.sock`) };
 }

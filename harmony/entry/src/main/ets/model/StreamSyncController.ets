@@ -5,7 +5,7 @@ import type { SyncCursor } from '../SessionSync';
 import type { ChatState } from './ChatState';
 import type { ConnectionManager } from './ConnectionManager';
 import type { PiGoClient } from './PiGoClient';
-import { BridgeFailure } from './PiGoTypes';
+import { BridgeFailure, sessionScopeKey } from './PiGoTypes';
 import type { BridgeEndpoint, BridgeReply, ChatMessage, DraftAttachment, LiveTool, ModelOption, OptimisticMessage, Payload, PendingInteraction, PendingSend,
   QueuedSteering, SessionState, StreamFrame } from './PiGoTypes';
 
@@ -30,7 +30,7 @@ export interface StreamSyncHost {
   resetCommands: () => void;
   observeSessionRun: (session: SessionState) => void;
   resetVoice: () => void;
-  updateCachedSessionTitle: (id: string, name?: string) => void;
+  updateCachedSessionTitle: (id: string, name?: string, cwd?: string, agent?: string) => void;
   workspaceChanged: () => void;
   showChat: () => void;
   syncCommandPalette: () => void;
@@ -130,8 +130,17 @@ export class StreamSyncController {
     this.session = host.session;
   }
 
-  draftKey(id: string): string {
-    return `${this.host.base()}|${id}`;
+  draftKey(id: string, cwd?: string, agent?: string): string {
+    if (cwd === undefined && id === this.session.currentId) {
+      cwd = this.session.workspaceCwd;
+      agent = this.session.currentAgent;
+    }
+    return `${this.host.base()}|${sessionScopeKey(id, cwd, agent)}`;
+  }
+
+  isCurrent(session: SessionState): boolean {
+    return session.id === this.session.currentId && (session.cwd ?? '') === this.session.workspaceCwd &&
+      (session.agent ?? 'pi') === this.session.currentAgent;
   }
 
   private hasPendingOptimistic(): boolean {
@@ -145,15 +154,15 @@ export class StreamSyncController {
   }
 
   applySession(session: SessionState): void {
-    if (session.id !== this.session.currentId) {
+    if (!this.isCurrent(session)) {
       this.flushStreamDeltas(false);
       this.appliedHistoryCursor = undefined;
       this.host.closeToolDetails();
       this.host.resetVoice();
       if (this.session.currentId) this.rememberDraft(this.session.currentId);
-      this.session.draft = this.host.chatState().drafts.get(this.draftKey(session.id)) ?? '';
-      this.session.pendingSend = this.host.chatState().unconfirmed.get(this.draftKey(session.id));
-      this.session.attachments = this.host.chatState().draftAttachments.get(this.draftKey(session.id)) ?? [];
+      this.session.draft = this.host.chatState().drafts.get(this.draftKey(session.id, session.cwd ?? '', session.agent)) ?? '';
+      this.session.pendingSend = this.host.chatState().unconfirmed.get(this.draftKey(session.id, session.cwd ?? '', session.agent));
+      this.session.attachments = this.host.chatState().draftAttachments.get(this.draftKey(session.id, session.cwd ?? '', session.agent)) ?? [];
       this.session.showSettings = false;
       this.session.models = [];
       this.session.currentId = session.id;
@@ -180,7 +189,7 @@ export class StreamSyncController {
     this.session.currentPermission = session.permission ?? '';
     this.session.project = session.cwd.split('/').pop() ?? session.cwd;
     this.session.sessionName = session.name ?? '';
-    this.host.updateCachedSessionTitle(session.id, session.name);
+    this.host.updateCachedSessionTitle(session.id, session.name, session.cwd, session.agent ?? 'pi');
     this.session.modelLabel = session.model ? `${session.model.name} · ${session.thinkingLevel ?? 'off'}` : '';
     this.session.currentModel = session.model;
     this.session.currentLevel = session.thinkingLevel ?? 'off';
@@ -192,10 +201,10 @@ export class StreamSyncController {
   }
 
   cacheChat(session: SessionState): void {
-    const key = this.draftKey(session.id);
+    const key = this.draftKey(session.id, session.cwd ?? '', session.agent);
     const start = Math.max(0, this.session.messages.length - 60);
     const current: SessionState = this.session.syncMode === 'sequenced'
-      ? { id: session.id, cwd: session.cwd, name: this.session.sessionName, idle: this.session.idle, runId: this.session.runId || null,
+      ? { id: session.id, cwd: session.cwd, name: this.session.sessionName, agent: session.agent, idle: this.session.idle, runId: this.session.runId || null,
         queued: this.session.queued, acceptsImage: this.session.acceptsImage, model: this.session.currentModel, thinkingLevel: this.session.currentLevel }
       : session;
     this.host.chatState().cacheTranscript(key, {
@@ -209,7 +218,7 @@ export class StreamSyncController {
 
   presentChat(chat: BridgeReply, reveal: boolean, currentSnapshot: boolean = true): void {
     if (!chat.session) return;
-    const moved = chat.session.id !== this.session.currentId;
+    const moved = !this.isCurrent(chat.session);
     if (currentSnapshot || moved) this.applySession(chat.session);
     this.mergeTranscript(chat.messages ?? [], chat.historyCursor);
     if (currentSnapshot || moved) this.applyLiveSnapshot(chat, true);

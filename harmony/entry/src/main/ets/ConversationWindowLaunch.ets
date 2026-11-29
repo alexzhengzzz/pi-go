@@ -24,12 +24,14 @@ export function unregisterConversationWindow(conversation: WindowConversation): 
   active.delete(conversation);
 }
 
-export function findConversationWindow(address: string, id: string): WindowConversation | undefined {
+export function findConversationWindow(address: string, id: string, cwd?: string, agent?: string): WindowConversation | undefined {
   for (const conversation of active) {
-    if (conversation.endpoint.address === address && conversation.id === id) return conversation;
+    if (conversation.endpoint.address === address && conversation.id === id &&
+        (cwd === undefined || conversation.cwd === cwd) && (agent === undefined || conversation.agent === agent)) return conversation;
   }
   for (const conversation of pending.values()) {
-    if (conversation.endpoint.address === address && conversation.id === id) return conversation;
+    if (conversation.endpoint.address === address && conversation.id === id &&
+        (cwd === undefined || conversation.cwd === cwd) && (agent === undefined || conversation.agent === agent)) return conversation;
   }
   return undefined;
 }

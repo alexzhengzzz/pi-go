@@ -15,7 +15,7 @@ const { RunCenterController } = await import('../harmony/entry/src/main/ets/mode
 const { ScheduleController } = await import('../harmony/entry/src/main/ets/model/ScheduleController.ets');
 const { WorkspaceFileController } = await import('../harmony/entry/src/main/ets/model/WorkspaceFileController.ets');
 const { SidebarRows } = await import('../harmony/entry/src/main/ets/model/SidebarRows.ets');
-const { BridgeFailure } = await import('../harmony/entry/src/main/ets/model/PiGoTypes.ets');
+const { BridgeFailure, sessionScopeKey } = await import('../harmony/entry/src/main/ets/model/PiGoTypes.ets');
 const { ChatState } = await import('../harmony/entry/src/main/ets/model/ChatState.ets');
 const { ConnectionManager } = await import('../harmony/entry/src/main/ets/model/ConnectionManager.ets');
 const { SessionStore, workspaceName } = await import('../harmony/entry/src/main/ets/model/SessionStore.ets');
@@ -47,7 +47,7 @@ const liveActivity = { sync: snapshot => liveViewCalls.push(snapshot) };
 const Page = new Function('Curve', 'BridgeFailure', 'validUsb', 'Edge', '$r', 'DialogAlignment',
   'openSettings', 'themeStyle', 'appearanceMode', 'liveActivity', 'util', 'SPLIT_WINDOW_WIDTH',
   'LIVE_VIEW_SETTING', 'THEME_MOTION_SETTING', 'workspaceName', 'computerGroupId', 'connectionLabel', 'validCompanion',
-  'appUiState', 'EXPANDED_COMPUTER_SECTIONS', 'computerGroupTitle',
+  'appUiState', 'EXPANDED_COMPUTER_SECTIONS', 'computerGroupTitle', 'sessionScopeKey',
   stripTypeScriptTypes(`class Harness {\n${methods.map(method).join('\n')}\n}`) + '; return Harness;')(
   { EaseOut: 0 },
   BridgeFailure,
@@ -61,7 +61,7 @@ const Page = new Function('Curve', 'BridgeFailure', 'validUsb', 'Edge', '$r', 'D
   liveActivity,
   { generateRandomUUID: randomUUID },
   SPLIT_WINDOW_WIDTH, LIVE_VIEW_SETTING, 'theme_motion_enabled', workspaceName, computerGroupId, connectionLabel, validCompanion,
-  () => ({}), 'expanded_computer_sections', computerGroupTitle
+  () => ({}), 'expanded_computer_sections', computerGroupTitle, sessionScopeKey
 );
 // Existing scenarios describe page and transport state together. Wire the real
 // controllers through the page's ports and allow scenarios to override their methods.
@@ -2513,4 +2513,33 @@ test('a late idle snapshot cannot overwrite the next run on the same stream', ()
   state.flushStreamDeltas();
   assert.equal(state.runId, 'run-2');
   assert.equal(state.liveText, 'next run');
+});
+
+test('switching session scope with the same id keeps drafts and transcripts separate', async () => {
+  const state = fixture();
+  state.schedule = () => {};
+  state.setInteraction = () => {};
+  state.draftKey = StreamSyncController.prototype.draftKey.bind(state.streamSync);
+  state.applySession({ id: 'same', cwd: '/one', agent: 'pi', idle: true });
+  state.draft = 'Pi draft';
+  state.messages = [{ id: 'pi-message', text: 'Pi', role: 'assistant' }];
+  state.cacheChat({ id: 'same', cwd: '/one', agent: 'pi', idle: true });
+
+  state.request = async (path, input) => {
+    assert.equal(path, '/open');
+    assert.deepEqual(input, { id: 'same', cwd: '/two', agent: 'codex' });
+    return { session: { id: 'same', cwd: '/one', agent: 'pi', idle: true } };
+  };
+  assert.equal(await state.requestAction('/open', { id: 'same', cwd: '/two', agent: 'codex' }), false);
+  assert.equal(state.messages[0].id, 'pi-message');
+
+  state.applySession({ id: 'same', cwd: '/two', agent: 'codex', idle: true });
+  assert.equal(state.draft, '');
+  assert.deepEqual(state.messages, []);
+  state.draft = 'Codex draft';
+  state.cacheChat({ id: 'same', cwd: '/two', agent: 'codex', idle: true });
+  assert.equal(state.chatState.chatCache.size, 2);
+
+  state.applySession({ id: 'same', cwd: '/one', agent: 'pi', idle: true });
+  assert.equal(state.draft, 'Pi draft');
 });
