@@ -1,4 +1,4 @@
-// Fast read-only cold-session snapshot reader for Pi, Codex, and AGY.
+// Fast read-only cold-session snapshot reader for Pi, Codex, AGY, and DSH.
 //
 // Reads the recent transcript page directly from the agent's local session store
 // so POST /session/open can return history in ~10-30ms while the real Agent
@@ -8,6 +8,7 @@ import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { imageParts, messageText, messageTextSlice, sessionTitlePreview, toolDetail } from './message-view.mjs';
 import { agyHomes } from '../agents/agy/catalog.mjs';
+import { readDshHistory } from '../agents/dsh/catalog.mjs';
 
 const messagePreviewLength = 8000;
 const thinkingPreviewLength = 16000;
@@ -394,6 +395,13 @@ async function readAgyColdSnapshot(row, limit) {
   return { ...page, name: resolvedName };
 }
 
+async function readDshColdSnapshot(row, limit) {
+  const { name, entries } = await readDshHistory(row.id);
+  if (!entries.length) return undefined;
+  const page = paginateNewestFirst([...entries].reverse(), limit);
+  return { ...page, name: name || row.name };
+}
+
 export async function readColdSnapshot(row, { limit = 60 } = {}) {
   if (!row || typeof row.id !== 'string' || typeof row.cwd !== 'string') return undefined;
   const agent = row.agent ?? 'pi';
@@ -401,6 +409,7 @@ export async function readColdSnapshot(row, { limit = 60 } = {}) {
   if (agent === 'pi') parsed = await readPiColdSnapshot(row, limit);
   else if (agent === 'codex') parsed = await readCodexColdSnapshot(row, limit);
   else if (agent === 'agy') parsed = await readAgyColdSnapshot(row, limit);
+  else if (agent === 'dsh') parsed = await readDshColdSnapshot(row, limit);
   if (!parsed || !parsed.messages.length) return undefined;
 
   return {
@@ -411,7 +420,7 @@ export async function readColdSnapshot(row, { limit = 60 } = {}) {
       name: parsed.name || row.name,
       idle: true,
       queued: false,
-      acceptsImage: true,
+      acceptsImage: agent === 'dsh' ? false : true,
       warming: true,
     },
     messages: parsed.messages,

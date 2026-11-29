@@ -191,7 +191,6 @@ export class WindowConversation {
       sessionDeleted: (): void => {},
       showTextPreview: (_cwd: string, _path: string, text: string): void => { this.presentText?.(text); },
       observeRun: (): void => {},
-      requestPermissionAfterDispatch: (): void => {},
       publishLiveActivity: (_snapshot?: LiveActivitySnapshot): void => {}
     };
   }
@@ -214,11 +213,8 @@ export class WindowConversation {
       invalidateCatalog: (): void => {},
       refreshExpandedSpace: (): void => {},
       catalogConnection: (): number => 0,
-      canCreateWorkspace: (): boolean => false,
       canCreateSession: (): boolean => false,
       closeNewSession: (): void => {},
-      closeNewSpace: (): void => {},
-      openNewSession: (): void => {},
       loadSessions: (): Promise<void> => Promise.resolve(),
       addWorkspace: (): void => {},
       showTasks: (): void => {},

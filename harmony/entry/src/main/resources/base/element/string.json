@@ -5,6 +5,10 @@
       "value": "按住说话时将语音在本机转换为文字后发送给电脑上的 Pi 会话"
     },
     {
+      "name": "calendar_permission",
+      "value": "将你确认勾选的个人事项或关键里程碑写入系统日历并设置日程提醒"
+    },
+    {
       "name": "inbox_form_name",
       "value": "Pi Go 智能工作台"
     },

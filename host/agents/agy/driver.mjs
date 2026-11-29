@@ -938,14 +938,14 @@ export class AgyDriver extends EventEmitter {
         optionMap.set('拒绝', 'reject_once');
       }
       const toolCall = params?.toolCall ?? {};
-      const title = toolCall.title || params?.title || 'Antigravity 请求权限';
+      const title = toolCall.title || params?.title || (this.agent === 'agy' ? 'Antigravity 请求权限' : `${this.agent.toUpperCase()} 请求权限`);
       const detail = extractToolOutputText(toolCall)
         || (toolCall.rawInput ? JSON.stringify(toolCall.rawInput, null, 2) : '')
         || params?.message
         || '是否允许执行该操作？';
 
       return new Promise((resolve, reject) => {
-        const id = `agy-approval-${rpcId}`;
+        const id = `${this.agent}-approval-${rpcId}`;
         const interaction = {
           id,
           method: 'select',

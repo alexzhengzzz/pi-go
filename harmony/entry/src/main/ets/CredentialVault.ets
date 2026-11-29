@@ -21,6 +21,8 @@ export interface Companion {
 export interface ComputerBook {
   version: number;
   active: string;
+  resident?: string;
+  primary?: string;
   computers: Companion[];
 }
 
@@ -35,6 +37,8 @@ export function subscribeComputerBook(listener: ComputerBookListener): () => voi
 interface StoredCompanions {
   version?: number;
   active?: string;
+  resident?: string;
+  primary?: string;
   computers?: Companion[];
   address?: string;
   token?: string;
@@ -129,7 +133,9 @@ export class CredentialVault {
     const text = new util.TextDecoder('utf-8').decodeWithStream(result.outData);
     const stored = JSON.parse(text) as StoredCompanions;
     if (stored.version === 2 && Array.isArray(stored.computers) && typeof stored.active === 'string') {
-      return { version: 2, active: stored.active, computers: stored.computers };
+      return { version: 2, active: stored.active, computers: stored.computers,
+        resident: typeof stored.resident === 'string' ? stored.resident : '',
+        primary: typeof stored.primary === 'string' ? stored.primary : '' };
     }
     if (stored.version === undefined && typeof stored.address === 'string' && typeof stored.token === 'string') {
       const legacy: Companion = { address: stored.address, token: stored.token, ca: stored.ca, pin: stored.pin };

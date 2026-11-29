@@ -6,6 +6,7 @@ import { join, resolve, dirname } from 'node:path';
 import { sessionTitlePreview } from './message-view.mjs';
 import { codexComputerSessions, findCodexSession } from '../agents/codex/catalog.mjs';
 import { agyComputerSessions, findAgySession } from '../agents/agy/catalog.mjs';
+import { dshComputerSessions, findDshSession } from '../agents/dsh/catalog.mjs';
 
 const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const cache = new Map();
@@ -67,7 +68,8 @@ async function sessionFiles(root, matches, cwd) {
 
 // Match the supported native session filename forms when restoring an ID.
 export async function findComputerSession(id, agent) {
-  if (!idPattern.test(id)) return;
+  const dshIdPattern = /^session-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+  if (!idPattern.test(id) && !dshIdPattern.test(id)) return;
   if (!agent || agent === 'pi') {
     const indexedFile = piFileIndex.get(id);
     if (indexedFile) {
@@ -96,9 +98,13 @@ export async function findComputerSession(id, agent) {
     const agy = await findAgySession(undefined, id);
     if (agy) return agy;
   }
+  if (!agent || agent === 'dsh') {
+    const dsh = await findDshSession(undefined, id);
+    if (dsh) return dsh;
+  }
 }
 
-// Read Pi's, Codex's, and agy's native stores, including projects without an active session.
+// Read all supported agents' native stores, including projects without an active session.
 export function invalidateComputerSessions() {
   cache.clear();
   pending.clear();
@@ -106,12 +112,13 @@ export function invalidateComputerSessions() {
 }
 
 export async function computerSessions(revision, cwd, refresh = false) {
-  const [piRows, codexRows, agyRows] = await Promise.all([
+  const [piRows, codexRows, agyRows, dshRows] = await Promise.all([
     piComputerSessions(revision, cwd, refresh),
     codexComputerSessions(revision, cwd, refresh).catch(() => []),
     agyComputerSessions(revision, cwd, refresh).catch(() => []),
+    dshComputerSessions(revision, cwd, refresh).catch(() => []),
   ]);
-  const combined = [...piRows, ...codexRows, ...agyRows];
+  const combined = [...piRows, ...codexRows, ...agyRows, ...dshRows];
   combined.sort((a, b) => (b.modified ?? '').localeCompare(a.modified ?? ''));
   return combined;
 }

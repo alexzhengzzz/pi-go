@@ -1,10 +1,10 @@
 # Pi Go daemon
 
-Pi Go 是个人电脑 AI Agent 与后台任务的常驻宿主及移动指挥台。daemon 通过统一的 `AgentProvider` 注册表启动并管理 Pi CLI（RPC）、Codex CLI（`codex app-server`）和 Antigravity（`agy acp`）会话，负责定时任务调度与本机事件推送，供手机在「动态」页统一收取汇报并在需要时一键拉起会话介入。
+Pi Go 是个人电脑 AI Agent 与后台任务的常驻宿主及移动指挥台。daemon 通过统一的 `AgentProvider` 注册表启动并管理 Pi CLI（RPC）、Codex CLI（`codex app-server`）、Antigravity（`agy acp`）和 DeepSeek Harness（`dsh --profile acp`）会话，负责定时任务调度与本机事件推送，供手机在「动态」页统一收取汇报并在需要时一键拉起会话介入。
 
 ```
 鸿蒙手机 ──HTTP(S)/SSE── broker.mjs ── w-*.sock ── Pi 扩展 (phase0.ts)
-                             │                  └── agent-worker.mjs (Codex / AGY)
+                             │                  └── agent-worker.mjs (Codex / AGY / DSH)
                              └── host-*.sock ── daemon ── AgentRegistry / RuntimePool
 ```
 
@@ -45,6 +45,10 @@ Pi Go 是个人电脑 AI Agent 与后台任务的常驻宿主及移动指挥台�
 | `PIGO_CODEX_PERMISSION` | `bypass` | Codex 权限策略（`bypass` 或 `ask`） |
 | `PIGO_AGY_BIN` / `PIGO_AGY_ARGS` | `agy` / `[]` | Antigravity CLI 路径与额外参数 |
 | `PIGO_AGY_PERMISSION` | `bypass` | Antigravity 权限策略（`bypass` 或 `ask`） |
+| `PIGO_DSH_BIN` / `PIGO_DSH_ARGS` | `dsh` / `[]` | DeepSeek Harness 路径与额外参数 |
+| `PIGO_DSH_PROFILE` | `acp` | DSH 启动 profile；自定义 profile 需保留 ACP bridge |
+| `PIGO_DSH_PERMISSION` | `bypass` | DSH 权限策略（`bypass` 自动允许，或 `ask` 在手机确认） |
+| `DSH_HOME` | `~/.dsh` | DSH 配置、凭据和原生会话目录 |
 | `PIGO_PUSH_ACCOUNT_FILE` | — | 华为后台推送服务账号 JSON 路径 |
 
 ## Pi CLI 配置与共享会话
@@ -59,9 +63,15 @@ Mac 恢复后，默认跳过已错过的运行。设置补跑窗口后，窗口�
 
 手机在前台收取已配对电脑的运行结果，在底部「动态」页统一查看。App 回到前台会尝试补收。任务在 Mac 端保存成功后生效。
 
+## 行动事项
+
+事项由 daemon 写入各共享工作区的 `.pi-go/tasks.json`。从 Agent 会话确认闭环后，可在该工作区运行 `pigo-task done <事项 ID>`，需要重新打开时可使用 `pigo-task reopen <事项 ID>`。手机打开跟进会话时会附上当前宿主可执行的命令。文件解析失败时保留原文件，已有 500 条事项时拒绝新增，清理旧事项后可重试。
+
+如果工作区配置了 Markdown 看板，daemon 会在事项变更后更新该文件。看板更新失败时，手机会显示待更新，修正路径或权限后可重试写入。系统日历按手机单次导出，延期和闭环继续以事项看板为准。手机和电脑端需要一起升级，才能使用带重试回执的事项提交。
+
 ## 工作区提醒（本地事件推送）
 
-任何本机脚本或后台服务都可以通过 `host/scripts/pigo-notify.mjs`（或本机 Unix socket 的 `POST /alerts/emit`）向 Pi Go 发送通用提醒，零 LLM token 即可到达手机收件箱、Push Kit 后台通知和已连接的华为手表：
+任何本机脚本或后台服务都可以通过 `host/scripts/pigo-notify.mjs`（或本机 Unix socket 的 `POST /alerts/emit`）向 Pi Go 发送通用提醒，零 LLM token 即可到达手机收件箱和 Push Kit 系统通知：
 
 ```sh
 node host/scripts/pigo-notify.mjs \

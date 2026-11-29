@@ -1,8 +1,7 @@
 import { glassCardSurface } from '../Immersive';
-import { RunMessage, scheduleRunStatus } from '../ScheduledRuns';
-import { ModelOption, RunNotice } from '../model/PiGoTypes';
+import { ModelOption } from '../model/PiGoTypes';
 import { unboundAction } from './ComponentAction';
-import { bannerTransition, subPageTransition } from './PageTransitions';
+import { subPageTransition } from './PageTransitions';
 
 @Extend(Button)
 function chatAction() {
@@ -11,67 +10,6 @@ function chatAction() {
   .fontSize(14)
   .fontWeight(FontWeight.Medium)
   .borderRadius(12)
-}
-
-@ComponentV2
-export struct RunCompletionBanner {
-  @Param @Require notice: RunNotice;
-  @Param @Require iconColor: ResourceColor;
-  @Param @Require darkMode: boolean;
-  @Param @Require statusBarHeight: number;
-  @Event dismiss: () => void = unboundAction;
-
-  build() {
-    Row() {
-      Row({ space: 12 }) {
-        Stack() {
-          SymbolGlyph(this.notice.stopped ? $r('sys.symbol.minus_circle') : $r('sys.symbol.checkmark_circle'))
-            .fontSize(20).fontColor([this.iconColor])
-        }.width(32).height(32).borderRadius(16).backgroundColor($r('app.color.pigo_control'))
-          .accessibilityLevel('no')
-        Column({ space: 2 }) {
-          Text(this.notice.stopped ? '运行已停止' : '运行已结束')
-            .fontSize(15).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text'))
-          Text(this.notice.title).fontSize(13).fontColor($r('app.color.pigo_muted'))
-            .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-        Button({ type: ButtonType.Normal }) {
-          SymbolGlyph($r('sys.symbol.xmark')).fontSize(15).fontColor([$r('app.color.pigo_muted')])
-        }.id('run-completion-dismiss').width(44).height(44).padding(0).backgroundColor(Color.Transparent)
-          .accessibilityText('关闭运行通知').onClick(() => { this.dismiss(); })
-      }.id('run-completion-banner').width('100%').constraintSize({ maxWidth: 440 })
-        .padding({ left: 14, right: 4, top: 6, bottom: 6 })
-        .attributeModifier(glassCardSurface(this.darkMode, 16, true))
-    }.width('100%').justifyContent(FlexAlign.Center).padding({ left: 16, right: 16 })
-      .margin({ top: this.statusBarHeight + 8 }).hitTestBehavior(HitTestMode.Transparent)
-      .transition(bannerTransition())
-  }
-}
-
-@ComponentV2
-export struct ScheduledRunBanner {
-  @Param @Require message: RunMessage;
-  @Param @Require darkMode: boolean;
-  @Event open: (message: RunMessage) => void = unboundAction;
-  @Event dismiss: () => void = unboundAction;
-
-  build() {
-    Row({ space: 6 }) {
-      Button({ type: ButtonType.Normal }) {
-        Column({ space: 2 }) {
-          Text(`${this.message.run.name} · ${scheduleRunStatus(this.message.run.status)}`).fontSize(15)
-            .fontColor($r('app.color.pigo_text')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-          Text(this.message.computer).fontSize(13).fontColor($r('app.color.pigo_muted'))
-        }.width('100%').alignItems(HorizontalAlign.Start)
-      }.layoutWeight(1).height(48).padding({ left: 12 }).backgroundColor(Color.Transparent)
-        .onClick(() => { this.open(this.message); })
-      Button({ type: ButtonType.Normal }) {
-        SymbolGlyph($r('sys.symbol.xmark')).fontSize(15).fontColor([$r('app.color.pigo_muted')])
-      }.width(40).height(40).padding(0).borderRadius(10).backgroundColor(Color.Transparent)
-        .accessibilityText('关闭定时任务通知').onClick(() => { this.dismiss(); })
-    }.id('schedule-completion-banner').width('92%').constraintSize({ maxWidth: 440 }).padding(6)
-      .attributeModifier(glassCardSurface(this.darkMode, 16, true))
-  }
 }
 
 @ComponentV2

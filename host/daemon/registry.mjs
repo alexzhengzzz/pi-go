@@ -6,12 +6,15 @@ import { dirname, resolve } from 'node:path';
 
 const workspaceId = (path) => createHash('sha256').update(path).digest('hex').slice(0, 16);
 
+const validWorkspace = (row) => typeof row?.id === 'string' && typeof row?.name === 'string' && typeof row?.path === 'string';
+
 function load(file) {
   let value;
-  try { value = JSON.parse(readFileSync(file, 'utf8')); } catch { return { workspaces: [] }; }
-  if (!value || !Array.isArray(value.workspaces)) return { workspaces: [] };
-  return { workspaces: value.workspaces.filter((row) =>
-    typeof row?.id === 'string' && typeof row?.name === 'string' && typeof row?.path === 'string') };
+  try { value = JSON.parse(readFileSync(file, 'utf8')); } catch {}
+  return {
+    workspaces: Array.isArray(value?.workspaces) ? value.workspaces.filter(validWorkspace) : [],
+    removed: Array.isArray(value?.removed) ? value.removed.filter(validWorkspace) : [],
+  };
 }
 
 export class WorkspaceRegistry {
@@ -41,13 +44,16 @@ export class WorkspaceRegistry {
 
   list() { return this.state.workspaces.map((row) => ({ ...row })); }
 
+  removed() { return this.state.removed.map((row) => ({ ...row })); }
+
   // Returns the workspace, or null when the path (or its realpath twin) is
   // already registered — callers map that onto workspace_exists / untrusted.
   create(name, path) {
     const resolved = resolve(path);
     if (this.state.workspaces.some((row) => resolve(row.path) === resolved)) return null;
     const row = { id: workspaceId(resolved), name, path: resolved, createdAt: new Date().toISOString() };
-    this.save({ workspaces: [...this.state.workspaces, row] });
+    this.save({ workspaces: [...this.state.workspaces, row],
+      removed: this.state.removed.filter((workspace) => resolve(workspace.path) !== resolved) });
     return { ...row };
   }
 
@@ -55,15 +61,19 @@ export class WorkspaceRegistry {
     const row = this.state.workspaces.find((workspace) => workspace.id === id);
     if (!row) return undefined;
     const updated = { ...row, name };
-    this.save({ workspaces: this.state.workspaces.map((workspace) => workspace === row ? updated : workspace) });
+    this.save({ ...this.state, workspaces: this.state.workspaces.map((workspace) => workspace === row ? updated : workspace) });
     return updated;
   }
 
-  remove(path) {
+  remove(path, cwd = path) {
     const resolved = resolve(path);
-    const workspaces = this.state.workspaces.filter((row) => resolve(row.path) !== resolved);
-    if (workspaces.length === this.state.workspaces.length) return false;
-    this.save({ workspaces });
+    const workspace = this.state.workspaces.find((row) => resolve(row.path) === resolved);
+    if (!workspace) return false;
+    const removedPath = resolve(cwd);
+    this.save({
+      workspaces: this.state.workspaces.filter((row) => resolve(row.path) !== resolved),
+      removed: [...this.state.removed.filter((row) => row.path !== removedPath), { ...workspace, path: removedPath }],
+    });
     return true;
   }
 

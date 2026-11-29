@@ -7,6 +7,7 @@ const validId = /^[a-f0-9]{64}$/;
 const validToken = /^[\w+/=.-]{32,512}$/;
 const retention = 24 * 60 * 60 * 1000;
 const recent = 60 * 60 * 1000;
+const subscriptionLimit = 64 * 1024;
 
 function readPrivate(path, limit) {
   try {
@@ -63,7 +64,7 @@ export function pushMessage(event, subscription, test) {
     ? (clipPushText(event.body, 100) || (event.source ? `${clipPushText(event.source, 24)} 提醒` : status.alert))
     : status[event.status];
   return {
-    payload: { notification: { category: 'WORK', title, body,
+    payload: { notification: { category: 'WORK', title, body, foregroundShow: true,
       appMessageId: hash(event.id).slice(0, 32),
       clickAction: { actionType: 0, data: { pigoPushDevice: subscription.device, pigoPushEvent: event.id,
         pigoPushSession: event.sessionId || '', pigoPushPending: event.status === 'waiting' ? event.pendingId : '' } } } },
@@ -84,7 +85,7 @@ export class RunPush {
   }
 
   subscription(bearer) {
-    const row = bearer && readPrivate(this.path, 2048);
+    const row = bearer && readPrivate(this.path, subscriptionLimit);
     if (row?.bearer === bearer && row && validToken.test(row.token) && validId.test(row.device)) return row;
   }
 
@@ -97,11 +98,21 @@ export class RunPush {
     }
     if (typeof input.token !== 'string' || !validToken.test(input.token) ||
         typeof input.device !== 'string' || !validId.test(input.device)) return [400, { error: 'invalid_push_registration' }];
+    if (input.mutedSources !== undefined && (!Array.isArray(input.mutedSources) ||
+        !input.mutedSources.every((source) => typeof source === 'string' && source.length > 0 && source.length <= 64))) {
+      return [400, { error: 'invalid_push_registration' }];
+    }
     if (!this.account) return [200, { pushAvailable: false }];
     const old = this.subscription(bearer);
-    if (old?.token !== input.token || old.device !== input.device) {
+    const sameDevice = old?.token === input.token && old.device === input.device;
+    const mutedSources = input.mutedSources === undefined ? (sameDevice ? old.mutedSources ?? [] : []) :
+      [...new Set(input.mutedSources)].sort();
+    if (!sameDevice || JSON.stringify(old.mutedSources ?? []) !== JSON.stringify(mutedSources)) {
+      const record = { token: input.token, device: input.device, bearer,
+        since: sameDevice ? old.since : this.now(), mutedSources };
+      if (Buffer.byteLength(JSON.stringify(record)) > subscriptionLimit) return [400, { error: 'invalid_push_registration' }];
       this.lastError = '';
-      writePrivate(this.path, { token: input.token, device: input.device, bearer, since: this.now() });
+      writePrivate(this.path, record);
     }
     return [200, { pushAvailable: true }];
   }
@@ -124,6 +135,7 @@ export class RunPush {
       for (const event of events.filter((row) => row.finishedAt >= Math.max(subscription.since, now - recent))) {
         const current = this.subscription(bearer);
         if (!stillPaired() || current?.device !== subscription.device || current.token !== subscription.token) break;
+        if (event.status === 'alert' && current.mutedSources?.includes(event.source?.trim() || 'local')) continue;
         await this.deliverOne(event, subscription);
       }
     } finally { this.sending = false; }

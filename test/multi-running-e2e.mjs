@@ -55,8 +55,14 @@ test("two sessions running concurrently both appear in /sessions/status", { time
   await promisify(execFile)(pi, ["install", project], { cwd: first, env: { ...process.env, ...env } });
   const runtimeA = start(agent, first, env);
   const runtimeB = start(agent, second, env);
+  const admin = join(ipc, `bridge-${port}.sock`);
+  let broker;
+  let brokerExit;
   context.after(async () => {
-    await localRequest(join(ipc, `bridge-${port}.sock`), "POST", "/stop").catch(() => {});
+    if (broker) {
+      await localRequest(admin, "POST", "/stop").catch(() => broker.kill());
+      await brokerExit;
+    }
     for (const runtime of [runtimeA, runtimeB]) { try { runtime.child.kill(); } catch {} }
     await Promise.allSettled([runtimeA.exit, runtimeB.exit]);
     await rm(agent, { force: true, recursive: true });
@@ -67,32 +73,35 @@ test("two sessions running concurrently both appear in /sessions/status", { time
   await runtimeA.wait((event) => event.type === "agent_settled");
   const stateA = await runtimeA.rpc("get_state");
   const stateB0 = await runtimeB.rpc("get_state");
-  // Start the shared bridge from A, share B.
+  // Share both native sessions and start the bridge independently.
   const sinceA = runtimeA.messages.length;
-  await runtimeA.rpc("prompt", { message: `/pi-go-bridge ${port}` });
-  await runtimeA.wait((event) => event.method === "notify" && event.message.startsWith("Pi Go ticket file: "), sinceA);
+  await runtimeA.rpc("prompt", { message: "/pi-go-share" });
+  await runtimeA.wait((event) => event.method === "notify" && event.message === "Pi Go session shared", sinceA);
   const sinceB = runtimeB.messages.length;
   await runtimeB.rpc("prompt", { message: "/pi-go-share" });
   await runtimeB.wait((event) => event.method === "notify" && event.message === "Pi Go session shared", sinceB);
   const stateB = await runtimeB.rpc("get_state");
-  // Bridge must be reachable first.
-  let adminOk = false;
-  for (let attempt = 0; attempt < 60 && !adminOk; attempt++) {
-    adminOk = (await localRequest(join(ipc, `bridge-${port}.sock`), "GET", "/status").catch(() => undefined))?.status === 200;
-    if (!adminOk) await new Promise((resolve) => setTimeout(resolve, 50));
+  broker = spawn(process.execPath, [join(project, "host/bridge/broker.mjs"), String(port)], {
+    env: { ...process.env, ...env }, stdio: "ignore",
+  });
+  brokerExit = once(broker, "exit");
+  let ticket;
+  for (let attempt = 0; attempt < 60 && !ticket && broker.exitCode === null; attempt++) {
+    ticket = await localRequest(admin, "POST", "/ticket").catch(() => undefined);
+    if (!ticket) await new Promise((resolve) => setTimeout(resolve, 50));
   }
-  assert.equal(adminOk, true, "bridge admin socket never came up");
-  const ticket = await localRequest(join(ipc, `bridge-${port}.sock`), "POST", "/ticket");
-  assert.equal(ticket.status, 200);
+  assert.equal(ticket?.status, 200, "shared bridge did not issue a pairing ticket");
   const config = JSON.parse(await readFile(ticket.data.file, "utf8"));
   const pair = await fetch(`${config.url}/pair`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ticket: config.ticket }) });
+  assert.equal(pair.status, 200);
   const { token } = await pair.json();
   const headers = { authorization: `Bearer ${token}` };
   const get = async (route) => (await fetch(`${config.url}${route}`, { headers })).json();
 
   // Start a long (22s) run in B from the desktop side.
+  const beforeRunB = runtimeB.messages.length;
   const runB = runtimeB.rpc("prompt", { message: "Pi Go fixture: long answer" });
-  await runtimeB.wait((event) => event.type === "message_update");
+  await runtimeB.wait((event) => event.type === "message_update", beforeRunB);
 
   // Open A on the phone and start a long run there too, while B keeps running.
   const opened = await fetch(`${config.url}/open`, { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify({ id: stateA.sessionId }) });
@@ -101,11 +110,16 @@ test("two sessions running concurrently both appear in /sessions/status", { time
     body: JSON.stringify({ id: stateA.sessionId, requestId: "multi-1", text: "Pi Go fixture: long answer" }) });
   assert.equal(prompted.status, 202, await prompted.text());
 
-  // Both streams are now live at the same time.
-  const status = await get("/sessions/status");
+  // Worker status updates reach the broker asynchronously.
+  let status;
+  let bothRunning = false;
+  for (let attempt = 0; attempt < 60 && !bothRunning; attempt++) {
+    status = await get("/sessions/status");
+    bothRunning = status.runningSessionIds.includes(stateA.sessionId) && status.runningSessionIds.includes(stateB.sessionId);
+    if (!bothRunning) await new Promise((resolve) => setTimeout(resolve, 50));
+  }
   console.log("A =", stateA.sessionId, "B =", stateB.sessionId);
   console.log("runningSessionIds while both run:", status.runningSessionIds);
-  const bothRunning = (status.runningSessionIds ?? []).includes(stateA.sessionId) && (status.runningSessionIds ?? []).includes(stateB.sessionId);
   const named = new Map((status.runningSessions ?? []).map((row) => [row.id, row]));
   console.log("runningSessions names:", (status.runningSessions ?? []).map((row) => `${row.id.slice(0, 8)}:${row.name}`).join(", "));
   assert.equal(named.get(stateA.sessionId)?.cwd, realpathSync(first), "running rows carry the workspace for header capsules");

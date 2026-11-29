@@ -42,9 +42,21 @@ test('Push Kit signs requests and deduplicates a retried event across paired tra
   const { body } = requests[1];
   assert.equal(requests[1].url, 'https://push-api.cloud.huawei.com/v3/12345/messages:send');
   assert.equal(body.pushOptions.testMessage, true);
+  assert.equal(body.payload.notification.foregroundShow, true);
   assert.equal(body.payload.notification.clickAction.data.pigoPushPending, 'question-id');
   assert.doesNotMatch(JSON.stringify(body), /Confidential|\/private\/repo/);
   assert.equal(body.pushOptions.ttl, 120);
+  const originalSince = bridgeA.subscription('bearer-a').since;
+  assert.equal(bridgeA.register('bearer-a', { ...register, mutedSources: ['watcher'] })[0], 200);
+  assert.equal(bridgeA.subscription('bearer-a').since, originalSince);
+  const alerts = [
+    { id: 'muted', status: 'alert', source: 'watcher', title: 'Muted', finishedAt: Date.now() },
+    { id: 'allowed', status: 'alert', source: 'local', title: 'Allowed', finishedAt: Date.now() }
+  ];
+  await bridgeA.deliver(alerts, 'bearer-a', () => true);
+  assert.deepEqual(requests.slice(2).map(({ body }) => body.payload.notification.title), ['Allowed']);
+  assert.equal(bridgeA.register('bearer-a', { ...register, mutedSources: [] })[0], 200);
+  assert.deepEqual(bridgeA.subscription('bearer-a').mutedSources, []);
   assert.equal(bridgeA.register('bearer-a', { enabled: false })[0], 200);
   assert.equal(bridgeA.subscription('bearer-a'), undefined);
 

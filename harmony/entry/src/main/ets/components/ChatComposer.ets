@@ -233,7 +233,7 @@ export struct ChatComposer {
                 .backgroundColor(this.store.session.currentLevel === level ? this.store.accent() : Color.Transparent)
                 .fontColor(this.store.session.currentLevel === level ? this.store.accentForeground() : $r('app.color.pigo_muted'))
                 .enabled(this.store.session.reachable && this.store.session.idle && !this.store.session.queued && !this.store.session.busy)
-                .onClick(() => { this.store.toolCmd.state.showModelMenu = false; void this.store.toolCmd.applyThinkingLevelFromMenu(level); })
+                .onClick(() => { void this.store.toolCmd.applyThinkingLevelFromMenu(level); })
             }, (level: string) => level)
           }.width('100%').padding(4).borderRadius(14).backgroundColor($r('app.color.pigo_control'))
         }.width('100%')
@@ -259,7 +259,7 @@ export struct ChatComposer {
               .border({ width: this.isCurrentModel(model) ? 1 : 0, radius: 12, color: this.store.accent() })
               .accessibilitySelected(this.isCurrentModel(model))
               .enabled(this.store.session.reachable && this.store.session.idle && !this.store.session.queued && !this.store.session.busy)
-              .onClick(() => { this.store.toolCmd.state.showModelMenu = false; void this.store.toolCmd.applyModelFromMenu(index); })
+              .onClick(() => { void this.store.toolCmd.applyModelFromMenu(index); })
           }
         }, (model: ModelOption) => `${model.provider}-${model.id}`)
         if (!this.store.session.models.length) {

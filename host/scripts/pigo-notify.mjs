@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Send a generic workspace alert to the local Pi Go daemon so it reaches the
-// phone inbox, HarmonyOS Push Kit, and connected Wear Engine watch.
+// phone inbox and HarmonyOS Push Kit notifications.
 import { desktopHosts, localRequest } from '../bridge/local-ipc.mjs';
 
 function usage() {

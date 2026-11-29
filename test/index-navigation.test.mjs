@@ -7,6 +7,7 @@ import { harmonyFile } from './harmony-source.mjs';
 const { computerGroupId, computerGroups, computerGroupTitle, moveComputerConnection, renameComputerGroup } = await import('../harmony/entry/src/main/ets/ComputerGroups.ets');
 const { connectionLabel, validCompanion } = await import('../harmony/entry/src/main/ets/CompanionCheck.ets');
 const { SessionActions } = await import('../harmony/entry/src/main/ets/model/SessionActions.ets');
+const { ToolCommandController } = await import('../harmony/entry/src/main/ets/model/ToolCommandController.ets');
 const { SessionViewState, StreamSyncController } = await import('../harmony/entry/src/main/ets/model/StreamSyncController.ets');
 const { PiGoClient } = await import('../harmony/entry/src/main/ets/model/PiGoClient.ets');
 const { buildWidgetSnapshot } = await import('../harmony/entry/src/main/ets/InboxWidget.ets');
@@ -28,23 +29,25 @@ function method(name) {
   const end = page.indexOf('\n  }', start + 1) + 4;
   return page.slice(start + 1, end);
 }
-const { runNotificationText } = await import('../harmony/entry/src/main/ets/RunResults.ets');
 const methods = ['setDrawer', 'swipeDrawer', 'loadSessions', 'applyCatalog', 'positionTranscript', 'clearFinishedRunningSession', 'loadSessionStatus', 'applyRunningStatus',
   'backgroundRunning', 'backgroundActive', 'sessionState', 'sessionRunning', 'toggleSpace', 'updateSidebarRows', 'revealLibraryAnchor',
   'appendSessionPage', 'setWorkspacePage', 'loadWorkspacePage', 'resetCatalog',
-  'chooseComputer', 'leaveComputer', 'persistComputers', 'pair', 'workspaceName', 'openNewSpace', 'closeNewSpace',
+  'groupedWorkspacePage', 'setGroupedWorkspacePage', 'loadGroupedWorkspace', 'toggleGroupedWorkspace',
+  'computerSnapshot', 'workbenchConnection', 'groupedWorkspaces', 'foregroundComputerId', 'updateComputerWorkspaces',
+  'addWorkspace', 'closeWorkspaceRecall', 'loadWorkspaceRecall', 'requestWorkspaceRecall', 'workspaceRecallError', 'selectRecalledWorkspace',
+  'chooseComputer', 'leaveComputer', 'persistComputers', 'pair', 'workspaceName',
   'openNewSession', 'closeNewSession', 'defaultNewSessionAgent', 'canCreateSession', 'onInboxFormLaunch', 'confirmCloseSpace',
-  'closeWorkspace', 'armTranscriptFollow', 'onKeyboardChange', 'dockedSessions', 'sessionPaneWidth', 'compactSessionPane',
+  'closeWorkspace', 'closeGroupedWorkspace', 'applyClosedWorkspace', 'armTranscriptFollow', 'onKeyboardChange', 'dockedSessions', 'sessionPaneWidth', 'compactSessionPane',
   'onWindowWidthChange', 'chatTitle', 'updateCachedSessionTitle', 'observeSessionRun', 'restoreSettings', 'saveSetting',
+  'isComputerSectionExpanded', 'toggleComputerSection',
   'setLiveViewsEnabled', 'canSwitchNetwork', 'tryPublicConnection', 'refreshVisibleCatalog', 'sessionDeleted',
   'streamSyncHost', 'sessionActionsHost'];
 const liveViewCalls = [];
 const liveActivity = { sync: snapshot => liveViewCalls.push(snapshot) };
-const phoneNotifications = [];
-globalThis.pigoTestNotifications = phoneNotifications;
 const Page = new Function('Curve', 'BridgeFailure', 'validUsb', 'Edge', '$r', 'DialogAlignment',
   'openSettings', 'themeStyle', 'appearanceMode', 'liveActivity', 'util', 'SPLIT_WINDOW_WIDTH',
   'LIVE_VIEW_SETTING', 'THEME_MOTION_SETTING', 'workspaceName', 'computerGroupId', 'connectionLabel', 'validCompanion',
+  'appUiState', 'EXPANDED_COMPUTER_SECTIONS', 'computerGroupTitle',
   stripTypeScriptTypes(`class Harness {\n${methods.map(method).join('\n')}\n}`) + '; return Harness;')(
   { EaseOut: 0 },
   BridgeFailure,
@@ -57,7 +60,8 @@ const Page = new Function('Curve', 'BridgeFailure', 'validUsb', 'Edge', '$r', 'D
   (id) => ({ id }),
   liveActivity,
   { generateRandomUUID: randomUUID },
-  SPLIT_WINDOW_WIDTH, LIVE_VIEW_SETTING, 'theme_motion_enabled', workspaceName, computerGroupId, connectionLabel, validCompanion
+  SPLIT_WINDOW_WIDTH, LIVE_VIEW_SETTING, 'theme_motion_enabled', workspaceName, computerGroupId, connectionLabel, validCompanion,
+  () => ({}), 'expanded_computer_sections', computerGroupTitle
 );
 // Existing scenarios describe page and transport state together. Wire the real
 // controllers through the page's ports and allow scenarios to override their methods.
@@ -87,8 +91,9 @@ function fixture() {
     'applyLiveSnapshot', 'mergeTranscript', 'syncLiveActivity', 'backgroundLiveActivity', 'trackDispatchedLiveRun',
     'draftKey', 'rememberDraft', 'applySession', 'cacheChat', 'presentChat', 'revealChat']);
   expose(state, state.sessionActions, ['requestAction', 'send', 'finishSend', 'reconcileSteering', 'forkAndContinue',
-    'promptForkAndContinue', 'uploadAttachment', 'createSession', 'createWorkspaceTask']);
+    'promptForkAndContinue', 'uploadAttachment', 'createSession']);
   Object.assign(state, {
+    recallRequest: 0, computers: [], computerSnapshots: [], queueComputerRefresh() {},
     sidebarRows: new SidebarRows(), chatState: new ChatState(), connection: new ConnectionManager(),
     sessionStore: new SessionStore(), client: new PiGoClient(),
     voiceComposer: { state: {}, resetVoice() {}, stopReplySpeech() {} },
@@ -111,7 +116,7 @@ function fixture() {
     syncMode: 'legacy', busy: false, sessionLoading: false, epoch: 1, reachable: true,
     runningSessionIds: [], runningSessions: [], sessionStatusAt: 0, currentId: '', idle: true, queued: false,
     messages: [],
-    settingsWrite: Promise.resolve(), liveViewsEnabled: true, liveViewSessionKey: '', liveViewRunId: '', syncLiveActivity: () => {},
+    settingsWrite: Promise.resolve(), expandedComputerSections: [], liveViewsEnabled: true, liveViewSessionKey: '', liveViewRunId: '', syncLiveActivity: () => {},
     liveText: '', liveThinking: '', liveThinkSeq: 0, liveThinkingOpen: false, thinkingOpenIds: [],
     liveTools: [], liveSeq: 0, liveRevision: 0, streamAlive: false, queuedSteering: [],
     sessionCatalogLoaded: true, sessionCatalogUpdatedAt: Date.now(), sessionCatalogVersion: 0, catalogConnection: 0,
@@ -174,6 +179,34 @@ function fixture() {
   return state;
 }
 
+test('a scheduled digest replaces its preview with all Markdown pages from the source computer', async () => {
+  const computer = { address: 'https://mini.example:18981', token: 'a'.repeat(64) };
+  const requestOffsets = [];
+  const heading = '# 每日早报\n\n';
+  const tail = '最后一段。';
+  const controller = new ScheduleController({
+    computers: () => [computer],
+    scheduleEndpoint: (item) => item,
+    dismissKeyboard() {},
+    request: async (path, input, endpoint) => {
+      assert.equal(path, '/schedules/result');
+      assert.equal(endpoint, computer);
+      assert.deepEqual({ ...input, offset: undefined }, {
+        cwd: '/digest', id: 'daily:123', source: 'mini', offset: undefined,
+      });
+      requestOffsets.push(input.offset);
+      return input.offset === 0 ? { text: heading, nextTextOffset: heading.length } : { text: tail };
+    },
+  });
+
+  controller.showScheduleDetail({ key: 'mini:daily:123', source: 'mini', address: computer.address,
+    computer: 'Mac mini', unread: false, run: { id: 'daily:123', cwd: '/digest', summary: '预览', hasFullResult: true } });
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(requestOffsets, [0, heading.length]);
+  assert.equal(controller.state.scheduleResult, heading + tail);
+  assert.equal(controller.state.scheduleResultError, '');
+});
+
 test('a session result reads from its source computer before the user chooses to open the session', async () => {
   const computer = { address: 'http://127.0.0.1:18977', token: 'a'.repeat(64) };
   const visits = [];
@@ -223,6 +256,40 @@ test('a session result reads from its source computer before the user chooses to
   assert.equal(controller.state.sessionRunResult, '');
 });
 
+test('computer sections start collapsed and restore independent choices after restart', async () => {
+  const values = new Map();
+  const settings = {
+    getSync: (key, fallback) => values.get(key) ?? fallback,
+    putSync: (key, value) => values.set(key, value),
+    flush: async () => {},
+  };
+  function openPage() {
+    const state = fixture();
+    state.getUIContext = () => ({ getHostContext: () => ({ settings }) });
+    state.restoreSettings();
+    return state;
+  }
+
+  const page = openPage();
+  for (const section of ['inbox', 'schedules', 'alertSources']) {
+    assert.equal(page.isComputerSectionExpanded(section, 'mini'), false);
+  }
+  page.toggleComputerSection('inbox', 'mini');
+  page.toggleComputerSection('inbox', 'laptop');
+  page.toggleComputerSection('schedules', 'mini');
+  page.toggleComputerSection('alertSources', 'mini');
+  page.toggleComputerSection('inbox', 'laptop');
+  page.toggleComputerSection('schedules', 'mini');
+  await page.settingsWrite;
+
+  const restarted = openPage();
+  assert.equal(restarted.isComputerSectionExpanded('inbox', 'mini'), true);
+  assert.equal(restarted.isComputerSectionExpanded('inbox', 'laptop'), false);
+  assert.equal(restarted.isComputerSectionExpanded('schedules', 'mini'), false);
+  assert.equal(restarted.isComputerSectionExpanded('alertSources', 'mini'), true);
+  assert.equal(restarted.isComputerSectionExpanded('inbox', 'new-computer'), false);
+});
+
 test('inbox cleanup survives restart and polling while keeping pending and new runs', async () => {
   const computer = { address: 'https://desktop', token: 'token' };
   const events = [
@@ -255,6 +322,39 @@ test('inbox cleanup survives restart and polling while keeping pending and new r
   await restarted.runCenter.syncRunInbox(computer);
   assert.deepEqual(restarted.runCenter.state.inboxRuns.map(({ run }) => run.id), ['pending', 'kept', 'new']);
   assert.equal(restarted.runCenter.state.inboxRuns[0].unread, true);
+});
+
+test('alert sources, history and mute settings belong to a paired computer', () => {
+  const mini = { address: 'https://mini-lan', token: 'mini-lan', computerId: 'mini' };
+  const miniPublic = { ...mini, address: 'https://mini-public', token: 'mini-public' };
+  const laptop = { address: 'https://laptop', token: 'laptop', computerId: 'laptop' };
+  const runCenter = new RunCenterController({
+    computers: () => [mini, miniPublic, laptop],
+    base: () => laptop.address,
+    saveSetting: async () => {},
+    publishWidgets: () => {},
+  });
+  const alert = (id, device, finishedAt) => ({
+    address: device.address, unread: true,
+    run: { id, status: 'alert', source: 'stock-alert', title: id, finishedAt },
+  });
+  runCenter.state.inboxRuns = [
+    alert('mini-first', mini, 100),
+    alert('mini-first', miniPublic, 100),
+    alert('mini-second', miniPublic, 200),
+    alert('laptop-only', laptop, 300),
+  ];
+
+  assert.deepEqual(runCenter.alertSources('mini').map(({ source, count }) => [source, count]), [['stock-alert', 2]]);
+  assert.deepEqual(runCenter.alertSources('laptop').map(({ source, count }) => [source, count]), [['stock-alert', 1]]);
+  assert.deepEqual(runCenter.alertsForSource('stock-alert', 'mini').map(({ run }) => run.id), ['mini-second', 'mini-first']);
+  assert.deepEqual(runCenter.alertsForSource('stock-alert', 'laptop').map(({ run }) => run.id), ['laptop-only']);
+  assert.deepEqual(runCenter.alertsForSource('stock-alert', 'removed'), []);
+
+  runCenter.setAlertSourceMuted('stock-alert', true, 'mini');
+  assert.equal(runCenter.alertSources('mini')[0].muted, true);
+  assert.equal(runCenter.alertSources('laptop')[0].muted, false);
+  assert.deepEqual(runCenter.displayedInboxRuns().map(({ run }) => run.id), ['laptop-only']);
 });
 
 test('inbox aggregates recent runs by sessionId per computer and dismisses earlier runs of the same session', async () => {
@@ -339,54 +439,36 @@ test('widgets prioritize approvals and exclude dismissed runs without duplicatin
   assert.deepEqual(snapshot.scheduleItems.map(({ id }) => id), ['visible']);
 });
 
-test('background inbox polls publish one system notification per new terminal event', async () => {
+test('foreground inbox sync registers Push Kit with the current computer mute preferences', async () => {
   const computer = { address: 'https://desktop', token: 'token', computerName: '工作 Mac' };
-  const since = Date.now();
-  const events = [
-    { id: 'old', status: 'completed', finishedAt: since - 1 },
-    { id: 'waiting', status: 'waiting', finishedAt: since },
-    { id: 'run-1', status: 'completed', finishedAt: since, title: '修复\n通知同步', cwd: '/private/dev/pi-go' },
-    { id: 'run-2', status: 'failed', finishedAt: since + 1, title: '生成报表', cwd: '/private/dev/dashboard/' },
-  ];
   const state = fixture();
+  const registrations = [];
   Object.assign(state, {
-    computers: [computer], visible: false,
-    request: async () => ({ runEvents: events }),
+    computers: [computer], base: computer.address, visible: false,
+    request: async (path, input) => {
+      if (path === '/runs/push') registrations.push(input);
+      return { pushAvailable: true, runEvents: [{ id: 'run-1', status: 'completed' }] };
+    },
   });
-  state.runCenter.backgroundRunNoticesSince = since;
-  phoneNotifications.length = 0;
-  await Promise.all([state.runCenter.syncRunInbox(computer), state.runCenter.syncRunInbox(computer)]);
-  assert.deepEqual(phoneNotifications.map(request => request.content.normal), [
-    { title: 'OK', text: '修复 通知同步' },
-    { title: '运行失败', text: '生成报表' },
-  ]);
-  assert.equal(new Set(phoneNotifications.map(request => request.appMessageId)).size, 2);
+  state.runCenter.state.pushEnabled = true;
+  state.runCenter.pushToken = 'test-push-token';
+  state.runCenter.setAlertSourceMuted('global', true);
+  state.runCenter.setAlertSourceMuted('global', false, computerGroupId(computer));
+  state.runCenter.setAlertSourceMuted('watcher', true, computerGroupId(computer));
+  state.runCenter.setAlertSourceMuted('elsewhere', true, 'other-computer');
+
+  await state.runCenter.syncRunCenter();
+  assert.deepEqual(registrations, []);
+
   state.visible = true;
-  events.push({ id: 'foreground', status: 'completed', finishedAt: since + 2 });
   await state.runCenter.syncRunInbox(computer);
-  assert.equal(phoneNotifications.length, 2);
-});
+  await state.runCenter.syncRunInbox(computer);
+  assert.deepEqual(registrations.map(({ mutedSources }) => mutedSources), [['watcher']]);
+  assert.equal(state.runCenter.state.inboxRuns[0].run.id, 'run-1');
 
-test('notification text shortens long titles without splitting Unicode characters', () => {
-  assert.equal(runNotificationText('🚀'.repeat(70)), `${'🚀'.repeat(63)}…`);
-  assert.equal(runNotificationText(' '), '未命名任务');
-});
-
-test('watch reminders accept only recent events and persist delivery ids', async () => {
-  const state = fixture();
-  const reminders = [];
-  const writes = [];
-  state.runCenter.watchReminders = { notify: reminder => reminders.push(reminder) };
-  state.saveSetting = async (key, value) => writes.push([key, value]);
-  state.runCenter.queueWatchReminder('inbox:new', '已完成', 'Mac', 'Build Pi Go', Date.now());
-  state.runCenter.queueWatchReminder('inbox:old', '已完成', 'Mac', 'Old run', Date.now() - 6 * 60 * 1000);
-  assert.equal(reminders.length, 1);
-  assert.deepEqual(reminders[0], {
-    id: 'inbox:new', title: 'Pi Go · 已完成', text: '已完成 · Mac\nBuild Pi Go'
-  });
-  await state.runCenter.rememberWatchReminder('inbox:new');
-  assert.deepEqual(state.runCenter.watchReminderDelivered, ['inbox:new']);
-  assert.deepEqual(writes, [['watch_reminder_delivered', '["inbox:new"]']]);
+  state.runCenter.setAlertSourceMuted('watcher', false, computerGroupId(computer));
+  await state.runCenter.syncRunInbox(computer);
+  assert.deepEqual(registrations.map(({ mutedSources }) => mutedSources), [['watcher'], []]);
 });
 
 test('removing schedule reports from the feed keeps source history across sync and restart', async () => {
@@ -414,9 +496,7 @@ test('removing schedule reports from the feed keeps source history across sync a
     scheduleEndpoint: (computer) => computer,
     scheduleComputerName: (computer) => computer.source,
     dismissKeyboard() {},
-    queueWatchReminder() {},
     inboxCleaning: () => false,
-    runNoticesEnabled: () => false,
     publishWidgets() { widgetUpdates += 1; },
   });
   const visibleKeys = (controller) => controller.state.scheduleMessages.filter((row) => !row.dismissed).map((row) => row.key);
@@ -456,18 +536,19 @@ test('removing schedule reports from the feed keeps source history across sync a
 test('bulk history deletion removes successes and retains records the computer refused to delete', async () => {
   const state = fixture();
   const computer = { address: 'https://desktop' };
+  const sourceComputer = { address: 'https://resident' };
   const messages = ['first', 'blocked', 'last'].map(id => ({
-    key: `source:${id}`, source: 'source', run: { id, cwd: '/project' },
+    key: `source:${id}`, address: sourceComputer.address, source: 'source', run: { id, cwd: '/project' },
   }));
   const calls = [];
   const toasts = [];
   let syncs = 0;
   Object.assign(state, {
-    base: computer.address, computers: [computer],
+    base: computer.address, computers: [computer, sourceComputer],
     getUIContext: () => ({ getPromptAction: () => ({ showToast: ({ message }) => toasts.push(message) }) }),
     request: async (path, payload, endpoint) => {
       assert.equal(path, '/schedules/update');
-      assert.equal(endpoint, computer);
+      assert.equal(endpoint, sourceComputer);
       assert.equal(payload.operation, 'delete-run');
       assert.equal(payload.cwd, '/project');
       calls.push(payload.id);
@@ -637,6 +718,39 @@ test('selecting a saved computer while connected switches once and retains both 
   assert.equal(state.base, lan.address);
   assert.deepEqual(remembered, [[remote.address, 'remote-session']]);
   assert.deepEqual(saves, [{ version: 2, active: lan.address, computers: [remote, lan] }]);
+});
+
+test('workspace expansion loads on each owning computer without changing the foreground session', async () => {
+  const state = fixture();
+  const local = { address: 'https://local', token: 'local', computerId: 'local' };
+  const resident = { address: 'https://resident', token: 'resident', computerId: 'resident' };
+  const path = '/same/project';
+  const calls = [];
+  const { promise: offlineResident, reject } = Promise.withResolvers();
+  Object.assign(state, {
+    base: local.address, currentId: 'foreground', computers: [local, resident], computerWorkspacePages: [],
+    workbenchConnection: (id) => id === 'local' ? local : resident,
+    request: async (route, _input, endpoint) => {
+      calls.push([route, endpoint]);
+      assert.equal(new URL(route, endpoint.address).searchParams.get('cwd'), path);
+      if (endpoint === resident) return offlineResident;
+      return { sessions: [{ id: 'local-session' }] };
+    }
+  });
+  state.toggleGroupedWorkspace('resident', path);
+  state.toggleGroupedWorkspace('local', path);
+  await new Promise(setImmediate);
+  assert.deepEqual(calls.map(([, endpoint]) => endpoint), [resident, local]);
+  assert.equal(state.groupedWorkspacePage('resident', path).page.loading, true);
+  assert.deepEqual(state.groupedWorkspacePage('local', path).page.sessions.map(({ id }) => id), ['local-session']);
+  assert.equal(state.base, local.address);
+  assert.equal(state.currentId, 'foreground');
+
+  state.toggleGroupedWorkspace('resident', path);
+  reject(new Error('offline'));
+  await new Promise(setImmediate);
+  assert.equal(state.groupedWorkspacePage('resident', path).expanded, false);
+  assert.equal(state.groupedWorkspacePage('local', path).expanded, true);
 });
 
 test('grouping connections keeps computers on the same public IP distinct', () => {
@@ -959,39 +1073,43 @@ test('the picker uses the current computer catalog and supports legacy Pi hosts'
   assert.equal(state.canCreateSession(), true);
 });
 
-test('creating a space opens its picker and cancelling preserves the space', async () => {
+test('new workspace is created on session submit and reused if session creation needs a retry', async () => {
   const state = fixture();
-  Object.assign(state, { projects: [], expandedSpaces: [], hostAvailable: true, scheduleSidebarSave: () => {} });
-  state.openNewSpace();
-  assert.ok(!state.showNewSpace);
-  state.canCreateWorkspace = true;
-  state.openNewSpace();
-  assert.equal(state.showNewSpace, true);
-  state.closeNewSpace();
-  assert.equal(state.showNewSpace, false);
-
+  Object.assign(state, {
+    projects: [], hostAvailable: true, canCreateWorkspace: true, agents: [{ id: 'codex', installed: true }],
+  });
   const requests = [];
   const cwd = '/Pi Go/Spaces/测试 空间';
   state.request = async (path, payload) => {
-    if (path.startsWith('/sessions?')) return { desktopHandoff: true, workspaces: [{ cwd, name: '测试 空间' }] };
     requests.push([path, payload]);
     return { cwd };
   };
-  state.requestAction = async (...args) => { requests.push(args); return true; };
-  state.openNewSpace();
+  let attempt = 0;
+  state.requestAction = async (...args) => { requests.push(args); return ++attempt > 1; };
+  state.openNewSession();
+  state.workspaceMode = 'new';
+  state.newSpaceName = 'Should not be created';
+  state.closeNewSession();
+  assert.deepEqual(requests, []);
+
+  state.openNewSession();
+  state.workspaceMode = 'new';
   state.newSpaceName = '../outside';
-  await state.createWorkspaceTask();
-  assert.ok(state.newSpaceError);
+  await state.createSession();
+  assert.ok(state.newSessionError);
   assert.deepEqual(requests, []);
   state.newSpaceName = '  测试 空间  ';
-  await Promise.all([state.createWorkspaceTask(), state.createWorkspaceTask()]);
-  assert.deepEqual(requests, [['/create-workspace', { name: '测试 空间' }]]);
-  assert.deepEqual(state.projects, [cwd]);
-  assert.deepEqual(state.expandedSpaces, []);
-  assert.equal(state.showNewSpace, false);
+  await Promise.all([state.createSession(), state.createSession()]);
+  assert.deepEqual(requests, [
+    ['/create-workspace', { name: '测试 空间' }],
+    ['/new', { cwd, agent: 'codex' }],
+  ]);
   assert.equal(state.showNewSession, true);
+  assert.equal(state.workspaceMode, 'existing');
   assert.equal(state.newSessionCwd, cwd);
-  state.closeNewSession();
+  await state.createSession();
+  assert.deepEqual(requests.slice(2), [['/new', { cwd, agent: 'codex' }]]);
+  assert.equal(state.showNewSession, false);
   assert.deepEqual(state.projects, [cwd]);
 });
 
@@ -1065,6 +1183,113 @@ test('removing a space reports errors in the drawer and removes the row after co
   assert.deepEqual(state.expandedSpaces, []);
   assert.equal(messages.at(-1), '已移除空间「project」');
   assert.equal(state.sessionCatalogLoaded, false);
+});
+
+test('a grouped workspace long press opens the removal menu for its own computer', () => {
+  const sidebar = harmonyFile('components/SessionSidebar.ets');
+  const groupedRow = sidebar.slice(sidebar.indexOf('.id(`computer-space-'), sidebar.indexOf('.accessibilityText(`在${workspace.name'));
+  assert.match(groupedRow, /\.bindContextMenu\(this\.spaceMenu\(workspace\.cwd,.*group\.id\), ResponseType\.LongPress/);
+});
+
+test('confirmed removal of a grouped workspace preserves the same path on the foreground computer', async () => {
+  const state = fixture();
+  const path = '/project';
+  const local = { address: 'https://local', token: 'local-token', computerId: 'local' };
+  const resident = { address: 'https://resident', token: 'resident-token', computerId: 'resident' };
+  const workspace = { cwd: path, name: 'Project' };
+  const requests = [];
+  let confirmation;
+  let fail = true;
+  Object.assign(state, {
+    isPaired: true, computers: [local, resident], base: local.address, residentComputerId: 'resident',
+    workbenchGroups: () => [{ id: 'local', name: 'Local' }, { id: 'resident', name: 'Resident' }],
+    computerSnapshots: [local, resident].map((computer) => ({
+      computerId: computer.computerId, address: computer.address, online: true, workspaces: [workspace],
+    })),
+    computerWorkspacePages: [local, resident].map((computer) => ({
+      computerId: computer.computerId, page: { path }, expanded: true,
+    })),
+    queueComputerRefresh() {},
+    getUIContext: () => ({
+      getPromptAction: () => ({ showToast() {} }),
+      showAlertDialog: (options) => { confirmation = options; }
+    }),
+    request: async (...args) => {
+      requests.push(args);
+      if (fail) throw new BridgeFailure(409, 'desktop_handoff_required');
+      return { closed: true };
+    }
+  });
+  state.confirmCloseSpace(path, state.epoch, 'resident');
+  assert.match(confirmation.message, /Resident/);
+  confirmation.primaryButton.action();
+  assert.deepEqual(requests, []);
+
+  state.confirmCloseSpace(path, state.epoch, 'resident');
+  confirmation.secondaryButton.action();
+  await new Promise(setImmediate);
+  assert.deepEqual(state.groupedWorkspaces('resident'), [workspace]);
+  fail = false;
+  state.confirmCloseSpace(path, state.epoch, 'resident');
+  confirmation.secondaryButton.action();
+  await new Promise(setImmediate);
+
+  assert.deepEqual(requests, Array(2).fill(['/close-workspace', { cwd: path }, resident]));
+  assert.deepEqual(state.groupedWorkspaces('resident'), []);
+  assert.equal(state.groupedWorkspacePage('resident', path), undefined);
+  assert.deepEqual(state.groupedWorkspaces('local'), [workspace]);
+  assert.ok(state.groupedWorkspacePage('local', path));
+  assert.deepEqual(state.projects, [path]);
+  assert.equal(state.base, local.address);
+});
+
+test('recall ignores stale results and waits for session submit on the selected computer', async () => {
+  const state = fixture();
+  const local = { address: 'https://local', token: 'local', computerId: 'local' };
+  const resident = { address: 'https://resident', token: 'resident', computerId: 'resident' };
+  const workspace = { cwd: '/recalled', name: 'Recalled' };
+  const older = Promise.withResolvers();
+  const requests = [];
+  Object.assign(state, {
+    base: local.address, computers: [local, resident], canRecallWorkspace: true,
+    showWorkspaceRecall: true, computerSnapshots: [local, resident].map((computer) => ({
+      computerId: computer.computerId, address: computer.address, online: true, workspaces: [],
+    })),
+    agents: [{ id: 'codex', installed: true }], hostAvailable: true,
+    selectWorkspaceComputer: (id) => {
+      assert.equal(id, 'resident');
+      state.base = resident.address;
+      return true;
+    },
+    loadSessions: async () => {},
+    request: async (...args) => {
+      requests.push([state.base, ...args]);
+      if (args[0] === '/recall-workspace') return workspace;
+      return args[2] === resident ? { workspaces: [workspace] } : older.promise;
+    }
+  });
+  const localRead = state.loadWorkspaceRecall('local');
+  await state.loadWorkspaceRecall('resident');
+  older.resolve({ workspaces: [{ cwd: '/older', name: 'Older' }] });
+  await localRead;
+  assert.deepEqual(state.recallWorkspaces, [workspace]);
+
+  state.requestAction = async (...args) => { requests.push([state.base, ...args]); return true; };
+  state.selectRecalledWorkspace(workspace);
+  assert.equal(state.workspaceMode, 'recall');
+  assert.equal(state.base, resident.address);
+  assert.equal(state.showWorkspaceRecall, false);
+  assert.equal(requests.length, 2);
+  assert.deepEqual(state.groupedWorkspaces('resident'), []);
+
+  await state.createSession();
+  assert.deepEqual(requests.slice(2), [
+    [resident.address, '/recall-workspace', { cwd: workspace.cwd }],
+    [resident.address, '/new', { cwd: workspace.cwd, agent: 'codex' }],
+  ]);
+  assert.deepEqual(state.groupedWorkspaces('resident'), [workspace]);
+  assert.deepEqual(state.groupedWorkspaces('local'), []);
+  assert.equal(state.showNewSession, false);
 });
 
 test('results from before a computer switch or catalog mutation are discarded', async () => {
@@ -1324,91 +1549,88 @@ test('running status refresh updates all tasks without replacing cached pages', 
   assert.equal(state.sessionRunning('page-two'), false);
 });
 
-test('current task shows one banner after the queue drains across events and snapshots', (context) => {
+test('model changes update the current model and close the picker only on confirmation', async () => {
+  const state = fixture();
+  const current = { id: 'old', provider: 'test', name: 'Old model', levels: ['off'] };
+  const next = { id: 'new', provider: 'test', name: 'New model', levels: ['off', 'high'] };
+  Object.assign(state, {
+    currentId: 'one', workspaceCwd: '/project', currentModel: current, modelLabel: 'Old model · off',
+    models: [current, next], status: '',
+  });
+  const picker = new ToolCommandController({ session: state.session, sessionActions: state.sessionActions });
+  picker.state.showModelMenu = true;
+  state.request = async () => { throw new BridgeFailure(409, 'model_not_applied'); };
+
+  await picker.applyModelFromMenu(1);
+  assert.equal(state.currentModel, current);
+  assert.equal(state.status, '');
+  assert.equal(picker.state.showModelMenu, true);
+
+  state.request = async () => ({});
+  await picker.applyModelFromMenu(1);
+  assert.equal(state.currentModel, current);
+  assert.equal(picker.state.showModelMenu, true);
+
+  let confirm;
+  state.request = (path, input) => {
+    assert.equal(path, '/model');
+    assert.deepEqual(input, { id: 'one', provider: 'test', modelId: 'new', thinkingLevel: 'off' });
+    return new Promise(resolve => { confirm = resolve; });
+  };
+  const switching = picker.applyModelFromMenu(1);
+  assert.equal(state.currentModel, current);
+  assert.equal(picker.state.showModelMenu, true);
+  confirm({ session: { id: 'one', cwd: '/project', idle: true, model: next, thinkingLevel: 'off' } });
+  await switching;
+  assert.equal(state.currentModel, next);
+  assert.equal(state.modelLabel, 'New model · off');
+  assert.equal(state.status, '');
+  assert.equal(picker.state.showModelMenu, false);
+  assert.equal(state.busy, false);
+});
+
+test('current task plays the completion animation once after the queue drains across events and snapshots', () => {
   const state = navigationFixture();
   Object.assign(state, { visible: true });
-  context.after(() => state.runCenter.clearRunNotices());
+  state.sakuraBurstSeq = 0;
   const session = { id: 'one', idle: true };
   const snapshot = (idle, seq) => state.applySessionSnapshot({
     session: { ...session, idle }, cursor: { sessionId: 'one', streamId: 'worker', runId: null, seq }
   });
   snapshot(false, 1);
   snapshot(true, 2);
-  assert.equal(state.runCenter.state.runNotice, undefined);
+  assert.equal(state.sakuraBurstSeq, 0);
   state.applyStreamFrame({ type: 'session/status', idle: false });
   state.applyStreamFrame({ type: 'session/status', idle: true, queued: true });
-  assert.equal(state.runCenter.state.runNotice, undefined);
+  assert.equal(state.sakuraBurstSeq, 0);
   snapshot(true, 3);
-  assert.deepEqual(state.runCenter.state.runNotice, { title: 'Cached task', stopped: false });
+  assert.equal(state.sakuraBurstSeq, 1);
   state.applyStreamFrame({ type: 'session/status', idle: true });
-  state.runCenter.advanceRunNotice();
-  assert.equal(state.runCenter.state.runNotice, undefined);
+  assert.equal(state.sakuraBurstSeq, 1);
 
   state.applyStreamFrame({ type: 'session/status', idle: false });
   state.applyStreamFrame({ type: 'session/status', idle: true, aborted: true });
-  assert.equal(state.runCenter.state.runNotice.stopped, true);
+  assert.equal(state.sakuraBurstSeq, 1);
 });
 
-test('background banners require a previously running task to be confirmed idle', (context) => {
+test('completion animations for other sessions require a previously running task to be confirmed idle', () => {
   const state = fixture();
   Object.assign(state, {
     visible: true, currentId: 'one', sessionLoading: true,
     sessions: [{ id: 'two', name: 'Build' }, { id: 'three', name: 'Closed' }, { id: 'four', name: 'Dispatching' }]
   });
-  context.after(() => state.runCenter.clearRunNotices());
+  state.sakuraBurstSeq = 0;
   state.applyRunningStatus({
     runningSessionIds: ['one', 'two', 'three', 'four'],
     runningSessions: [{ id: 'four', started: false }],
     idleSessionIds: []
   });
   state.applyRunningStatus(undefined);
-  assert.equal(state.runCenter.state.runNotice, undefined);
+  assert.equal(state.sakuraBurstSeq, 0);
   state.applyRunningStatus({ runningSessionIds: [], idleSessionIds: ['one', 'two', 'four'] });
-  assert.deepEqual(state.runCenter.state.runNotice, { title: 'Build', stopped: false });
+  assert.equal(state.sakuraBurstSeq, 1);
   state.applyRunningStatus({ runningSessionIds: [], idleSessionIds: ['one', 'two', 'three'] });
-  state.runCenter.advanceRunNotice();
-  assert.equal(state.runCenter.state.runNotice, undefined);
-});
-
-test('disabling run notices clears existing banners and persists across app restarts', async (context) => {
-  const saved = new Map();
-  const pending = new Map();
-  const settings = {
-    getSync: (key, fallback) => saved.get(key) ?? fallback,
-    putSync: (key, value) => pending.set(key, value),
-    flush: async () => { for (const [key, value] of pending) saved.set(key, value); }
-  };
-  const openPage = () => {
-    const state = fixture();
-    Object.assign(state, { visible: true, getUIContext: () => ({ getHostContext: () => ({ settings }) }) });
-    state.restoreSettings();
-    context.after(() => state.runCenter.clearRunNotices());
-    return state;
-  };
-  const state = openPage();
-  assert.equal(state.runCenter.state.runNoticesEnabled, true);
-  for (const id of ['one', 'two']) {
-    state.runCenter.observeRun(id, id, true);
-    state.runCenter.observeRun(id, id, false);
-  }
-  assert.equal(state.runCenter.state.runNotice.title, 'one');
-  assert.equal(state.runCenter.pendingRunNotices.length, 1);
-  const disabled = state.runCenter.setRunNoticesEnabled(false);
-  assert.equal(state.runCenter.state.runNotice, undefined);
-  assert.equal(state.runCenter.runNoticeTimer, -1);
-  assert.equal(state.runCenter.pendingRunNotices.length, 0);
-  await disabled;
-
-  const reopened = openPage();
-  assert.equal(reopened.runCenter.state.runNoticesEnabled, false);
-  reopened.runCenter.observeRun('one', 'Finished while muted', true);
-  reopened.runCenter.observeRun('one', '', false);
-  reopened.runCenter.observeRun('two', 'Still running', true);
-  await reopened.runCenter.setRunNoticesEnabled(true);
-  assert.equal(reopened.runCenter.state.runNotice, undefined);
-  reopened.runCenter.observeRun('two', '', false);
-  assert.equal(reopened.runCenter.state.runNotice.title, 'Still running');
-  assert.equal(openPage().runCenter.state.runNoticesEnabled, true);
+  assert.equal(state.sakuraBurstSeq, 1);
 });
 
 test('live activity follows a phone-dispatched run and clears when it becomes idle', () => {
@@ -1845,7 +2067,7 @@ test('failed idle send removes optimistic message and restores the draft', async
   assert.equal(state.pendingSend, undefined);
 });
 
-test('stream paints combine text and thinking and discard duplicate and finalized deltas', () => {
+test('stream paints combine text and thinking, ignore duplicates and retain the finalized preview', () => {
   const state = navigationFixture();
   const frame = payload => state.handleFrame(JSON.stringify({ sessionId: 'one', ...payload }));
   frame({ type: 'message/delta', text: 'Hello', seq: 1 });
@@ -1865,6 +2087,8 @@ test('stream paints combine text and thinking and discard duplicate and finalize
   state.flushStreamDeltas();
   assert.equal(state.liveText, '');
   assert.equal(state.liveThinking, '');
+  assert.equal(state.session.pendingFinal?.text, 'Hello world!');
+  assert.equal(state.session.pendingFinal?.thinking, 'Planning');
 });
 
 test('an idle poll started before a new run preserves its buffered stream', async () => {
@@ -1897,6 +2121,50 @@ const snapshot = (cursor, liveText = '', historyLeaf = 'leaf') =>
     cursor, liveText, historyLeaf, tools: [] });
 const feedFrame = (state, type, cursor, data = {}) =>
   state.handleFrame(JSON.stringify({ type, sessionId: cursor.sessionId, cursor, ...data }));
+
+test('a final frame keeps buffered output visible until matching history arrives', () => {
+  const state = syncFixture();
+  state.schedule = () => {};
+  feedFrame(state, 'ready', syncCursor(7));
+  state.applySessionSnapshot(snapshot(syncCursor(7)));
+  feedFrame(state, 'message/delta', syncCursor(8), { text: 'I found the relevant file.' });
+  feedFrame(state, 'message/thinking', syncCursor(9), { text: 'Checking the entry point' });
+  feedFrame(state, 'message/final', syncCursor(10));
+  feedFrame(state, 'session/status', syncCursor(11), { idle: true });
+  state.applySessionSnapshot(snapshot(syncCursor(11, 'one', 'first-worker', null), '', 'assistant-1'));
+
+  state.applySessionHistory({ ...snapshot(syncCursor(9)), messages: [] });
+  assert.equal(state.session.pendingFinal?.text, 'I found the relevant file.');
+  assert.equal(state.session.pendingFinal?.thinking, 'Checking the entry point');
+
+  const message = { id: 'assistant-1', role: 'assistant', text: 'I found the relevant file.' };
+  state.applySessionHistory({ ...snapshot(syncCursor(11, 'one', 'first-worker', null)), messages: [message] });
+  assert.equal(state.session.pendingFinal, undefined);
+  assert.deepEqual(state.messages, [message]);
+});
+
+test('a final frame arriving during a poll keeps its shorter refresh deadline', async () => {
+  const state = syncFixture();
+  state.streamAlive = true;
+  const delays = [];
+  const schedule = state.connection.schedulePoll.bind(state.connection);
+  state.connection.schedulePoll = (delay, poll) => { delays.push(delay); schedule(delay, poll); };
+  const current = snapshot(syncCursor(7));
+  feedFrame(state, 'ready', current.cursor);
+  state.applySessionSnapshot(current);
+  state.isPaired = true;
+  state.visible = true;
+  state.schedule = StreamSyncController.prototype.schedule.bind(state.streamSync);
+  state.cancelSchedule = StreamSyncController.prototype.cancelSchedule.bind(state.streamSync);
+  let finish;
+  state.request = () => new Promise(resolve => { finish = resolve; });
+  const polling = state.poll();
+  feedFrame(state, 'message/final', syncCursor(8));
+  finish(current);
+  await polling;
+  state.cancelSchedule();
+  assert.equal(delays.at(-1), 200);
+});
 
 test('a sequence gap triggers one snapshot and drains only uncovered events', async () => {
   const state = syncFixture();

@@ -4,6 +4,7 @@ import { ShareAttachmentController, ShareAttachmentHost } from './ShareAttachmen
 import { VoiceComposerController, VoiceComposerHost } from './VoiceComposerController';
 import { ScheduleController, ScheduleHost } from './ScheduleController';
 import { RunCenterController, RunCenterHost } from './RunCenterController';
+import { ActionTaskController, ActionTaskHost } from './ActionTaskController';
 import { WorkspaceFileController, WorkspaceFileHost } from './WorkspaceFileController';
 import { SplitPaneController, SplitPaneHost } from './SplitPaneController';
 import { ToolCommandController, ToolCommandHost } from './ToolCommandController';
@@ -35,6 +36,7 @@ import { CloudComputer, SYNC_MODE, SYNC_THEME } from '../AccountSync';
 import { markdownWorkspacePath, normalizeWorkspacePath } from '../ChatPaths';
 import { decodePairingBundle, validUsb } from '../PairingCode';
 import { connectionLabel, validCompanion } from '../CompanionCheck';
+import { ComputerSnapshot, ComputerWorkspace, workbenchComputers } from './ComputerWorkspace';
 import { ComputerGroup, computerGroupId, computerGroups, computerGroupTitle, moveComputerConnection, renameComputerGroup } from '../ComputerGroups';
 import { LiveActivitySnapshot, liveActivity } from '../LiveActivity';
 import { ScheduleJob, RunMessage, scheduleTime, parseScheduleTime, isCurrentScheduleComputer } from '../ScheduledRuns';
@@ -45,6 +47,15 @@ import { ModelOption, BridgeEndpoint, SessionState, SessionRow, ChatMessage, Dra
 import { USB_ADDRESS, SPLIT_WINDOW_WIDTH, SHORT_WINDOW_HEIGHT, LIVE_VIEW_SETTING } from './PiGoConstants';
 import { SidebarRows } from './SidebarRows';
 import { buildWidgetSnapshot, InboxWidget } from '../InboxWidget';
+interface ComputerWorkspacePage {
+  computerId: string;
+  page: WorkspacePage;
+  expanded: boolean;
+}
+
+type ComputerSection = 'inbox' | 'schedules' | 'alertSources';
+const EXPANDED_COMPUTER_SECTIONS = 'expanded_computer_sections';
+
 const PANE_ACTIONS: string[] = ['/prompt', '/abort', '/answer', '/receipt'];
 const PANE_ROUTES: string[] = [
   '/session/snapshot', '/chat', '/history', '/tool-detail',
@@ -58,6 +69,7 @@ export class PiGoPageStore {
   private uiContextGetter?: () => UIContext = undefined;
   readonly runCenter: RunCenterController;
   readonly scheduleController: ScheduleController;
+  readonly actionTasks: ActionTaskController;
   readonly shareController: ShareAttachmentController;
   @Trace session: SessionViewState = new SessionViewState();
   readonly streamSync: StreamSyncController;
@@ -75,12 +87,20 @@ export class PiGoPageStore {
   readonly sessionStore: SessionStore = new SessionStore();
   readonly transcript: Scroller = new Scroller();
   readonly library: Scroller = new Scroller();
+  @Trace residentComputerId: string = '';
+  @Trace primaryComputerId: string = '';
+  @Trace computerWorkspacePages: ComputerWorkspacePage[] = [];
+  @Trace computerSnapshots: ComputerSnapshot[] = [];
+  @Trace private expandedComputerSections: string[] = [];
+  private readonly computerWorkspace: ComputerWorkspace = new ComputerWorkspace();
+  private computerRefreshTimer: number = -1;
   readonly sidebarRows: SidebarRows = new SidebarRows();
 
   constructor(appState: AppUiState) {
     this.appState = appState;
     this.runCenter = new RunCenterController(this.runCenterHost());
     this.scheduleController = new ScheduleController(this.scheduleHost());
+    this.actionTasks = new ActionTaskController(this.actionTaskHost());
     this.shareController = new ShareAttachmentController(this.shareAttachmentHost());
     this.streamSync = new StreamSyncController(this.streamSyncHost());
     this.sessionActions = new SessionActions(this.sessionActionsHost());
@@ -162,6 +182,13 @@ export class PiGoPageStore {
   @Trace loadedView: string = 'all';
   @Trace hostAvailable: boolean = false;
   @Trace canCreateWorkspace: boolean = false;
+  @Trace canRecallWorkspace: boolean = false;
+  @Trace showWorkspaceRecall: boolean = false;
+  @Trace recallComputerId: string = '';
+  @Trace recallWorkspaces: WorkspaceRow[] = [];
+  @Trace recallLoading: boolean = false;
+  @Trace recallError: string = '';
+  private recallRequest: number = 0;
   @Trace agents: AgentInfo[] = [];
   @Trace projects: string[] = [];
   @Trace workspaces: WorkspaceRow[] = [];
@@ -203,7 +230,10 @@ export class PiGoPageStore {
     if (this.activeTab === 'inbox' && this.inboxSelecting) { this.inboxSelecting = false; return true; }
     if (this.toolCmd.state.showToolDetails) { this.toolCmd.closeToolDetails(); return true; }
     if (this.toolCmd.state.showModelMenu) { this.toolCmd.state.showModelMenu = false; return true; }
-    if (this.sessionActions.creation.showNewSpace) { this.closeNewSpace(); return true; }
+    if (this.showWorkspaceRecall) {
+      if (!this.session.busy) this.closeWorkspaceRecall();
+      return true;
+    }
     if (this.sessionActions.creation.showNewSession) { this.closeNewSession(); return true; }
     if (this.showSessions) { this.setDrawer(false); return true; }
     if (this.session.showSettings) { this.session.showSettings = false; return true; }
@@ -225,6 +255,9 @@ export class PiGoPageStore {
     this.unsubscribeVault = subscribeComputerBook((book: ComputerBook, source: CredentialVault): void => {
       if (this.disposed || source === this.vault) return;
       this.computers = this.connection.restoreComputers(book.computers, (): string => util.generateRandomUUID());
+      this.residentComputerId = book.resident ?? '';
+      this.primaryComputerId = book.primary ?? '';
+      this.queueComputerRefresh();
     });
     this.getUIContext().setKeyboardAvoidMode(KeyboardAvoidMode.RESIZE);
     const context = this.getUIContext().getHostContext();
@@ -234,7 +267,7 @@ export class PiGoPageStore {
       });
     }
     this.restoreSettings();
-    if (context) this.runCenter.attachWatch(context as common.UIAbilityContext);
+    this.actionTasks.restorePending();
     this.restoreChain = this.restore();
     void this.restoreChain.then(() => {
       if (!this.isPaired && (this.activeTab === 'inbox' || this.activeTab === 'tasks')) this.openComputers();
@@ -249,9 +282,9 @@ export class PiGoPageStore {
         this.liveViewStatus = status;
       });
     }
-    this.runCenter.resume();
     this.connection.watchNetwork((): void => { this.onNetworkChange(); });
     void this.restoreChain.then(() => {
+      this.queueComputerRefresh();
       this.scheduleController.queueScheduleSync(true);
       if (this.session.workspaceCwd) void this.loadWorkspaceActions(this.session.workspaceCwd, true);
       this.runCenter.queueRunSync(450);
@@ -270,10 +303,9 @@ export class PiGoPageStore {
     this.split.suspendOtherPane();
     this.voiceComposer.stopReplySpeech();
     this.stopNetworkMonitor();
-    this.runCenter.startBackgroundRunNotices();
-    this.runCenter.queueRunSync(0);
+    this.stopComputerRefresh();
+    this.runCenter.stopRunSync();
     this.scheduleController.stopScheduleSync();
-    this.runCenter.clearRunNotices();
     if (this.streamSync.backgroundLiveActivity()) {
       // Best effort only: HarmonyOS may still freeze the process without a continuous-task grant.
       this.streamSync.schedule(0);
@@ -295,6 +327,7 @@ export class PiGoPageStore {
     this.split.clearSplit();
     this.runCenter.close();
     this.stopNetworkMonitor();
+    this.stopComputerRefresh();
     this.scheduleController.stopScheduleSync();
     this.streamSync.cancelSchedule();
     this.streamSync.stopStream();
@@ -322,6 +355,8 @@ export class PiGoPageStore {
       if (!saved || epoch !== this.session.epoch) return;
       this.computers = this.connection.restoreComputers(saved.computers, (): string => util.generateRandomUUID());
       const active = this.computers.find((record: Companion): boolean => record.address === saved.active);
+      this.residentComputerId = saved.resident ?? '';
+      this.primaryComputerId = saved.primary || (active ? computerGroupId(active) : '');
       if (active) this.activateComputer(active, true);
     } catch { this.session.status = '无法读取已有配对，请重新连接。'; }
     finally { this.loading = false; }
@@ -329,7 +364,12 @@ export class PiGoPageStore {
 
   async persistComputers(): Promise<void> {
     if (!this.vault) throw new Error('vault_unavailable');
-    await this.vault.save({ version: 2, active: this.isPaired ? this.base : '', computers: this.computers });
+    const book: ComputerBook = { version: 2, active: this.isPaired ? this.base : '', computers: this.computers };
+    if (this.residentComputerId && this.computers.some((record: Companion): boolean => computerGroupId(record) === this.residentComputerId)) {
+      book.resident = this.residentComputerId;
+      book.primary = this.primaryComputerId;
+    } else this.residentComputerId = '';
+    await this.vault.save(book);
   }
 
   onLaunchTicket(): void { void this.consumeLaunchTicket(); }
@@ -427,20 +467,233 @@ export class PiGoPageStore {
     this.resetCatalog();
     this.session.reachable = false;
     this.isPaired = true;
+    this.queueComputerRefresh();
     this.scheduleController.queueScheduleSync(true);
     if (initialRestore) this.runCenter.queueRunSync(0);
     this.streamSync.schedule(0);
     this.streamSync.stopStream();
   }
 
-  chooseComputer(record: Companion): void {
-    if (this.session.busy || this.session.openingSession || this.removeTarget || (this.isPaired && this.base === record.address)) return;
+  chooseComputer(record: Companion, fromWorkbench: boolean = false): void {
+    if (this.session.busy || this.session.openingSession || this.removeTarget) return;
+    const id = computerGroupId(record);
+    if ((!fromWorkbench || !this.workbenchGroups().some((group: ComputerGroup): boolean => group.id === id)) &&
+      (id !== this.residentComputerId || !this.primaryComputerId)) this.primaryComputerId = id;
+    if (this.isPaired && this.base === record.address) {
+      void this.persistComputers().catch(() => { this.session.status = '未能保存电脑选择。'; });
+      this.queueComputerRefresh();
+      return;
+    }
     if (this.isPaired) {
       this.leaveComputer(false, record);
       return;
     }
     this.activateComputer(record);
     void this.persistComputers().catch(() => { this.session.status = '已连接；未能保存本次选择。'; });
+  }
+
+  workbenchGroups(): ComputerGroup[] {
+    const groups = computerGroups(this.computers);
+    const active = this.computers.find((record: Companion): boolean => record.address === this.base);
+    const current = active ? computerGroupId(active) : '';
+    const resident = groups.some((group: ComputerGroup): boolean => group.id === this.residentComputerId)
+      ? this.residentComputerId : '';
+    const primary = resident && groups.some((group: ComputerGroup): boolean => group.id === this.primaryComputerId)
+      ? this.primaryComputerId : current;
+    return workbenchComputers(groups, primary, resident);
+  }
+
+  computerOwnsAddress(id: string, address: string): boolean {
+    return this.computers.some((record: Companion): boolean => record.address === address && computerGroupId(record) === id);
+  }
+
+  foregroundComputerId(): string {
+    const active = this.computers.find((record: Companion): boolean => record.address === this.base);
+    return active ? computerGroupId(active) : '';
+  }
+
+  computerSnapshot(id: string): ComputerSnapshot | undefined {
+    return this.computerSnapshots.find((snapshot: ComputerSnapshot): boolean => snapshot.computerId === id);
+  }
+
+  workbenchConnection(id: string, schedules: boolean = false): Companion | undefined {
+    const snapshot = this.computerSnapshot(id);
+    if (!snapshot || !(schedules ? snapshot.schedulesOnline : snapshot.online)) return undefined;
+    const address = schedules ? snapshot.scheduleAddress : snapshot.address;
+    return this.computers.find((record: Companion): boolean => record.address === address && computerGroupId(record) === id);
+  }
+
+  computerStatus(id: string, schedules: boolean = false): string {
+    const snapshot = this.computerSnapshot(id);
+    if (!snapshot) return '正在连接';
+    if (schedules ? snapshot.schedulesOnline : snapshot.online) return '';
+    const at = schedules ? snapshot.schedulesAt : snapshot.catalogAt;
+    return at ? `暂时无法连接 · 上次同步 ${scheduleTime(at)}` : '暂时无法连接';
+  }
+
+  async setResidentComputer(id: string): Promise<void> {
+    const previous = this.residentComputerId;
+    const next = previous === id ? '' : id;
+    this.residentComputerId = next;
+    if (!this.primaryComputerId) this.primaryComputerId = this.foregroundComputerId();
+    try { await this.persistComputers(); }
+    catch {
+      if (this.residentComputerId === next) this.residentComputerId = previous;
+      this.session.status = '未能保存常驻电脑设置。';
+    }
+    this.queueComputerRefresh();
+  }
+
+  stopComputerRefresh(): void {
+    if (this.computerRefreshTimer !== -1) clearTimeout(this.computerRefreshTimer);
+    this.computerRefreshTimer = -1;
+  }
+
+  queueComputerRefresh(delay: number = 0): void {
+    this.stopComputerRefresh();
+    if (!this.visible || !this.residentComputerId) return;
+    this.computerRefreshTimer = setTimeout(() => {
+      this.computerRefreshTimer = -1;
+      this.refreshComputerGroups();
+      this.queueComputerRefresh(10_000);
+    }, delay);
+  }
+
+  refreshComputerGroups(): void {
+    for (const group of this.workbenchGroups()) {
+      const previous = this.computerSnapshot(group.id);
+      const previousWorkspaces = previous?.workspaces;
+      void this.computerWorkspace.refresh(group, previous,
+        (computer: Companion, path: string, input?: Payload): Promise<BridgeReply> =>
+          this.request(path, input, this.scheduleEndpoint(computer)),
+        (): boolean => this.visible && this.computerSnapshot(group.id)?.workspaces === previousWorkspaces && this.workbenchGroups().some((current: ComputerGroup): boolean =>
+          current.id === group.id && current.connections.length === group.connections.length &&
+          current.connections.every((connection: Companion): boolean => group.connections.some((original: Companion): boolean =>
+            original.address === connection.address && original.token === connection.token))),
+        this.scheduleController.pendingManualIds(group.id),
+        (snapshot: ComputerSnapshot, schedules?: BridgeReply): void => {
+          const recovered = snapshot.online && !this.computerSnapshot(group.id)?.online;
+          this.computerSnapshots = this.computerSnapshots.filter((row: ComputerSnapshot): boolean =>
+            row.computerId !== group.id).concat([snapshot]);
+          if (schedules) this.scheduleController.confirmComputerRuns(group.id, schedules);
+          if (recovered) {
+            for (const entry of this.computerWorkspacePages) {
+              if (entry.computerId === group.id && entry.expanded &&
+                snapshot.workspaces.some((workspace: WorkspaceRow): boolean => workspace.cwd === entry.page.path)) {
+                void this.loadGroupedWorkspace(group.id, entry.page.path);
+              }
+            }
+          }
+        });
+    }
+  }
+
+  groupedWorkspaces(id: string): WorkspaceRow[] {
+    const cached = this.computerSnapshot(id)?.workspaces;
+    return cached ?? (id === this.foregroundComputerId() ? this.workspaces : []);
+  }
+
+  private updateComputerWorkspaces(id: string, workspaces: WorkspaceRow[]): void {
+    const snapshot = this.computerSnapshot(id);
+    if (!snapshot) return;
+    snapshot.workspaces = workspaces;
+    this.computerSnapshots = this.computerSnapshots.slice();
+  }
+
+  groupedWorkspacePage(id: string, path: string): ComputerWorkspacePage | undefined {
+    return this.computerWorkspacePages.find((entry: ComputerWorkspacePage): boolean =>
+      entry.computerId === id && entry.page.path === path);
+  }
+
+  private setGroupedWorkspacePage(entry: ComputerWorkspacePage): void {
+    this.computerWorkspacePages = this.computerWorkspacePages.filter((row: ComputerWorkspacePage): boolean =>
+      row.computerId !== entry.computerId || row.page.path !== entry.page.path).concat([entry]);
+  }
+
+  toggleGroupedWorkspace(id: string, path: string): void {
+    const entry = this.groupedWorkspacePage(id, path);
+    const page: WorkspacePage = entry?.page ?? { path: path, sessions: [], loading: false, failed: false };
+    const expanded = !entry?.expanded;
+    this.setGroupedWorkspacePage({ computerId: id, page: page, expanded: expanded });
+    if (expanded) void this.loadGroupedWorkspace(id, path);
+  }
+
+  async loadGroupedWorkspace(id: string, path: string, more: boolean = false): Promise<void> {
+    const previous = this.groupedWorkspacePage(id, path)?.page;
+    const target = this.workbenchConnection(id);
+    if (!target || previous?.loading || (more && previous?.nextCursor === undefined)) return;
+    const page: WorkspacePage = {
+      path: path, sessions: previous?.sessions ?? [], nextCursor: previous?.nextCursor, loading: true, failed: false
+    };
+    this.setGroupedWorkspacePage({ computerId: id, page: page, expanded: true });
+    try {
+      const catalog = await this.sessionStore.loadCatalog('all',
+        (route: string): Promise<BridgeReply> => this.request(route, undefined, this.scheduleEndpoint(target)),
+        more ? page.nextCursor : 0, path);
+      if (!this.computers.some((item: Companion): boolean => item.address === target.address &&
+        item.token === target.token && computerGroupId(item) === id)) return;
+      page.sessions = more ? this.appendSessionPage(page.sessions, catalog.sessions) : catalog.sessions;
+      page.nextCursor = catalog.reply.nextCursor;
+    } catch { page.failed = true; }
+    finally {
+      const current = this.groupedWorkspacePage(id, path);
+      if (current) {
+        this.setGroupedWorkspacePage({ computerId: id, expanded: current.expanded, page: {
+          path: path, sessions: page.sessions, nextCursor: page.nextCursor, loading: false, failed: page.failed
+        } });
+      }
+    }
+  }
+
+  private selectWorkspaceComputer(id: string): boolean {
+    const target = this.workbenchConnection(id);
+    if (!target || this.session.busy || this.session.openingSession) return false;
+    if (this.fileController.state.editingPath && this.fileController.state.fileText !== this.fileController.state.fileOriginal) {
+      this.session.status = '请先保存或放弃文件修改。';
+      return false;
+    }
+    if (id !== this.foregroundComputerId() || (!this.session.reachable && target.address !== this.base)) this.chooseComputer(target, true);
+    return this.foregroundComputerId() === id;
+  }
+
+  async openGroupedSession(id: string, row: SessionRow): Promise<void> {
+    if (!this.selectWorkspaceComputer(id)) return;
+    if (this.session.reachable) {
+      this.split.openSidebarSession(row, false);
+    } else if (await this.sessionActions.requestAction('/open', { id: row.id, agent: row.agent })) {
+      this.activeTab = 'tasks';
+      this.setDrawer(false);
+    }
+  }
+
+  async createGroupedSession(id: string, cwd: string): Promise<void> {
+    if (!this.selectWorkspaceComputer(id)) return;
+    const epoch = this.session.epoch;
+    await this.loadSessions();
+    if (epoch !== this.session.epoch) return;
+    if (!this.projects.includes(cwd)) {
+      this.session.status = '暂时无法打开这个工作区，请刷新电脑连接。';
+      return;
+    }
+    this.openNewSession(cwd);
+  }
+
+  editComputerSchedule(id: string, job?: ScheduleJob): void {
+    const snapshot = id ? this.computerSnapshot(id) : undefined;
+    if (id && !snapshot?.schedulesOnline) return;
+    this.scheduleController.editSchedule(job, id, snapshot?.workspaces.map((workspace: WorkspaceRow): string => workspace.cwd),
+      snapshot?.timezone ?? '');
+  }
+
+  scheduleEditorWorkspaces(): WorkspaceRow[] {
+    const id = this.scheduleController.state.scheduleEditorComputer;
+    return id ? this.computerSnapshot(id)?.workspaces ?? [] : this.workspaces;
+  }
+
+  scheduleEditorComputerName(): string {
+    const group = this.workbenchGroups().find((item: ComputerGroup): boolean =>
+      item.id === this.scheduleController.state.scheduleEditorComputer);
+    return group ? computerGroupTitle(group) : this.computerTitle();
   }
 
   scheduleHost(): ScheduleHost {
@@ -450,6 +703,12 @@ export class PiGoPageStore {
       activeTab: (): string => this.activeTab,
       computers: (): Companion[] => this.computers,
       projects: (): string[] => this.projects,
+      computerTarget: (id: string): Companion | undefined => this.workbenchConnection(id, true),
+      refreshComputers: (): void => this.queueComputerRefresh(),
+      recoverySource: (id: string): string => {
+        const snapshot = this.computerSnapshot(id);
+        return snapshot?.schedulesOnline && snapshot.manualRunRecovery ? snapshot.source : '';
+      },
       workspaceCwd: (): string => this.session.workspaceCwd,
       settings: (): preferences.Preferences | undefined => this.settings,
       saveSetting: (key: string, value: string | boolean): Promise<void> => this.saveSetting(key, value),
@@ -459,9 +718,6 @@ export class PiGoPageStore {
       scheduleComputerName: (computer: Companion): string => this.scheduleComputerName(computer),
       getUIContext: (): UIContext => this.getUIContext(),
       dismissKeyboard: (): void => this.dismissKeyboard(),
-      queueWatchReminder: (id: string, status: string, computer: string, title: string, finishedAt: number): void =>
-        this.runCenter.queueWatchReminder(id, status, computer, title, finishedAt),
-      runNoticesEnabled: (): boolean => this.runCenter.state.runNoticesEnabled,
       inboxCleaning: (): boolean => this.runCenter.state.inboxCleaning,
       loading: (): boolean => this.loading,
       isPaired: (): boolean => this.isPaired,
@@ -495,8 +751,6 @@ export class PiGoPageStore {
       visible: (): boolean => this.visible,
       isPaired: (): boolean => this.isPaired,
       reachable: (): boolean => this.session.reachable,
-      idle: (): boolean => this.session.idle,
-      queued: (): boolean => this.session.queued,
       base: (): string => this.base,
       loading: (): boolean => this.loading,
       busy: (): boolean => this.session.busy,
@@ -526,6 +780,50 @@ export class PiGoPageStore {
     };
   }
 
+  private actionTaskHost(): ActionTaskHost {
+    return {
+      computers: (): Companion[] => this.computers,
+      residentComputerId: (): string => this.residentComputerId,
+      workspaceCwd: (): string => this.session.workspaceCwd,
+      currentId: (): string => this.session.currentId,
+      foregroundComputerId: (): string => this.foregroundComputerId(),
+      readSetting: (key: string): string => (this.settings?.getSync(key, '') ?? '') as string,
+      saveSetting: (key: string, value: string): Promise<void> => this.saveSetting(key, value),
+      scheduleEndpoint: (computer: Companion): BridgeEndpoint => this.scheduleEndpoint(computer),
+      scheduleComputerName: (computer: Companion): string => this.scheduleComputerName(computer),
+      request: (path: string, input?: Payload, endpoint?: BridgeEndpoint): Promise<BridgeReply> =>
+        this.request(path, input, endpoint),
+      getUIContext: (): UIContext => this.getUIContext(),
+      openFollowUpSession: (computer: Companion, cwd: string, prompt: string): Promise<boolean> =>
+        this.openTaskFollowUpSession(computer, cwd, prompt),
+      celebrate: (): void => {
+        this.toolCmd.state.sakuraBurstKind = 'celebrate';
+        this.toolCmd.state.sakuraBurstSeq += 1;
+        if (this.themeId === 'sakura') this.toolCmd.state.sakuraCelebrateSeq += 1;
+      }
+    };
+  }
+
+  async openTaskFollowUpSession(computer: Companion, cwd: string, prompt: string): Promise<boolean> {
+    if (this.session.busy || this.session.openingSession || !cwd) return false;
+    if (this.fileController.state.editingPath && this.fileController.state.fileText !== this.fileController.state.fileOriginal) {
+      return false;
+    }
+    if (computer.address !== this.base) this.chooseComputer(computer, true);
+    if (!this.isPaired || this.base !== computer.address) return false;
+    if (!await this.sessionActions.requestAction('/new', { cwd: cwd })) return false;
+    if (this.base !== computer.address) return false;
+    this.activeTab = 'tasks';
+    this.showFiles = false;
+    this.session.showSettings = false;
+    this.inboxSelecting = false;
+    this.showSessions = false;
+    this.scheduleController.state.schedulePage = '';
+    this.session.draft = prompt;
+    this.streamSync.rememberDraft(this.session.currentId);
+    return true;
+  }
+
   onRunSessionChanged(): void {
     this.voiceComposer.stopReplySpeech();
     this.runCenter.sessionChanged();
@@ -535,7 +833,7 @@ export class PiGoPageStore {
 
   async openNotifiedSession(target: Companion, id: string, pendingId: string, eventId: string): Promise<boolean> {
     if (this.session.busy || this.session.openingSession) return false;
-    if (target.address !== this.base) this.chooseComputer(target);
+    if (target.address !== this.base) this.chooseComputer(target, true);
     if (!this.isPaired || this.base !== target.address) return false;
     if (this.session.currentId !== id || !this.session.reachable) {
       if (!await this.sessionActions.requestAction('/open', { id: id, history: true })) {
@@ -585,9 +883,9 @@ export class PiGoPageStore {
 
   async openAlertForAi(target: Companion, run: RunEvent): Promise<boolean> {
     if (this.session.busy || this.session.openingSession || !run.cwd) return false;
-    if (target.address !== this.base) this.chooseComputer(target);
+    if (target.address !== this.base) this.chooseComputer(target, true);
     if (!this.isPaired || this.base !== target.address) return false;
-    const preferredAgent = this.runCenter.alertSourceDefaultAgent(run.source ?? '');
+    const preferredAgent = this.runCenter.alertSourceDefaultAgent(run.source ?? '', computerGroupId(target));
     const newPayload: Payload = preferredAgent ? { cwd: run.cwd, agent: preferredAgent } : { cwd: run.cwd };
     if (!await this.sessionActions.requestAction('/new', newPayload)) {
       this.scheduleController.state.scheduleError = this.session.status || '暂时无法在该工作区创建会话，请检查来源电脑。';
@@ -653,7 +951,6 @@ export class PiGoPageStore {
 
   showScheduleInbox(): void {
     this.dismissKeyboard();
-    this.scheduleController.state.scheduleBanner = undefined;
     this.scheduleController.state.schedulePage = '';
     this.scheduleController.state.scheduleAlert = undefined;
     this.selectRootTab('inbox');
@@ -667,7 +964,7 @@ export class PiGoPageStore {
     const computer = this.computers.find((item: Companion): boolean => item.address === message.address);
     if (!computer) { this.scheduleController.state.scheduleError = '请先配对来源电脑。'; return; }
     this.scheduleController.state.scheduleError = '';
-    if (this.base !== computer.address) this.chooseComputer(computer);
+    if (this.base !== computer.address) this.chooseComputer(computer, true);
     if (this.base !== computer.address) { this.scheduleController.state.scheduleError = '无法切换到来源电脑。'; return; }
     if (await this.sessionActions.requestAction('/open', { id: message.run.sessionId })) {
       this.activeTab = 'tasks';
@@ -692,6 +989,7 @@ export class PiGoPageStore {
         this.streamSync.startStream();
         this.streamSync.schedule(0);
       }
+      this.queueComputerRefresh();
       this.runCenter.queueRunSync(500);
       this.scheduleController.queueScheduleSync(true);
     }, 400);
@@ -700,7 +998,7 @@ export class PiGoPageStore {
   canSwitchNetwork(): boolean {
     return this.visible && this.isPaired && !this.session.reachable && !this.session.busy && !this.session.openingSession &&
       !this.session.pendingSend && !this.fileController.state.editingPath && !this.removeTarget && !this.scheduleController.state.scheduleSaving &&
-      !this.sessionActions.creation.showNewSession && !this.sessionActions.creation.showNewSpace && !this.session.showSettings && this.scheduleController.state.schedulePage !== 'editor' &&
+      !this.sessionActions.creation.showNewSession && !this.session.showSettings && this.scheduleController.state.schedulePage !== 'editor' &&
       !this.fileController.state.textFilePreview && !this.fileController.state.markdownTableReader && !this.runCenter.state.reviewedRun &&
       this.activeTab === 'tasks' && !this.voiceComposer.state.recording && !this.voiceComposer.state.voicePreparing && !this.voiceComposer.state.voiceFinishing;
   }
@@ -796,11 +1094,10 @@ export class PiGoPageStore {
       hasBackgroundTasks: (): boolean => this.backgroundActive() || this.activeTab === 'pending',
       sessionDeleted: (id: string): void => this.sessionDeleted(id),
       showTextPreview: (cwd: string, path: string, text: string): void => this.fileController.showTextPreview(cwd, path, text),
-      observeRun: (id: string, title: string, active: boolean, stopped: boolean = false): void => {
+      observeRun: (id: string, active: boolean, stopped: boolean = false): void => {
         if (!active) this.clearFinishedRunningSession(id);
-        this.runCenter.observeRun(id, title, active, stopped);
+        this.runCenter.observeRun(id, active, stopped);
       },
-      requestPermissionAfterDispatch: (): void => this.runCenter.requestPermissionAfterDispatch(),
       publishLiveActivity: (snapshot?: LiveActivitySnapshot): void =>
         liveActivity.sync(snapshot, this.getUIContext?.()?.getHostContext?.() as common.UIAbilityContext | undefined)
     };
@@ -914,6 +1211,10 @@ export class PiGoPageStore {
       this.computers = [record, ...this.computers.filter((item: Companion): boolean => item.address !== base)];
       if (this.isPaired) this.leaveComputer(false, record);
       else {
+        const id = computerGroupId(record);
+        if (!this.primaryComputerId || (this.residentComputerId && id !== this.residentComputerId)) {
+          this.primaryComputerId = id;
+        }
         this.activateComputer(record);
         try { await this.persistComputers(); }
         catch { this.session.status = '已连接；凭证未能保存。'; }
@@ -1016,6 +1317,7 @@ export class PiGoPageStore {
     this.session.sessionName = '';
     this.session.liveText = '';
     this.session.liveThinking = '';
+    this.session.pendingFinal = undefined;
     this.session.liveThinkSeq = 0;
     this.session.liveThinkingOpen = false;
     this.session.thinkingOpenIds = [];
@@ -1027,7 +1329,6 @@ export class PiGoPageStore {
     this.runningSessionIds = [];
     this.runningSessions = [];
     this.runCenter.clearObservedRuns();
-    this.runCenter.clearRunNotices();
     this.session.draft = '';
     this.showSessions = false;
     this.session.showSettings = false;
@@ -1037,9 +1338,7 @@ export class PiGoPageStore {
     this.session.pendingSend = undefined;
     this.hostAvailable = false;
     this.canCreateWorkspace = false;
-    this.sessionActions.creation.showNewSpace = false;
-    this.sessionActions.creation.newSpaceName = '';
-    this.sessionActions.creation.newSpaceError = '';
+    this.canRecallWorkspace = false;
     this.projects = [];
     this.workspaces = [];
     this.resetCatalog();
@@ -1127,7 +1426,7 @@ export class PiGoPageStore {
     this.runningSessionIds = ids.filter((id: string, index: number): boolean => ids.indexOf(id) === index);
     if (result?.idleSessionIds) {
       for (const row of this.backgroundRunning()) {
-        if (row.id !== selected && row.started !== false) this.runCenter.observeRun(row.id, row.name || '后台任务', true);
+        if (row.id !== selected && row.started !== false) this.runCenter.observeRun(row.id, true);
       }
       this.runCenter.reconcileObservedRuns(result.idleSessionIds, this.runningSessionIds, selected);
     }
@@ -1137,9 +1436,7 @@ export class PiGoPageStore {
     // A dispatched prompt can make the session busy before Pi starts a run.
     if (!session.idle && !session.runId && !session.queued) return;
     if (session.idle && !session.queued) this.clearFinishedRunningSession(session.id);
-    const title = session.name || this.sessions.find((row: SessionRow): boolean => row.id === session.id)?.name ||
-      (session.id === this.session.currentId ? this.chatTitle() : '任务');
-    this.runCenter.observeRun(session.id, title, !session.idle || session.queued === true);
+    this.runCenter.observeRun(session.id, !session.idle || session.queued === true);
   }
 
   backgroundActive(): boolean {
@@ -1318,6 +1615,7 @@ export class PiGoPageStore {
     this.workspacePages = this.workspacePages.filter((page: WorkspacePage): boolean => this.projects.includes(page.path));
     this.hostAvailable = result.desktopHandoff ?? false;
     this.canCreateWorkspace = result.canCreateWorkspace ?? false;
+    this.canRecallWorkspace = result.canRecallWorkspace ?? false;
     this.agents = this.hostAvailable ? result.agents ?? [{ id: 'pi', label: 'Pi', installed: true }] : [];
     if (this.sessionActions.creation.showNewSession) {
       if (!this.sessionActions.creation.newSessionFixedWorkspace && !this.projects.includes(this.sessionActions.creation.newSessionCwd)) {
@@ -1566,17 +1864,10 @@ export class PiGoPageStore {
       },
       refreshExpandedSpace: (cwd: string): void => { if (this.expandedSpaces.includes(cwd)) void this.loadWorkspacePage(cwd); },
       catalogConnection: (): number => this.catalogConnection,
-      canCreateWorkspace: (): boolean => this.canCreateWorkspace,
       canCreateSession: (): boolean => this.canCreateSession(),
       closeNewSession: (): void => this.closeNewSession(),
-      closeNewSpace: (): void => this.closeNewSpace(),
-      openNewSession: (cwd: string): void => this.openNewSession(cwd),
       loadSessions: (): Promise<void> => this.loadSessions(),
-      addWorkspace: (cwd: string, name: string): void => {
-        if (this.projects.includes(cwd)) return;
-        this.projects = this.projects.concat([cwd]).sort();
-        this.workspaces = this.workspaces.concat([{ cwd: cwd, name: name }]);
-      },
+      addWorkspace: (cwd: string, name: string): void => this.addWorkspace(cwd, name),
       showTasks: (): void => { this.activeTab = 'tasks'; },
       animateSend: (): void => {
         this.toolCmd.state.sakuraBurstKind = 'send';
@@ -1589,6 +1880,19 @@ export class PiGoPageStore {
     };
   }
 
+  private addWorkspace(cwd: string, name: string): void {
+    if (this.projects.includes(cwd)) return;
+    this.projects = this.projects.concat([cwd]).sort();
+    const workspace: WorkspaceRow = { cwd: cwd, name: name };
+    this.workspaces = this.workspaces.concat([workspace]);
+    const computer = this.foregroundComputerId();
+    const rows = this.groupedWorkspaces(computer);
+    if (!rows.some((row: WorkspaceRow): boolean => row.cwd === cwd)) {
+      this.updateComputerWorkspaces(computer, rows.concat([workspace]));
+    }
+    this.queueComputerRefresh();
+  }
+
   defaultNewSessionAgent(preferred: string = 'pi'): string {
     return this.agents.find((agent: AgentInfo): boolean => agent.id === preferred && agent.installed === true)?.id ??
       this.agents.find((agent: AgentInfo): boolean => agent.id === 'pi' && agent.installed === true)?.id ??
@@ -1598,6 +1902,9 @@ export class PiGoPageStore {
   openNewSession(path: string = '', preferred: string = 'pi'): void {
     if (this.session.busy || this.session.openingSession || (path && !this.projects.includes(path))) return;
     this.dismissKeyboard();
+    this.sessionActions.creation.workspaceMode = 'existing';
+    this.sessionActions.creation.newSpaceName = '';
+    this.sessionActions.creation.recalledWorkspace = undefined;
     this.sessionActions.creation.newSessionFixedWorkspace = !!path;
     this.sessionActions.creation.newSessionCwd = path || (this.projects.includes(this.session.workspaceCwd) ? this.session.workspaceCwd : this.projects[0] ?? '');
     this.sessionActions.creation.newSessionPreferredAgent = preferred;
@@ -1612,13 +1919,17 @@ export class PiGoPageStore {
   }
 
   closeNewSession(): void {
-    if (this.session.openingSession) return;
+    if (this.session.openingSession || this.session.busy) return;
+    this.closeWorkspaceRecall();
     this.sessionActions.creation.showNewSession = false;
   }
 
   canCreateSession(): boolean {
+    const creation = this.sessionActions.creation;
+    const hasWorkspace = creation.workspaceMode === 'new' ? this.canCreateWorkspace && !!creation.newSpaceName.trim() :
+      creation.workspaceMode === 'recall' ? !!creation.recalledWorkspace : this.projects.includes(creation.newSessionCwd);
     return this.session.reachable && this.hostAvailable && !this.session.busy && !this.session.openingSession &&
-      this.projects.includes(this.sessionActions.creation.newSessionCwd) &&
+      hasWorkspace &&
       this.agents.some((agent: AgentInfo): boolean => agent.id === this.sessionActions.creation.newSessionAgent && agent.installed === true);
   }
 
@@ -1626,28 +1937,95 @@ export class PiGoPageStore {
     return workspaceName(this.workspaces, path);
   }
 
-  openNewSpace(): void {
-    if (!this.session.reachable || this.session.busy || this.session.openingSession || !this.canCreateWorkspace) return;
-    this.sessionActions.creation.newSpaceName = '';
-    this.sessionActions.creation.newSpaceError = '';
-    this.sessionActions.creation.showNewSpace = true;
+  canOpenWorkspaceRecall(): boolean {
+    return this.canRecallWorkspace || !!this.residentComputerId;
   }
 
-  closeNewSpace(): void {
-    if (this.session.busy) return;
+  closeWorkspaceRecall(): void {
+    this.showWorkspaceRecall = false;
+    this.recallRequest += 1;
+    this.recallLoading = false;
+    this.recallWorkspaces = [];
+    this.recallError = '';
+  }
+
+  openWorkspaceRecall(): void {
+    this.showWorkspaceRecall = true;
+    const active = this.foregroundComputerId();
+    const available = this.workbenchGroups().find((group: ComputerGroup): boolean => !!this.workbenchConnection(group.id));
+    void this.loadWorkspaceRecall(this.session.reachable && this.canRecallWorkspace ? active : available?.id ?? active);
+  }
+
+  async loadWorkspaceRecall(computerId: string): Promise<void> {
+    if (!this.showWorkspaceRecall || this.session.busy) return;
+    this.recallComputerId = computerId;
+    this.recallWorkspaces = [];
+    this.recallError = '';
+    this.recallLoading = true;
+    const request = ++this.recallRequest;
+    try {
+      const result = await this.requestWorkspaceRecall(computerId, '/workspace-candidates');
+      if (request === this.recallRequest) this.recallWorkspaces = result.workspaces ?? [];
+    } catch (error) {
+      if (request === this.recallRequest) this.recallError = this.workspaceRecallError(error as Error);
+    } finally {
+      if (request === this.recallRequest) this.recallLoading = false;
+    }
+  }
+
+  private requestWorkspaceRecall(computerId: string, path: string, input?: Payload): Promise<BridgeReply> {
+    if (computerId === this.foregroundComputerId() && this.session.reachable && this.canRecallWorkspace) {
+      return this.request(path, input);
+    }
+    const target = this.workbenchConnection(computerId);
+    if (!target) throw new BridgeFailure(409, 'workspace_recall_offline');
+    return this.request(path, input, this.scheduleEndpoint(target));
+  }
+
+  private workspaceRecallError(error: Error): string {
+    switch (error.message) {
+      case 'computer_access_required': return '此连接需要整机访问权限才能召回工作区。';
+      case 'workspace_recall_unsupported':
+      case 'not_found': return '请更新该电脑的 Pi Go 后再召回工作区。';
+      case 'workspace_recall_offline': return '电脑离线，请连接后重试。';
+      case 'workspace_candidate_unavailable': return '该工作区已不可用，请刷新列表。';
+      default: return '电脑端未确认操作，请刷新后重试。';
+    }
+  }
+
+  selectRecalledWorkspace(workspace: WorkspaceRow): void {
+    if (!this.showWorkspaceRecall || this.recallLoading || this.session.busy || this.session.openingSession ||
+      !this.recallWorkspaces.some((row: WorkspaceRow): boolean => row.cwd === workspace.cwd)) return;
+    const computerId = this.recallComputerId;
+    if (computerId !== this.foregroundComputerId()) {
+      const preferred = this.sessionActions.creation.newSessionAgent || this.sessionActions.creation.newSessionPreferredAgent;
+      if (!this.selectWorkspaceComputer(computerId)) {
+        this.recallError = this.session.status || '无法连接该工作区所在的电脑。';
+        return;
+      }
+      this.openNewSession('', preferred);
+      void this.loadSessions();
+    }
+    this.closeWorkspaceRecall();
+    this.sessionActions.creation.workspaceMode = 'recall';
+    this.sessionActions.creation.recalledWorkspace = workspace;
+    this.sessionActions.creation.newSessionError = '';
     this.dismissKeyboard();
-    this.sessionActions.creation.showNewSpace = false;
   }
 
-  confirmCloseSpace(path: string, epoch: number): void {
-    if (epoch !== this.session.epoch || !this.projects.includes(path)) return;
-    const name = this.workspaceName(path);
+  confirmCloseSpace(path: string, epoch: number, computerId: string = ''): void {
+    const group = computerId ? this.workbenchGroups().find((item: ComputerGroup): boolean => item.id === computerId) : undefined;
+    const workspace = group ? this.groupedWorkspaces(computerId).find((item: WorkspaceRow): boolean => item.cwd === path) : undefined;
+    if (computerId ? !workspace : epoch !== this.session.epoch || !this.projects.includes(path)) return;
+    const name = group ? workspaceName(this.groupedWorkspaces(computerId), path) : this.workspaceName(path);
+    const computer = group ? `「${computerGroupTitle(group)}」` : '电脑';
+    const target = group ? this.workbenchConnection(computerId) : undefined;
     const prompt = this.getUIContext().getPromptAction();
-    if (!this.isPaired || !this.session.reachable) { prompt.showToast({ message: '请先连接电脑再移除空间。' }); return; }
+    if (!this.isPaired || (group ? !target : !this.session.reachable)) { prompt.showToast({ message: '请先连接电脑再移除空间。' }); return; }
     if (this.session.busy || this.session.openingSession) { prompt.showToast({ message: '请等待当前操作结束后再移除空间。' }); return; }
     this.getUIContext().showAlertDialog({
       title: '移除空间',
-      message: `「${name}」将从电脑的 Pi Go 工作区列表移除，进行中的任务会停止。文件和会话历史会保留。`,
+      message: `「${name}」将从${computer}的 Pi Go 工作区列表移除，进行中的任务会停止。文件和会话历史会保留。`,
       autoCancel: true,
       alignment: DialogAlignment.Bottom,
       primaryButton: {
@@ -1659,10 +2037,46 @@ export class PiGoPageStore {
         value: '移除空间',
         fontColor: $r('app.color.pigo_error'),
         action: () => {
-          if (epoch === this.session.epoch && this.projects.includes(path)) void this.closeWorkspace(path);
+          if (target) void this.closeGroupedWorkspace(computerId, path, name, target);
+          else if (epoch === this.session.epoch && this.projects.includes(path)) void this.closeWorkspace(path);
         }
       }
     });
+  }
+
+  private async closeGroupedWorkspace(computerId: string, path: string, name: string, target: Companion): Promise<void> {
+    const current = this.workbenchConnection(computerId);
+    const prompt = this.getUIContext().getPromptAction();
+    if (!current || current.address !== target.address || current.token !== target.token) {
+      prompt.showToast({ message: '电脑连接已变化，请重新打开工作区菜单。' });
+      return;
+    }
+    if (!this.workbenchGroups().some((group: ComputerGroup): boolean => group.id === computerId) ||
+      !this.groupedWorkspaces(computerId).some((workspace: WorkspaceRow): boolean => workspace.cwd === path)) return;
+    if (this.session.busy || this.session.openingSession) {
+      prompt.showToast({ message: '请等待当前操作结束后再移除空间。' });
+      return;
+    }
+    this.session.busy = true;
+    try {
+      const result = await this.request('/close-workspace', { cwd: path }, this.scheduleEndpoint(target));
+      if (result.closed !== true) throw new BridgeFailure(409, 'desktop_handoff_unconfirmed');
+    } catch (error) {
+      prompt.showToast({ message: this.sessionActions.closeWorkspaceFailure(error as Error) });
+      return;
+    } finally {
+      this.session.busy = false;
+    }
+    this.updateComputerWorkspaces(computerId, this.groupedWorkspaces(computerId).filter((row: WorkspaceRow): boolean => row.cwd !== path));
+    this.computerWorkspacePages = this.computerWorkspacePages.filter((row: ComputerWorkspacePage): boolean =>
+      row.computerId !== computerId || row.page.path !== path);
+    if (computerId === this.foregroundComputerId()) {
+      this.sessionCatalogVersion += 1;
+      this.sessionCatalogLoaded = false;
+      this.applyClosedWorkspace(path);
+    }
+    this.queueComputerRefresh();
+    prompt.showToast({ message: `已移除空间「${name}」` });
   }
 
   async closeWorkspace(path: string): Promise<void> {
@@ -1672,12 +2086,17 @@ export class PiGoPageStore {
       return;
     }
     const name = this.workspaceName(path);
-    // 移除成功后立刻更新本地列表。
+    const id = this.foregroundComputerId();
+    this.updateComputerWorkspaces(id, this.groupedWorkspaces(id).filter((row: WorkspaceRow): boolean => row.cwd !== path));
+    this.applyClosedWorkspace(path);
+    this.getUIContext().getPromptAction().showToast({ message: `已移除空间「${name}」` });
+  }
+
+  private applyClosedWorkspace(path: string): void {
     this.projects = this.projects.filter((item: string): boolean => item !== path);
     this.expandedSpaces = this.expandedSpaces.filter((item: string): boolean => item !== path);
     this.workspacePages = this.workspacePages.filter((page: WorkspacePage): boolean => page.path !== path);
     this.workspaces = this.workspaces?.filter((row: WorkspaceRow): boolean => row.cwd !== path) ?? [];
-    this.getUIContext().getPromptAction().showToast({ message: `已移除空间「${name}」` });
     if (this.session.workspaceCwd === path) {
       // 当前会话所在的电脑端工作区已关闭，回到任务列表等桥接状态刷新。
       this.showSessions = !this.dockedSessions();
@@ -1761,7 +2180,7 @@ export class PiGoPageStore {
 
   shareTargetLocked(): boolean {
     return !!this.fileController.state.editingPath || this.fileController.state.savingPreview || this.scheduleController.state.schedulePage === 'editor' ||
-      this.scheduleController.state.scheduleSaving || this.sessionActions.creation.showNewSession || this.sessionActions.creation.showNewSpace || this.addingComputer;
+      this.scheduleController.state.scheduleSaving || this.sessionActions.creation.showNewSession || this.addingComputer;
   }
 
   prepareShareTarget(): boolean {
@@ -1811,6 +2230,18 @@ export class PiGoPageStore {
     this.armTranscriptFollow();
   }
 
+  isComputerSectionExpanded(section: ComputerSection, computerId: string): boolean {
+    return this.expandedComputerSections.includes(`${section}:${computerId}`);
+  }
+
+  toggleComputerSection(section: ComputerSection, computerId: string): void {
+    const key = `${section}:${computerId}`;
+    this.expandedComputerSections = this.isComputerSectionExpanded(section, computerId) ?
+      this.expandedComputerSections.filter((item: string): boolean => item !== key) :
+      this.expandedComputerSections.concat([key]);
+    void this.saveSetting(EXPANDED_COMPUTER_SECTIONS, JSON.stringify(this.expandedComputerSections)).catch(() => {});
+  }
+
   restoreSettings(): void {
     const context = this.getUIContext().getHostContext();
     if (!context) return;
@@ -1824,6 +2255,12 @@ export class PiGoPageStore {
       this.modeId = appearanceMode(settings.getSync('appearance_mode', 'system') as string).id;
       this.liveViewsEnabled = settings.getSync(LIVE_VIEW_SETTING, true) !== false;
       this.scheduleController.restoreSettings(settings);
+      try {
+        const expanded = JSON.parse(settings.getSync(EXPANDED_COMPUTER_SECTIONS, '[]') as string) as string[];
+        if (Array.isArray(expanded)) {
+          this.expandedComputerSections = expanded.filter((item: string): boolean => typeof item === 'string');
+        }
+      } catch { /* Ignore invalid section preferences. */ }
       const raw = settings.getSync('huawei_profile', '') as string;
       if (!raw) return;
       const profile = JSON.parse(raw) as HuaweiProfile;
@@ -2220,7 +2657,7 @@ export class PiGoPageStore {
   }
 
   selectSessionView(view: string): void {
-    if (this.session.busy || this.sessionLoading || !this.session.reachable) return;
+    if (this.session.busy || this.sessionLoading || (!this.session.reachable && !(view === 'all' && this.residentComputerId))) return;
     this.sessionView = view;
     this.sessionNextCursor = undefined;
     void this.loadSessions();
@@ -2234,6 +2671,7 @@ export class PiGoPageStore {
 
   resetCatalog(): void {
     this.catalogConnection += 1;
+    this.closeWorkspaceRecall();
     this.agents = [];
     this.sessionActions.creation.showNewSession = false;
     this.sessionLoading = false;
@@ -2297,7 +2735,8 @@ export class PiGoPageStore {
       void this.loadSessionStatus();
     } else if (tab === 'pending') {
       void this.loadSessionStatus();
-      void this.scheduleController.loadScheduleJobs();
+      if (this.residentComputerId) this.queueComputerRefresh();
+      else void this.scheduleController.loadScheduleJobs();
     }
     return true;
   }
@@ -2310,7 +2749,7 @@ export class PiGoPageStore {
     return this.isPaired && this.activeTab !== 'mine' && this.activeTab !== 'tasks';
   }
 
-  confirmDeleteSchedule(job: ScheduleJob): void {
+  confirmDeleteSchedule(job: ScheduleJob, computerId: string = ''): void {
     this.getUIContext().showAlertDialog({
       title: '删除定时任务',
       message: `删除「${job.name}」？已生成的运行记录和会话会保留。`,
@@ -2320,20 +2759,24 @@ export class PiGoPageStore {
       secondaryButton: {
         value: '删除',
         fontColor: $r('app.color.pigo_error'),
-        action: () => { void this.scheduleController.updateSchedule('delete', job); }
+        action: () => { void this.scheduleController.updateSchedule('delete', job, computerId); }
       }
     });
   }
 
-  scheduleJobMenu(job: ScheduleJob): MenuElement[] {
+  scheduleJobMenu(job: ScheduleJob, computerId: string = ''): MenuElement[] {
     const options: MenuElement[] = [
-      { value: '编辑', action: () => { this.scheduleController.editSchedule(job); } },
-      { value: '立即运行', action: () => { void this.scheduleController.updateSchedule('run', job); } },
-      { value: '删除', action: () => { this.confirmDeleteSchedule(job); } }
+      { value: '编辑', action: () => { this.editComputerSchedule(computerId, job); } },
+      { value: '删除', action: () => { this.confirmDeleteSchedule(job, computerId); } }
     ];
+    if (!this.scheduleController.manualRunPending(computerId || this.foregroundComputerId(), job.id)) {
+      options.splice(1, 0, { value: '立即运行', action: () => { void this.scheduleController.updateSchedule('run', job, computerId); } });
+    } else if (this.scheduleController.canRetryManualRun(computerId || this.foregroundComputerId(), job.id)) {
+      options.splice(1, 0, { value: '重试上次提交', action: () => { void this.scheduleController.updateSchedule('run', job, computerId, true); } });
+    }
     if (job.nextAt !== null || !job.enabled) options.splice(1, 0, {
       value: job.enabled ? '暂停' : '启用',
-      action: () => { void this.scheduleController.updateSchedule(job.enabled ? 'pause' : 'resume', job); }
+      action: () => { void this.scheduleController.updateSchedule(job.enabled ? 'pause' : 'resume', job, computerId); }
     });
     return options;
   }

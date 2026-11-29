@@ -67,8 +67,10 @@ export struct ChatTranscript {
   @Event openMarkdownTableReader: (source: string, cwd: string, documentPath: string) => void = unboundAction;
   @Event openReferencedFile: (cwd: string, path: string, lookupName: boolean) => Promise<void> = unboundAction;
   @Event openToolDetails: (tool: LiveTool, messageId: string) => void = unboundAction;
+  @Event openTaskDraft: (rawJson: string, cwd: string) => void = unboundAction;
   @Param @Require openingFile: boolean;
   @Event positionTranscript: (id: string, contentHeight: number) => void = unboundAction;
+  @Param queued: boolean = false;
   @Param @Require queuedSteering: QueuedSteering[];
   @Param optimisticMessages: OptimisticMessage[] = [];
   @Param @Require reachable: boolean;
@@ -210,10 +212,7 @@ export struct ChatTranscript {
   }
 
   private needsWaitingPulse(): boolean {
-    if (this.idle || this.liveText || this.liveThinking || this.unlistedLiveTools().length) return false;
-    if (this.sessionOptimisticMessages().length) return true;
-    if (!this.messages.length) return true;
-    return this.messages[this.messages.length - 1].role === 'user';
+    return (!this.idle || this.queued) && !this.activeLiveTurn();
   }
 
   private settledTurns(): TranscriptTurn[] {
@@ -260,7 +259,8 @@ export struct ChatTranscript {
             if (this.needsWaitingPulse()) {
               Row({ space: 8 }) {
                 LoadingProgress().width(13).height(13).color(this.accent)
-                Text('正在思考…').fontSize(13).fontColor($r('app.color.pigo_muted'))
+                Text(!this.reachable ? '正在重新连接电脑…' : (this.idle ? '任务已排队…' : '等待 AI 输出…'))
+                  .fontSize(13).fontColor($r('app.color.pigo_muted'))
               }.width('100%').padding({ left: 12, right: 12, top: 10, bottom: 10 })
                 .backgroundColor(this.currentPalette().cardBg).borderRadius(this.currentTheme().codeRadius)
                 .border({ width: 1, radius: this.currentTheme().codeRadius, color: this.currentPalette().cardBorder })
@@ -423,7 +423,7 @@ export struct ChatTranscript {
   @Builder
   assistantTurn(turn: TranscriptTurn) {
     Column({ space: 8 }) {
-      if (turn.summary) {
+      if (turn.summary && (!turn.isLive || !turn.liveText)) {
         this.processBlock(turn, turn.summary)
       }
       if (turn.message) {
@@ -476,12 +476,15 @@ export struct ChatTranscript {
           }
         }.alignItems(HorizontalAlign.Start).width('100%').padding({ top: 4, bottom: 12 })
       }
+      if (turn.summary && turn.isLive && turn.liveText) {
+        this.processBlock(turn, turn.summary)
+      }
     }.alignItems(HorizontalAlign.Start).width('100%').padding({ top: 6, bottom: 4 })
   }
 
   @Builder
   processBlock(turn: TranscriptTurn, summary: ProcessSummary) {
-    if (turn.isLive && !this.idle && !turn.liveText && !this.isProcessOpen(turn.processId)) {
+    if (turn.isLive && !this.idle && !this.isProcessOpen(turn.processId)) {
       this.livePulseCard(turn, summary)
     } else {
       Column({ space: 6 }) {
@@ -498,14 +501,15 @@ export struct ChatTranscript {
     Column({ space: 6 }) {
       Row({ space: 8 }) {
         LoadingProgress().width(13).height(13).color(this.accent)
-        Text(summary.liveTitle)
+        Text(!this.reachable ? '正在重新连接电脑…' :
+          (turn.liveText && !summary.runningCount ? '正在生成回复…' : summary.liveTitle))
           .fontSize(13).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text'))
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
         SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(13).fontColor([$r('app.color.pigo_muted')])
       }.width('100%').onClick(() => { this.toggleProcess(turn.processId); })
 
       if (summary.toolCount > summary.recentTools.length) {
-        Text(`已完成前 ${summary.toolCount - summary.recentTools.length} 项操作，点击展开全部`)
+        Text(`另有 ${summary.toolCount - summary.recentTools.length} 项操作，点击展开全部`)
           .fontSize(11).fontColor($r('app.color.pigo_muted')).maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
           .onClick(() => { this.toggleProcess(turn.processId); })
@@ -519,7 +523,12 @@ export struct ChatTranscript {
         }.width('100%')
       }
 
-      if (summary.latestThinking) {
+      if (summary.latestNote) {
+        Text(summary.latestNote).fontSize(13).fontColor($r('app.color.pigo_muted'))
+          .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
+          .onClick(() => { this.toggleProcess(turn.processId); })
+      }
+      if (summary.latestThinking && (!summary.latestNote || this.liveThinking)) {
         Text(summary.latestThinking)
           .fontSize(12).fontStyle(FontStyle.Italic).fontColor($r('app.color.pigo_muted'))
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
@@ -699,6 +708,7 @@ export struct ChatTranscript {
       codeHeaderBg: this.currentPalette().codeHeaderBg,
       codeRadius: this.currentTheme().codeRadius,
       allowLandscape: allowLandscape,
+      darkMode: this.darkMode,
       loadImage: (target: string): Promise<string> => this.loadMarkdownImage(target, cwd, documentPath),
       openImage: (source: string, label: string): void => { this.showChatImage(source, label); },
       openLink: (target: string): void => {
@@ -706,7 +716,8 @@ export struct ChatTranscript {
         void this.openMarkdownLink(target, cwd, documentPath);
       },
       openLandscape: (source: string): void => { this.openMarkdownTableReader(source, cwd, documentPath); },
-      copyCode: (value: string): void => { void this.copyText(value); }
+      copyCode: (value: string): void => { void this.copyText(value); },
+      openTaskDraft: (rawJson: string): void => { this.openTaskDraft(rawJson, cwd); }
     })
   }
 

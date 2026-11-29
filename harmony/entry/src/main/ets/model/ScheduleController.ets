@@ -5,7 +5,7 @@ import type { UIContext } from '@kit.ArkUI';
 import { validCompanion } from '../CompanionCheck';
 import { computerGroupId } from '../ComputerGroups';
 import type { Companion } from '../CredentialVault';
-import { parseScheduleTime, scheduleRunStatus, scheduleTime } from '../ScheduledRuns';
+import { parseScheduleTime, scheduleTime } from '../ScheduledRuns';
 import type { RunMessage, ScheduleJob, ScheduleRun, ScheduleWatch } from '../ScheduledRuns';
 import type { InboxRun } from '../RunResults';
 import { BridgeFailure } from './PiGoTypes';
@@ -17,6 +17,9 @@ export interface ScheduleHost {
   activeTab: () => string;
   computers: () => Companion[];
   projects: () => string[];
+  computerTarget?: (id: string) => Companion | undefined;
+  refreshComputers?: () => void;
+  recoverySource?: (id: string) => string;
   workspaceCwd: () => string;
   settings: () => preferences.Preferences | undefined;
   saveSetting: (key: string, value: string | boolean) => Promise<void>;
@@ -26,8 +29,6 @@ export interface ScheduleHost {
   scheduleComputerName: (computer: Companion) => string;
   getUIContext: () => UIContext;
   dismissKeyboard: () => void;
-  queueWatchReminder: (id: string, status: string, computer: string, title: string, finishedAt: number) => void;
-  runNoticesEnabled: () => boolean;
   inboxCleaning: () => boolean;
   loading: () => boolean;
   isPaired: () => boolean;
@@ -39,6 +40,15 @@ export interface ScheduleHost {
   selectRootTab: (tab: string) => boolean;
   openWorkspaceFiles: () => boolean;
   openNewSession: () => void;
+}
+
+interface PendingManualRun {
+  computerId: string;
+  jobId: string;
+  requestId: string;
+  source?: string;
+  version?: number;
+  createdAt?: number;
 }
 
 @ObservedV2
@@ -53,10 +63,10 @@ export class ScheduleState {
   @Trace scheduleResultError: string = '';
   @Trace scheduleAlert?: InboxRun = undefined;
   @Trace scheduleAlertSource: string = '';
+  @Trace scheduleAlertComputer: string = '';
   @Trace sessionRunDetail?: InboxRun = undefined;
   @Trace sessionRunResult: string = '';
   @Trace sessionRunResultError: string = '';
-  @Trace scheduleBanner?: RunMessage = undefined;
   @Trace scheduleJobs: ScheduleJob[] = [];
   @Trace scheduleZone: string = '';
   @Trace scheduleError: string = '';
@@ -65,6 +75,11 @@ export class ScheduleState {
   @Trace scheduleDismissing: boolean = false;
   @Trace scheduleLoading: boolean = false;
   @Trace scheduleLoaded: boolean = false;
+  @Trace scheduleHistoryComputer: string = '';
+  @Trace scheduleEditorComputer: string = '';
+  @Trace scheduleEditorTimezone: string = '';
+  @Trace savingComputers: string[] = [];
+  @Trace pendingManualRuns: PendingManualRun[] = [];
   @Trace scheduleEditing?: ScheduleJob = undefined;
   @Trace scheduleName: string = '';
   @Trace schedulePrompt: string = '';
@@ -83,12 +98,13 @@ export class ScheduleController {
   private scheduleRetries: Map<string, number> = new Map<string, number>();
   private scheduleDue: Map<string, number> = new Map<string, number>();
   private scheduleTimer: number = -1;
-  private scheduleBannerTimer: number = -1;
   private schedulePolling: boolean = false;
   private scheduleDiscovery: boolean = false;
   private scheduleMutation: number = 0;
   private scheduleComputerGeneration: number = 0;
   private scheduleResultRequest: number = 0;
+  private createRequestKey: string = '';
+  private createRequestId: string = '';
 
   private readonly host: ScheduleHost;
 
@@ -165,14 +181,13 @@ export class ScheduleController {
   restoreSettings(settings: preferences.Preferences): void {
     const scheduleWatches = settings.getSync('schedule_watches', '[]') as string;
     this.scheduleWatches = JSON.parse(scheduleWatches) as ScheduleWatch[];
+    const pending = JSON.parse(settings.getSync('schedule_pending_manual', '[]') as string) as PendingManualRun[];
+    if (Array.isArray(pending)) this.state.pendingManualRuns = pending;
   }
 
   stopScheduleSync(): void {
     if (this.scheduleTimer !== -1) clearTimeout(this.scheduleTimer);
-    if (this.scheduleBannerTimer !== -1) clearTimeout(this.scheduleBannerTimer);
     this.scheduleTimer = -1;
-    this.scheduleBannerTimer = -1;
-    this.state.scheduleBanner = undefined;
   }
 
   queueScheduleSync(discover: boolean = false, delay: number = 0): void {
@@ -237,11 +252,12 @@ export class ScheduleController {
       .map((message: RunMessage): string => message.run.id).slice(0, 80);
     try {
       const includeJobs = this.host.activeTab() === 'pending' && this.host.base() === computer.address;
-      const result = await this.host.request('/schedules/sync', { knownRuns: knownRuns, includeJobs: includeJobs },
+      const result = await this.host.request('/schedules/sync', { knownRuns: knownRuns, includeJobs: includeJobs, pendingManualRuns: this.pendingManualIds(computerGroupId(computer)) },
         this.host.scheduleEndpoint(computer));
       if (!this.host.visible() || mutation !== this.scheduleMutation || !this.host.computers().some((item: Companion): boolean =>
         item.address === computer.address && item.token === computer.token)) return;
       this.acceptScheduleSync(computer, result);
+      this.confirmComputerRuns(computerGroupId(computer), result);
       this.setScheduleOffline(computer.address, false);
       if (includeJobs && generation === this.scheduleComputerGeneration && this.host.activeTab() === 'pending' &&
         !this.state.scheduleSaving && !this.state.scheduleLoading) this.applyScheduleJobs(result);
@@ -266,11 +282,12 @@ export class ScheduleController {
           item.address !== computer.address && computerGroupId(item) === computerGroupId(computer));
         for (const alternate of alternatives) {
           try {
-            const result = await this.host.request('/schedules/sync', { knownRuns: knownRuns }, this.host.scheduleEndpoint(alternate));
+            const result = await this.host.request('/schedules/sync', { knownRuns: knownRuns, pendingManualRuns: this.pendingManualIds(computerGroupId(alternate)) }, this.host.scheduleEndpoint(alternate));
             if (result.source !== watch.source || !this.host.visible() || mutation !== this.scheduleMutation ||
               !this.host.computers().some((item: Companion): boolean =>
               item.address === alternate.address && item.token === alternate.token)) continue;
             this.acceptScheduleSync(alternate, result);
+            this.confirmComputerRuns(computerGroupId(alternate), result);
             this.setScheduleOffline(computer.address, false);
             this.setScheduleOffline(alternate.address, false);
             // Keep the original connection under backoff so either transport can recover.
@@ -300,28 +317,15 @@ export class ScheduleController {
         unread: !dismissed && !readRuns.includes(run.id), dismissed: dismissed };
     });
     const old = this.state.scheduleMessages;
-    const newMessage = incoming.find((message: RunMessage): boolean => message.unread &&
-      !old.some((previous: RunMessage): boolean => previous.key === message.key));
     this.state.scheduleMessages = old.filter((message: RunMessage): boolean => message.address !== computer.address &&
       !incoming.some((item: RunMessage): boolean => item.key === message.key)).concat(incoming)
       .sort((left: RunMessage, right: RunMessage): number => (right.run.finishedAt ?? 0) - (left.run.finishedAt ?? 0));
-    for (const message of incoming) {
-      if (message.unread && !message.dismissed) {
-        this.host.queueWatchReminder(`schedule:${message.key}`, scheduleRunStatus(message.run.status), message.computer,
-          message.run.name, message.run.finishedAt ?? message.run.scheduledAt);
-      }
-    }
     const active = (result.activeRuns ?? []).map((run: ScheduleRun): RunMessage => ({
       key: `${source}:${run.id}`, source: source, address: computer.address, computer: name, run: run, unread: false
     }));
     this.state.scheduleActive = this.state.scheduleActive.filter((message: RunMessage): boolean => message.address !== computer.address &&
       !active.some((item: RunMessage): boolean => item.key === message.key) &&
       !incoming.some((item: RunMessage): boolean => item.key === message.key)).concat(active);
-    if (newMessage && !this.state.schedulePage && this.host.runNoticesEnabled()) {
-      this.state.scheduleBanner = newMessage;
-      if (this.scheduleBannerTimer !== -1) clearTimeout(this.scheduleBannerTimer);
-      this.scheduleBannerTimer = setTimeout(() => { this.state.scheduleBanner = undefined; }, 6500);
-    }
     this.host.publishWidgets();
   }
 
@@ -372,8 +376,6 @@ export class ScheduleController {
           item.source === source && ids.has(item.run.id) ?
             { key: item.key, source: item.source, address: item.address, computer: item.computer, run: item.run,
               unread: false, dismissed: true } : item);
-        const banner = this.state.scheduleBanner;
-        if (banner && banner.source === source && ids.has(banner.run.id)) this.state.scheduleBanner = undefined;
       }
       this.host.publishWidgets();
       if (!savedAll) this.host.getUIContext().getPromptAction().showToast({ message: '部分动态暂时无法移除，请重试。' });
@@ -385,7 +387,6 @@ export class ScheduleController {
 
   private removeScheduleMessage(message: RunMessage): void {
     this.state.scheduleMessages = this.state.scheduleMessages.filter((item: RunMessage): boolean => item.key !== message.key);
-    if (this.state.scheduleBanner?.key === message.key) this.state.scheduleBanner = undefined;
     if (this.state.scheduleDetail?.key === message.key) this.state.scheduleDetail = undefined;
     const read = this.readScheduleRuns(message.source);
     if (read.includes(message.run.id)) {
@@ -403,11 +404,6 @@ export class ScheduleController {
 
   async deleteScheduleRuns(messages: RunMessage[]): Promise<boolean> {
     if (this.state.scheduleSaving || this.state.scheduleDismissing || !messages.length) return false;
-    const computer = this.host.computers().find((item: Companion): boolean => item.address === this.host.base());
-    if (!computer) {
-      this.host.getUIContext().getPromptAction().showToast({ message: '请先连接电脑。' });
-      return false;
-    }
     const generation = this.scheduleComputerGeneration;
     this.state.scheduleSaving = true;
     this.state.scheduleError = '';
@@ -417,8 +413,11 @@ export class ScheduleController {
       for (const message of messages) {
         if (generation !== this.scheduleComputerGeneration) return false;
         try {
-          const payload: Payload = { operation: 'delete-run', cwd: message.run.cwd, id: message.run.id };
-          await this.host.request('/schedules/update', payload, this.host.scheduleEndpoint(computer));
+          const computer = this.host.computers().find((item: Companion): boolean => item.address === message.address);
+          if (!computer) throw new Error('schedule_computer_missing');
+          const target = this.host.computerTarget?.(computerGroupId(computer)) ?? computer;
+          const payload: Payload = { operation: 'delete-run', cwd: message.run.cwd, id: message.run.id, source: message.source };
+          await this.host.request('/schedules/update', payload, this.host.scheduleEndpoint(target));
           this.scheduleMutation += 1;
           this.removeScheduleMessage(message);
           deleted += 1;
@@ -452,7 +451,6 @@ export class ScheduleController {
     this.state.scheduleResultError = '';
     this.state.scheduleError = '';
     this.state.schedulePage = 'detail';
-    this.state.scheduleBanner = undefined;
     if (message.run.hasFullResult) void this.loadScheduleResult();
     if (!message.unread) return;
     const read = [message.run.id].concat(this.readScheduleRuns(message.source)
@@ -479,7 +477,8 @@ export class ScheduleController {
     const computer = this.host.computers().find((item: Companion): boolean => item.address === message.address);
     try {
       if (!computer) throw new Error('schedule_computer_missing');
-      const endpoint = this.host.scheduleEndpoint(computer);
+      const target = this.host.computerTarget?.(computerGroupId(computer)) ?? computer;
+      const endpoint = this.host.scheduleEndpoint(target);
       const text = await this.loadResultText((offset: number): Promise<BridgeReply> => this.host.request('/schedules/result',
         { cwd: message.run.cwd, id: message.run.id, source: message.source, offset: offset }, endpoint),
         (): boolean => this.isCurrentScheduleResult(message, request));
@@ -553,7 +552,8 @@ export class ScheduleController {
       this.state.scheduleDetail?.key === message.key;
   }
 
-  showAlertSourceHistory(source: string): void {
+  showAlertSourceHistory(source: string, computerId: string): void {
+    this.state.scheduleAlertComputer = computerId;
     this.host.dismissKeyboard();
     this.schedulePrevious = this.state.schedulePage;
     this.state.scheduleAlertSource = source.trim() || 'local';
@@ -582,6 +582,7 @@ export class ScheduleController {
       this.state.schedulePage = this.schedulePrevious;
     } else if (this.state.schedulePage === 'source_history') {
       this.state.scheduleAlertSource = '';
+      this.state.scheduleAlertComputer = '';
       this.state.schedulePage = '';
     } else if (this.state.schedulePage === 'session-run') {
       this.scheduleResultRequest += 1;
@@ -600,10 +601,11 @@ export class ScheduleController {
     this.state.scheduleLoading = true;
     this.state.scheduleListError = '';
     try {
-      const result = await this.host.request('/schedules/sync', { includeJobs: true }, this.host.scheduleEndpoint(computer));
+      const result = await this.host.request('/schedules/sync', { includeJobs: true, pendingManualRuns: this.pendingManualIds(computerGroupId(computer)) }, this.host.scheduleEndpoint(computer));
       if (generation !== this.scheduleComputerGeneration) return;
       this.applyScheduleJobs(result);
       this.acceptScheduleSync(computer, result);
+      this.confirmComputerRuns(computerGroupId(computer), result);
     } catch (error) {
       if (generation === this.scheduleComputerGeneration) this.state.scheduleListError = this.scheduleFailure(error as Error);
     } finally {
@@ -632,11 +634,16 @@ export class ScheduleController {
     if (this.schedulePrevious === 'history') this.schedulePrevious = '';
   }
 
-  editSchedule(job?: ScheduleJob): void {
+  editSchedule(job?: ScheduleJob, computerId: string = '', projects: string[] = this.host.projects(),
+    timezone: string = this.state.scheduleZone): void {
+    this.createRequestKey = '';
+    this.createRequestId = '';
+    this.state.scheduleEditorComputer = computerId;
+    this.state.scheduleEditorTimezone = timezone;
     this.state.scheduleEditing = job;
     this.state.scheduleName = job?.name ?? '';
     this.state.schedulePrompt = job?.prompt ?? '';
-    this.state.scheduleCwd = job?.cwd ?? (this.host.projects().includes(this.host.workspaceCwd()) ? this.host.workspaceCwd() : this.host.projects()[0] ?? '');
+    this.state.scheduleCwd = job?.cwd ?? (projects.includes(this.host.workspaceCwd()) ? this.host.workspaceCwd() : projects[0] ?? '');
     this.state.scheduleKind = job?.kind ?? 'once';
     this.state.scheduleWhen = job?.kind === 'daily' ? job.time ?? '' : job?.kind === 'interval' ? String(job.interval ?? 60) :
       scheduleTime(job?.at ?? Date.now() + 120_000);
@@ -656,9 +663,49 @@ export class ScheduleController {
     return '电脑端未确认操作结果，请检查连接后刷新。';
   }
 
-  async updateSchedule(operation: string, job?: ScheduleJob): Promise<void> {
-    if (this.state.scheduleSaving || this.state.scheduleLoading) return;
-    const computer = this.host.computers().find((item: Companion): boolean => item.address === this.host.base());
+  pendingManualIds(computerId: string): string[] {
+    return this.state.pendingManualRuns.filter((run: PendingManualRun): boolean => run.computerId === computerId)
+      .map((run: PendingManualRun): string => `${run.jobId}:manual:${run.requestId}`);
+  }
+
+  manualRunPending(computerId: string, jobId: string): boolean {
+    return this.state.pendingManualRuns.some((run: PendingManualRun): boolean =>
+      run.computerId === computerId && run.jobId === jobId);
+  }
+
+  private savePendingRuns(): Promise<void> {
+    return this.host.saveSetting('schedule_pending_manual', JSON.stringify(this.state.pendingManualRuns));
+  }
+
+  confirmComputerRuns(computerId: string, result: BridgeReply): void {
+    const ids = new Set<string>((result.runs ?? []).concat(result.activeRuns ?? []).map((run: ScheduleRun): string => run.id));
+    for (const id of result.manualRunReceipts ?? []) ids.add(id);
+    const pending = this.state.pendingManualRuns.filter((run: PendingManualRun): boolean =>
+      run.computerId !== computerId || !ids.has(`${run.jobId}:manual:${run.requestId}`));
+    if (pending.length === this.state.pendingManualRuns.length) return;
+    this.state.pendingManualRuns = pending;
+    void this.savePendingRuns().catch(() => {});
+  }
+
+  private async clearManualRun(requestId: string): Promise<void> {
+    this.state.pendingManualRuns = this.state.pendingManualRuns.filter((run: PendingManualRun): boolean => run.requestId !== requestId);
+    await this.savePendingRuns().catch(() => {});
+  }
+
+  canRetryManualRun(computerId: string, jobId: string): boolean {
+    const run = this.state.pendingManualRuns.find((item: PendingManualRun): boolean =>
+      item.computerId === computerId && item.jobId === jobId);
+    return !!run?.source && run.source === this.host.recoverySource?.(computerId) &&
+      !!run.createdAt && Date.now() - run.createdAt < 86_400_000;
+  }
+
+  async updateSchedule(operation: string, job?: ScheduleJob, targetId: string = '', retry: boolean = false): Promise<void> {
+    const editing = operation === 'create' || operation === 'edit';
+    const explicitId = targetId || (editing ? this.state.scheduleEditorComputer : '');
+    const computer = explicitId ? this.host.computerTarget?.(explicitId) :
+      this.host.computers().find((item: Companion): boolean => item.address === this.host.base());
+    const computerId = computer ? computerGroupId(computer) : explicitId;
+    if (this.state.savingComputers.includes(computerId) || (!explicitId && this.state.scheduleLoading)) return;
     if (!computer) { this.state.scheduleError = '请先连接电脑。'; return; }
     const payload: Payload = { operation: operation, cwd: job?.cwd ?? this.state.scheduleCwd, id: job?.id,
       scheduleVersion: job?.version, requestId: util.generateRandomUUID() };
@@ -687,28 +734,67 @@ export class ScheduleController {
         payload.interval = Number(when);
       }
     }
+    if (operation === 'create') {
+      const requestId = payload.requestId;
+      payload.requestId = undefined;
+      const key = JSON.stringify(payload);
+      if (key !== this.createRequestKey) {
+        this.createRequestKey = key;
+        this.createRequestId = requestId ?? util.generateRandomUUID();
+      }
+      payload.requestId = this.createRequestId;
+    }
     const generation = this.scheduleComputerGeneration;
-    const editing = operation === 'create' || operation === 'edit';
-    this.state.scheduleSaving = true;
+    const manual = operation === 'run' && job ? job : undefined;
+    const pending = manual ? this.state.pendingManualRuns.find((run: PendingManualRun): boolean =>
+      run.computerId === computerId && run.jobId === manual.id) : undefined;
+    if (retry) {
+      if (!manual || !pending || !this.canRetryManualRun(computerId, manual.id)) return;
+      payload.requestId = pending.requestId;
+      payload.scheduleVersion = pending.version;
+      payload.source = pending.source;
+    } else if (pending) return;
+    else if (manual) payload.source = this.host.recoverySource?.(computerId) || undefined;
+    this.state.savingComputers = this.state.savingComputers.concat([computerId]);
+    if (editing || !explicitId) this.state.scheduleSaving = true;
     this.state.scheduleError = '';
     try {
+      if (manual && !retry && payload.requestId) {
+        this.state.pendingManualRuns = this.state.pendingManualRuns.concat([{
+          computerId: computerId, jobId: manual.id, requestId: payload.requestId,
+          source: payload.source, version: manual.version, createdAt: Date.now()
+        }]);
+        try { await this.savePendingRuns(); }
+        catch {
+          await this.clearManualRun(payload.requestId);
+          this.host.getUIContext().getPromptAction().showToast({ message: '无法保存提交记录，请重试。' });
+          return;
+        }
+      }
       await this.host.request('/schedules/update', payload, this.host.scheduleEndpoint(computer));
+      if (manual && payload.requestId) await this.clearManualRun(payload.requestId);
       this.scheduleMutation += 1;
       const current = this.scheduleWatches.find((watch: ScheduleWatch): boolean => watch.address === computer.address);
       this.setScheduleWatch(computer.address, current?.source ?? '', true);
       this.queueScheduleSync(true);
+      if (explicitId) this.host.refreshComputers?.();
       if (generation !== this.scheduleComputerGeneration) return;
       if (editing) this.state.schedulePage = '';
       if (operation === 'run') this.host.getUIContext().getPromptAction().showToast({ message: '已提交到电脑运行' });
-      await this.loadScheduleJobs();
+      if (!explicitId) await this.loadScheduleJobs();
     } catch (error) {
+      const rejected = error instanceof BridgeFailure && error.status >= 400 && error.status < 500 &&
+        error.status !== 401 && error.status !== 408 && error.status !== 429 && error.message !== 'desktop_handoff_unconfirmed' && error.message !== 'schedule_source_changed';
+      if (manual && rejected && payload.requestId) await this.clearManualRun(payload.requestId);
+      if (explicitId || manual) this.host.refreshComputers?.();
       if (generation === this.scheduleComputerGeneration) {
-        const message = this.scheduleFailure(error as Error);
+        const message = manual && !rejected ? '运行结果待确认，重连后将检查这次提交。' : this.scheduleFailure(error as Error);
         if (editing) this.state.scheduleError = message;
         else this.host.getUIContext().getPromptAction().showToast({ message: message });
       }
     } finally {
-      if (generation === this.scheduleComputerGeneration) this.state.scheduleSaving = false;
+      this.state.savingComputers = this.state.savingComputers.filter((id: string): boolean => id !== computerId);
+      if ((editing || !explicitId) && generation === this.scheduleComputerGeneration) this.state.scheduleSaving = false;
     }
   }
 }

@@ -158,10 +158,11 @@ struct SessionWindow {
       historyCursor: this.session.historyCursor,
       idle: this.session.idle,
       keyboardHeight: 0,
-      liveText: this.session.liveText,
-      liveThinking: this.session.liveThinking,
+      liveText: this.session.liveText || (!this.session.liveThinking ? this.session.pendingFinal?.text ?? '' : ''),
+      liveThinking: this.session.liveThinking || (!this.session.liveText ? this.session.pendingFinal?.thinking ?? '' : ''),
       liveThinkingOpen: this.session.liveThinkingOpen!!,
       liveTools: this.session.liveTools,
+      queued: this.session.queued,
       loadHistory: (): Promise<void> => this.model?.stream.loadHistory() ?? Promise.resolve(),
       loadHistoryImage: (_id: string, message: string, index: number, tool: string): Promise<string> =>
         this.model?.historyImage(message, index, tool) ?? Promise.reject(new Error('image_not_found')),

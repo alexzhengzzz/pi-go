@@ -1,4 +1,12 @@
 import { ChatImage } from './ChatImage';
+import {
+  ActionDraftItem,
+  ActionTaskDraft,
+  isTaskDraftLanguage,
+  parseActionTaskDraft,
+  quadrantColorHex,
+  quadrantTintHex,
+} from './ActionTasks';
 
 const TABLE_COLUMN_WIDTH = 144;
 
@@ -50,6 +58,7 @@ function tableCells(line: string): string[] {
 
 export function replySpeechText(source: string): string {
   return contentBlocks(source).map((block: ContentBlock): string => {
+    if (block.kind === 'code' && isTaskDraftLanguage(block.language)) return '';
     if (block.kind === 'code') return block.text;
     if (block.rows) {
       return block.rows.map((row: string[]): string =>
@@ -161,12 +170,55 @@ export struct ChatContent {
   @Param codeHeaderBg: string = '';
   @Param codeRadius: number = 12;
   @Param allowLandscape: boolean = false;
+  @Param darkMode: boolean = false;
   @Local private contentWidth: number = 0;
   @Event loadImage: (target: string) => Promise<string> = async (): Promise<string> => '';
   @Event openImage: (source: string, label: string) => void = () => {};
   @Event openLink: (target: string) => void = () => {};
   @Event openLandscape: (source: string) => void = () => {};
   @Event copyCode?: (value: string) => void;
+  @Event openTaskDraft?: (rawJson: string) => void;
+
+  @Builder
+  taskDraftCard(draft: ActionTaskDraft, rawJson: string) {
+    Column({ space: 10 }) {
+      Row({ space: 8 }) {
+        Text(draft.title).fontSize(15).fontWeight(FontWeight.Bold)
+          .fontColor($r('app.color.pigo_text')).layoutWeight(1).maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(`${draft.items.length} 条待办`).fontSize(12).fontWeight(FontWeight.Medium)
+          .fontColor(this.accent)
+      }.width('100%').alignItems(VerticalAlign.Center)
+
+      Column({ space: 6 }) {
+        ForEach(draft.items.slice(0, 4), (item: ActionDraftItem) => {
+          Row({ space: 6 }) {
+            Text(item.quadrant).fontSize(10).fontWeight(FontWeight.Bold)
+              .fontColor(quadrantColorHex(item.quadrant))
+              .backgroundColor(quadrantTintHex(item.quadrant, this.darkMode))
+              .padding({ left: 6, right: 6, top: 2, bottom: 2 }).borderRadius(5)
+            Text(item.title).fontSize(13).fontColor($r('app.color.pigo_text'))
+              .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+            Text(item.owner).fontSize(11).fontColor($r('app.color.pigo_muted')).maxLines(1)
+          }.width('100%').alignItems(VerticalAlign.Center)
+        }, (item: ActionDraftItem) => item.localId)
+        if (draft.items.length > 4) {
+          Text(`还有 ${draft.items.length - 4} 条事项...`).fontSize(12).fontColor($r('app.color.pigo_muted'))
+        }
+      }.width('100%')
+
+      if (this.openTaskDraft) {
+        Button(`编辑并落盘 (${draft.items.length} 条)`, { type: ButtonType.Normal })
+          .width('100%').height(38).borderRadius(10)
+          .fontSize(14).fontWeight(FontWeight.Bold)
+          .fontColor(Color.White).backgroundColor(this.accent)
+          .onClick(() => { this.openTaskDraft?.(rawJson); })
+      }
+    }.width('100%').padding(12).alignItems(HorizontalAlign.Start)
+      .backgroundColor(this.codeBg || $r('app.color.pigo_panel'))
+      .borderRadius(this.codeRadius)
+      .border({ width: 1, radius: this.codeRadius, color: this.codeBorder || $r('app.color.pigo_line') })
+  }
 
   @Builder
   inlineText(value: string, heading: boolean, tableCell: boolean = false, headingLevel: number = 0) {
@@ -221,7 +273,17 @@ export struct ChatContent {
   build() {
     Column({ space: 12 }) {
       ForEach(contentBlocks(this.text), (block: ContentBlock) => {
-        if (block.kind === 'code') {
+        if (block.kind === 'code' && isTaskDraftLanguage(block.language)) {
+          if (parseActionTaskDraft(block.text)) {
+            this.taskDraftCard(parseActionTaskDraft(block.text)!, block.text)
+          } else {
+            Row({ space: 8 }) {
+              Text('正在整理行动事项草案...').fontSize(13).fontColor($r('app.color.pigo_muted'))
+            }.width('100%').padding(12).borderRadius(this.codeRadius)
+              .backgroundColor(this.codeBg || $r('app.color.pigo_panel'))
+              .border({ width: 1, radius: this.codeRadius, color: this.codeBorder || $r('app.color.pigo_line') })
+          }
+        } else if (block.kind === 'code') {
           Column() {
             if (block.language || this.copyCode) {
               Row() {

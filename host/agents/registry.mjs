@@ -6,6 +6,7 @@ import { promisify } from 'node:util';
 import { findSession as findPiSession, invalidateSessionCatalog, listSessions as listPiSessions } from '../daemon/catalog.mjs';
 import { archivedCodexSessionIds, codexHome, findCodexSession, invalidateCodexCatalog, listCodexSessions } from './codex/catalog.mjs';
 import { agyAuthed, archivedAgySessionIds, findAgySession, invalidateAgyCatalog, listAgySessions } from './agy/catalog.mjs';
+import { archivedDshSessionIds, dshAuthed, findDshSession, invalidateDshCatalog, listDshSessions } from './dsh/catalog.mjs';
 
 const run = promisify(execFile);
 
@@ -42,6 +43,16 @@ export const agentProviders = [
     invalidateCatalog: () => invalidateAgyCatalog(),
     archivedSessionIds: (ids) => archivedAgySessionIds(ids).catch(() => new Set()),
     archiveBehavior: 'mark',
+  },
+  {
+    id: 'dsh',
+    label: 'DSH',
+    findSession: (cwd, id) => findDshSession(cwd, id),
+    listSessions: async (cwd, refresh = false) => (await listDshSessions(cwd, refresh).catch(() => []))
+      .map(({ id, name, modified }) => ({ agent: 'dsh', id, name, modified })),
+    invalidateCatalog: () => invalidateDshCatalog(),
+    archivedSessionIds: () => archivedDshSessionIds(),
+    archiveBehavior: 'drop',
   },
 ];
 
@@ -84,16 +95,19 @@ export async function detectAgents(force = false) {
   const piBin = process.env.PIGO_PI_BIN || 'pi';
   const codexBin = process.env.PIGO_CODEX_BIN || 'codex';
   const agyBin = process.env.PIGO_AGY_BIN || 'agy';
-  const [piVersion, codexVersion, agyVersion] = await Promise.all([
+  const dshBin = process.env.PIGO_DSH_BIN || 'dsh';
+  const [piVersion, codexVersion, agyVersion, dshVersion] = await Promise.all([
     run(piBin, ['--version'], { timeout: 3000 }).then(({ stdout }) => stdout.trim().split('\n')[0]).catch(() => undefined),
     run(codexBin, ['--version'], { timeout: 3000 }).then(({ stdout }) => stdout.trim().split('\n')[0]).catch(() => undefined),
     run(agyBin, ['--version'], { timeout: 3000 }).then(({ stdout }) => stdout.trim().split('\n')[0]).catch(() => undefined),
+    run(dshBin, ['--version'], { timeout: 3000 }).then(({ stdout }) => stdout.trim().split('\n')[0]).catch(() => undefined),
   ]);
   const codexAuthed = Boolean(process.env.OPENAI_API_KEY) || existsSync(join(codexHome(), 'auth.json')) || existsSync(join(codexHome(), 'config.toml'));
   cachedStatus = [
     { id: 'pi', label: 'Pi', installed: Boolean(piVersion), version: piVersion, authed: true },
     { id: 'codex', label: 'Codex', installed: Boolean(codexVersion), version: codexVersion, authed: codexAuthed },
     { id: 'agy', label: 'Antigravity', installed: Boolean(agyVersion), version: agyVersion, authed: agyAuthed() },
+    { id: 'dsh', label: 'DSH', installed: Boolean(dshVersion), version: dshVersion, authed: dshAuthed() },
   ];
   cachedAt = Date.now();
   return cachedStatus;

@@ -6,6 +6,7 @@ import { InboxRun, runStatus } from '../RunResults';
 import { headerSymbol } from './HeaderSymbol';
 import { runStatusMark } from './RunStatusMark';
 import { canvasFadeStops } from '../Appearance';
+import { ComputerGroup, computerGroups, computerGroupTitle } from '../ComputerGroups';
 import { pagePushTransition, subPageTransition } from './PageTransitions';
 
 @Extend(Button)
@@ -31,7 +32,9 @@ export struct ScheduleOverlay {
 
   private historyRuns(): RunMessage[] {
     return this.store.scheduleController.state.scheduleMessages.filter((message: RunMessage): boolean =>
-      isCurrentScheduleComputer(this.store.computers, this.store.base, message));
+      this.store.scheduleController.state.scheduleHistoryComputer ?
+        this.store.computerOwnsAddress(this.store.scheduleController.state.scheduleHistoryComputer, message.address) :
+        isCurrentScheduleComputer(this.store.computers, this.store.base, message));
   }
 
   private selectableRunKeys(): string[] {
@@ -47,13 +50,13 @@ export struct ScheduleOverlay {
     return keys.length > 0 && keys.every((key: string): boolean => this.selectedRunKeys.includes(key));
   }
 
-  @Monitor('schedulePage')
+  @Monitor('store.scheduleController.state.schedulePage')
   private resetRunSelection(): void {
     this.selectingRuns = false;
     this.selectedRunKeys = [];
   }
 
-  @Monitor('base')
+  @Monitor('store.base', 'store.scheduleController.state.scheduleHistoryComputer')
   private onHistoryComputerChanged(): void {
     if (this.store.scheduleController.state.schedulePage === 'history') this.resetRunSelection();
   }
@@ -72,7 +75,7 @@ export struct ScheduleOverlay {
     try {
       const result = await this.getUIContext().getPromptAction().showDialog({
         title: '删除运行记录',
-        message: `从当前电脑删除选中的 ${messages.length} 条运行记录？`,
+        message: `从来源电脑删除选中的 ${messages.length} 条运行记录？`,
         buttons: [{ text: '取消', color: $r('app.color.pigo_text') }, { text: '删除', color: $r('app.color.pigo_error') }]
       });
       if (result.index === 1 && this.store.scheduleController.state.schedulePage === 'history' && this.store.base === computer &&
@@ -145,9 +148,10 @@ export struct ScheduleOverlay {
               Column({ space: 12 }) {
                 if (this.store.scheduleController.state.scheduleError) Text(this.store.scheduleController.state.scheduleError).fontSize(14).fontColor($r('app.color.pigo_error'))
                 this.scheduleEditor()
-              }.width('100%').alignItems(HorizontalAlign.Start)
-                .padding({ left: 16, right: 16, top: this.store.statusBarHeight + this.store.headerHeight() + 14, bottom: 16 })
-            }.width('100%').height('100%').align(Alignment.TopStart).scrollBar(BarState.Off)
+              }.width('100%').constraintSize({ maxWidth: 680 }).alignItems(HorizontalAlign.Start)
+                .padding({ left: 16, right: 16, top: this.store.statusBarHeight + this.store.headerHeight() + 14,
+                  bottom: this.store.bottomPad() + 16 })
+            }.width('100%').height('100%').align(Alignment.Top).scrollBar(BarState.Off)
               .transition(subPageTransition())
           }
         }.layoutWeight(1).width('100%')
@@ -279,16 +283,26 @@ export struct ScheduleOverlay {
 
   private sourceAgentMenu(source: string): MenuElement[] {
     const items: MenuElement[] = [
-      { value: '自动（跟随当前）', action: () => { this.store.runCenter.setAlertSourceAgent(source, ''); } }
+      { value: '自动（跟随当前）', action: () => { this.store.runCenter.setAlertSourceAgent(source, '', this.store.scheduleController.state.scheduleAlertComputer); } }
     ];
-    const known = this.store.agents.length ? this.store.agents.map((item) => item.id) : ['pi', 'codex', 'agy'];
+    const known = this.store.agents.length ? this.store.agents.map((item) => item.id) : ['pi', 'codex', 'agy', 'dsh'];
     for (const id of known) {
       items.push({
         value: this.agentDisplayLabel(id),
-        action: () => { this.store.runCenter.setAlertSourceAgent(source, id); }
+        action: () => { this.store.runCenter.setAlertSourceAgent(source, id, this.store.scheduleController.state.scheduleAlertComputer); }
       });
     }
     return items;
+  }
+
+  private sourceAlerts(source: string): InboxRun[] {
+    return this.store.runCenter.alertsForSource(source, this.store.scheduleController.state.scheduleAlertComputer);
+  }
+
+  private sourceComputerTitle(): string {
+    const computerId = this.store.scheduleController.state.scheduleAlertComputer;
+    const group = computerGroups(this.store.computers).find((item: ComputerGroup): boolean => item.id === computerId);
+    return group ? computerGroupTitle(group) : '来源设备已移除';
   }
 
   @Builder
@@ -296,15 +310,18 @@ export struct ScheduleOverlay {
     List({ space: 10 }) {
       ListItem() {
         Column({ space: 12 }) {
+          Text(`来源设备 · ${this.sourceComputerTitle()}`)
+            .fontSize(13).fontColor($r('app.color.pigo_muted')).width('100%').maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
           Row({ space: 12 }) {
             Column({ space: 3 }) {
               Text('静音此提醒源').fontSize(15).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text'))
-              Text('静音后不在「动态」流展示，也不再触发手表和后台提醒').fontSize(12).fontColor($r('app.color.pigo_muted'))
+              Text('静音后隐藏此来源的动态和系统推送').fontSize(12).fontColor($r('app.color.pigo_muted'))
             }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-            Toggle({ type: ToggleType.Switch, isOn: this.store.runCenter.isAlertSourceMuted(source) })
+            Toggle({ type: ToggleType.Switch, isOn: this.store.runCenter.isAlertSourceMuted(source, this.store.scheduleController.state.scheduleAlertComputer) })
               .id(`source-mute-${source}`).selectedColor(this.store.accent())
               .accessibilityText(`静音 ${source}`)
-              .onChange((muted: boolean) => { this.store.runCenter.setAlertSourceMuted(source, muted); })
+              .onChange((muted: boolean) => { this.store.runCenter.setAlertSourceMuted(source, muted, this.store.scheduleController.state.scheduleAlertComputer); })
           }.width('100%')
           Divider().color($r('app.color.pigo_line'))
           Row({ space: 12 }) {
@@ -314,7 +331,7 @@ export struct ScheduleOverlay {
             }.layoutWeight(1).alignItems(HorizontalAlign.Start)
             Button({ type: ButtonType.Normal }) {
               Row({ space: 6 }) {
-                Text(this.agentDisplayLabel(this.store.runCenter.alertSourceDefaultAgent(source)))
+                Text(this.agentDisplayLabel(this.store.runCenter.alertSourceDefaultAgent(source, this.store.scheduleController.state.scheduleAlertComputer)))
                   .fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.store.accent())
                 SymbolGlyph($r('sys.symbol.chevron_down')).fontSize(12).fontColor([this.store.accent()])
               }.padding({ left: 10, right: 10 })
@@ -325,17 +342,17 @@ export struct ScheduleOverlay {
         }.width('100%').padding(14).attributeModifier(themedCardSurface(this.store.darkMode, this.store.themeId))
       }
       ListItem() {
-        Text(`历史记录（${this.store.runCenter.alertsForSource(source).length}）`)
+        Text(`历史记录（${this.sourceAlerts(source).length}）`)
           .fontSize(13).fontWeight(FontWeight.Bold).fontColor($r('app.color.pigo_muted'))
           .padding({ left: 4, top: 6 })
       }
-      if (!this.store.runCenter.alertsForSource(source).length) {
+      if (!this.sourceAlerts(source).length) {
         ListItem() {
           Text('暂无来自该来源的历史提醒').fontSize(14).fontColor($r('app.color.pigo_muted'))
             .padding({ left: 4, top: 6 })
         }
       }
-      ForEach(this.store.runCenter.alertsForSource(source), (row: InboxRun) => {
+      ForEach(this.sourceAlerts(source), (row: InboxRun) => {
         ListItem() {
           Button({ type: ButtonType.Normal }) {
             Row({ space: 12 }) {
@@ -369,6 +386,13 @@ export struct ScheduleOverlay {
       .padding({ left: 16, right: 16 })
   }
 
+  private historyComputerTitle(): string {
+    const computerId = this.store.scheduleController.state.scheduleHistoryComputer;
+    if (!computerId) return this.store.computerTitle();
+    const group = computerGroups(this.store.computers).find((item: ComputerGroup): boolean => item.id === computerId);
+    return group ? computerGroupTitle(group) : '来源设备已移除';
+  }
+
   @Builder
   scheduleHistoryList() {
     List({ space: 12 }) {
@@ -378,7 +402,7 @@ export struct ScheduleOverlay {
         }
       }
       ListItem() {
-        this.selectableRunSection(this.store.computerTitle())
+        this.selectableRunSection(this.historyComputerTitle())
       }
       if (!this.historyRuns().length) {
         ListItem() {
@@ -409,21 +433,38 @@ export struct ScheduleOverlay {
 
   @Builder
   scheduleEditor() {
-    Column({ space: 12 }) {
+    Column({ space: 14 }) {
+      this.scheduleTaskFields()
+      this.scheduleTimingFields()
+      Button((this.store.scheduleController.state.scheduleSaving || this.store.runCenter.state.inboxCleaning) ? '等待电脑确认…' : '保存到电脑').chatAction().id('schedule-save')
+        .width('100%').height(46)
+        .backgroundColor(this.store.accent()).fontColor(this.store.accentForeground())
+        .enabled(!(this.store.scheduleController.state.scheduleSaving || this.store.runCenter.state.inboxCleaning)).onClick(() => {
+          void this.store.scheduleController.updateSchedule(this.store.scheduleController.state.scheduleEditing ? 'edit' : 'create', this.store.scheduleController.state.scheduleEditing);
+        })
+    }.width('100%').alignItems(HorizontalAlign.Start)
+  }
+
+  @Builder
+  scheduleTaskFields() {
+    Column({ space: 10 }) {
+      Text('任务内容').fontSize(16).fontWeight(FontWeight.Bold).fontColor($r('app.color.pigo_text'))
+      Text(`执行电脑 · ${this.store.scheduleEditorComputerName()}`).fontSize(13).fontColor($r('app.color.pigo_muted'))
+        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       Text('工作区').fontSize(13).fontColor($r('app.color.pigo_muted'))
       Button({ type: ButtonType.Normal }) {
         Row({ space: 8 }) {
           SymbolGlyph($r('sys.symbol.folder')).fontSize(17).fontColor([this.store.accent()])
-          Text(this.store.scheduleController.state.scheduleCwd ? workspaceName(this.store.workspaces, this.store.scheduleController.state.scheduleCwd) : '选择已共享工作区')
+          Text(this.store.scheduleController.state.scheduleCwd ? workspaceName(this.store.scheduleEditorWorkspaces(), this.store.scheduleController.state.scheduleCwd) : '选择已共享工作区')
             .fontSize(15).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text'))
             .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           SymbolGlyph($r('sys.symbol.chevron_down')).fontSize(14).fontColor([$r('app.color.pigo_muted')])
         }.width('100%').padding({ left: 14, right: 14 })
       }.width('100%').height(44).padding(0).borderRadius(12)
         .backgroundColor($r('app.color.pigo_control'))
-        .enabled(!this.store.scheduleController.state.scheduleEditing && this.store.projects.length > 0)
-        .bindMenu(this.store.projects.map((cwd: string): MenuElement => ({
-          value: workspaceName(this.store.workspaces, cwd), action: () => { this.store.scheduleController.state.scheduleCwd = cwd; }
+        .enabled(!this.store.scheduleController.state.scheduleEditing && this.store.scheduleEditorWorkspaces().length > 0)
+        .bindMenu(this.store.scheduleEditorWorkspaces().map((workspace): MenuElement => ({
+          value: workspace.name || workspace.cwd, action: () => { this.store.scheduleController.state.scheduleCwd = workspace.cwd; }
         })))
       Text('名称').fontSize(13).fontColor($r('app.color.pigo_muted'))
       TextInput({ text: this.store.scheduleController.state.scheduleName, placeholder: '例如 每日汇总' }).id('schedule-name').maxLength(80)
@@ -435,10 +476,18 @@ export struct ScheduleOverlay {
         .backgroundColor($r('app.color.pigo_control')).fontColor($r('app.color.pigo_text'))
         .placeholderColor($r('app.color.pigo_muted'))
         .onChange((value: string) => { this.store.scheduleController.state.schedulePrompt = value; })
+    }.width('100%').alignItems(HorizontalAlign.Start).padding(14)
+      .attributeModifier(themedCardSurface(this.store.darkMode, this.store.themeId))
+  }
+
+  @Builder
+  scheduleTimingFields() {
+    Column({ space: 10 }) {
+      Text('执行时间').fontSize(16).fontWeight(FontWeight.Bold).fontColor($r('app.color.pigo_text'))
       Row({ space: 4 }) {
         ForEach(['once', 'daily', 'interval'], (kind: string) => {
           Button(kind === 'once' ? '指定时间' : kind === 'daily' ? '每天' : '固定间隔', { type: ButtonType.Normal }).chatAction()
-            .id(`schedule-kind-${kind}`).layoutWeight(1).height(38).borderRadius(10)
+            .id(`schedule-kind-${kind}`).layoutWeight(1).height(44).padding({ left: 4, right: 4 }).borderRadius(10)
             .accessibilitySelected(this.store.scheduleController.state.scheduleKind === kind)
             .backgroundColor(this.store.scheduleController.state.scheduleKind === kind ? this.store.accent() : Color.Transparent)
             .fontColor(this.store.scheduleController.state.scheduleKind === kind ? this.store.accentForeground() : $r('app.color.pigo_muted'))
@@ -450,7 +499,7 @@ export struct ScheduleOverlay {
         }, (kind: string) => kind)
       }.width('100%').padding(4).borderRadius(14).backgroundColor($r('app.color.pigo_control'))
       Text(this.store.scheduleController.state.scheduleKind === 'once' ? '执行时间（手机时区）' : this.store.scheduleController.state.scheduleKind === 'daily' ?
-        `每天执行时间（${this.store.scheduleController.state.scheduleZone || '电脑时区'}）` : '每隔多少分钟执行')
+        `每天执行时间（${this.store.scheduleController.state.scheduleEditorTimezone || '电脑时区'}）` : '每隔多少分钟执行')
         .fontSize(13).fontColor($r('app.color.pigo_muted'))
       Row({ space: 8 }) {
         TextInput({ text: this.store.scheduleController.state.scheduleWhen, placeholder: this.store.scheduleController.state.scheduleKind === 'once' ? 'YYYY-MM-DD HH:mm' :
@@ -468,18 +517,14 @@ export struct ScheduleOverlay {
             .onClick(() => { this.store.openScheduleTimePicker(); })
         }
       }.width('100%')
-      Text('错过后可补跑的分钟数，0 表示跳过').fontSize(13).fontColor($r('app.color.pigo_muted'))
+      Text('补跑窗口（分钟）').fontSize(13).fontColor($r('app.color.pigo_muted'))
       TextInput({ text: this.store.scheduleController.state.scheduleCatchUp, placeholder: '0' }).type(InputType.Number).maxLength(4)
         .backgroundColor($r('app.color.pigo_control')).fontColor($r('app.color.pigo_text'))
         .placeholderColor($r('app.color.pigo_muted'))
         .onChange((value: string) => { this.store.scheduleController.state.scheduleCatchUp = value; })
-      Button((this.store.scheduleController.state.scheduleSaving || this.store.runCenter.state.inboxCleaning) ? '等待电脑确认…' : '保存到电脑').chatAction().id('schedule-save')
-        .width('100%').height(46)
-        .backgroundColor(this.store.accent()).fontColor(this.store.accentForeground())
-        .enabled(!(this.store.scheduleController.state.scheduleSaving || this.store.runCenter.state.inboxCleaning)).onClick(() => {
-          void this.store.scheduleController.updateSchedule(this.store.scheduleController.state.scheduleEditing ? 'edit' : 'create', this.store.scheduleController.state.scheduleEditing);
-        })
-    }.width('100%').alignItems(HorizontalAlign.Start)
+      Text('填 0 时跳过所有错过的运行。').fontSize(12).fontColor($r('app.color.pigo_muted'))
+    }.width('100%').alignItems(HorizontalAlign.Start).padding(14)
+      .attributeModifier(themedCardSurface(this.store.darkMode, this.store.themeId))
   }
 
   @Builder

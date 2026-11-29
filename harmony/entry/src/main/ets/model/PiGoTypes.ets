@@ -220,11 +220,6 @@ export interface RunningRow {
   started?: boolean;
 }
 
-export interface RunNotice {
-  title: string;
-  stopped: boolean;
-}
-
 export interface WorkspaceRow {
   cwd: string;
   name: string;
@@ -237,8 +232,61 @@ export interface WorkspaceAction {
   mode: string;
 }
 
+export interface TaskWireItem {
+  id: string;
+  title: string;
+  plan?: string;
+  owner?: string;
+  quadrant?: string;
+  dueAt?: string;
+  remindAt?: string;
+  addToCalendar?: boolean;
+  calendarEventId?: string;
+  calendarSynced?: boolean;
+  status?: string;
+  sourceSessionId?: string;
+  cwd?: string;
+  createdAt?: number;
+  updatedAt?: number;
+  completedAt?: number;
+}
+
+export interface TaskCommitItem {
+  id?: string;
+  title: string;
+  plan: string;
+  owner: string;
+  quadrant: string;
+  dueAt: string;
+  remindAt: string;
+  addToCalendar: boolean;
+}
+
+export interface TaskPatch {
+  title?: string;
+  plan?: string;
+  owner?: string;
+  quadrant?: string;
+  dueAt?: string;
+  remindAt?: string;
+  addToCalendar?: boolean;
+  calendarEventId?: string;
+  calendarSynced?: boolean;
+  status?: string;
+}
+
 export interface BridgeReply {
+  name?: string;
+  closed?: boolean;
   actions?: WorkspaceAction[];
+  tasks?: TaskWireItem[];
+  task?: TaskWireItem;
+  ownersByCwd?: Record<string, string[]>;
+  nextTaskCursor?: string;
+  taskCommand?: string;
+  committedCount?: number;
+  boardPending?: boolean;
+  deleted?: boolean;
   runEvents?: RunEvent[];
   pushAvailable?: boolean;
   pushError?: string;
@@ -247,6 +295,7 @@ export interface BridgeReply {
   jobs?: ScheduleJob[];
   runs?: ScheduleRun[];
   activeRuns?: ScheduleRun[];
+  manualRunReceipts?: string[];
   timezone?: string;
   cursor?: SyncCursor;
   historyLeaf?: string | null;
@@ -268,6 +317,7 @@ export interface BridgeReply {
   deletedSessionId?: string;
   desktopHandoff?: boolean; // Bridge field for daemon availability.
   canCreateWorkspace?: boolean;
+  canRecallWorkspace?: boolean;
   cwd?: string;
   projects?: string[];
   workspaces?: WorkspaceRow[];
@@ -302,9 +352,11 @@ export interface Payload {
   agent?: string;
   enabled?: boolean;
   device?: string;
+  mutedSources?: string[];
   token?: string;
   includeJobs?: boolean;
   knownRuns?: string[];
+  pendingManualRuns?: string[];
   source?: string;
   offset?: number;
   operation?: string;
@@ -335,6 +387,10 @@ export interface Payload {
   ticket?: string;
   cwd?: string;
   id?: string;
+  items?: TaskCommitItem[];
+  patch?: TaskPatch;
+  sourceSessionId?: string;
+  taskCursor?: string;
   messageId?: string;
   requestId?: string;
   text?: string;

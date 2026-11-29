@@ -4,6 +4,8 @@ import { headerSymbol } from './HeaderSymbol';
 import { SIDEBAR_VIEWS, workspaceName } from '../model/SessionStore';
 import { SessionRow, SidebarRow, PendingInteraction, RunningRow, WorkspaceRow } from '../model/PiGoTypes';
 import { SHORT_WINDOW_HEIGHT } from '../model/PiGoConstants';
+import { ComputerGroup, computerGroupTitle } from '../ComputerGroups';
+import { ComputerSectionHeading } from './ComputerSectionHeading';
 import { SidebarRows } from '../model/SidebarRows';
 
 @Extend(Button)
@@ -32,9 +34,14 @@ export struct SessionSidebar {
         if (!this.store.dockedSessions()) {
           SymbolGlyph($r('sys.symbol.computer')).fontSize(21).fontColor([this.store.accent()])
         }
-        Text(this.store.computerTitle()).fontSize(this.store.compactSessionPane() ? 14 : this.store.dockedSessions() ? 17 : 19)
+        Text(this.groupedWorkspaces() ? '工作区' : this.store.computerTitle()).fontSize(this.store.compactSessionPane() ? 14 : this.store.dockedSessions() ? 17 : 19)
           .fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text'))
-          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
+        if (!this.groupedWorkspaces()) {
+          Blank().width(6).height(6).borderRadius(3)
+            .backgroundColor(this.store.session.reachable ? $r('app.color.pigo_success') : $r('app.color.pigo_warning'))
+            .accessibilityText(this.store.session.reachable ? '电脑已连接' : '电脑离线')
+        }
       }.layoutWeight(1).height(44)
       if (!this.store.dockedSessions()) {
         Button({ type: ButtonType.Normal }) {
@@ -63,8 +70,9 @@ export struct SessionSidebar {
             }.justifyContent(FlexAlign.Center).width('100%')
           }.id('drawer-new-task').width('100%').height(44).padding(0).borderRadius(14)
             .backgroundColor(this.store.accent())
-            .enabled(this.store.session.reachable && !this.store.session.busy && !this.store.session.openingSession && this.store.hostAvailable &&
-              (this.store.projects.length > 0 || this.store.canCreateWorkspace))
+            .enabled(!this.store.session.busy && !this.store.session.openingSession &&
+              ((this.store.session.reachable && this.store.hostAvailable && (this.store.projects.length > 0 || this.store.canCreateWorkspace)) ||
+                this.store.canOpenWorkspaceRecall()))
             .onClick(() => { this.store.openNewSession(); })
         } else {
           Button({ type: ButtonType.Normal }) {
@@ -74,11 +82,12 @@ export struct SessionSidebar {
             }.justifyContent(FlexAlign.Center).width('100%')
           }.id('drawer-new-task').width('100%').height(44).padding(0)
             .attributeModifier(glassCardSurface(this.store.darkMode, 14))
-            .enabled(this.store.session.reachable && !this.store.session.busy && !this.store.session.openingSession && this.store.hostAvailable &&
-              (this.store.projects.length > 0 || this.store.canCreateWorkspace))
+            .enabled(!this.store.session.busy && !this.store.session.openingSession &&
+              ((this.store.session.reachable && this.store.hostAvailable && (this.store.projects.length > 0 || this.store.canCreateWorkspace)) ||
+                this.store.canOpenWorkspaceRecall()))
             .onClick(() => { this.store.openNewSession(); })
         }
-        if (!this.store.session.reachable) this.offlineNotice(true, this.store.compactSessionPane())
+        if (!this.store.session.reachable && !this.groupedWorkspaces()) this.offlineNotice(true, this.store.compactSessionPane())
         Row({ space: 4 }) {
           ForEach(SIDEBAR_VIEWS, (view: string) => {
             Button({ type: ButtonType.Normal }) {
@@ -88,23 +97,18 @@ export struct SessionSidebar {
             }.id(`session-view-${view}`).layoutWeight(1)
               .height(34).padding(0).borderRadius(10)
               .backgroundColor(this.store.sessionView === view ? this.store.accent() : Color.Transparent)
-              .accessibilitySelected(this.store.sessionView === view).enabled(!this.store.session.busy && !this.store.sessionLoading && this.store.session.reachable)
+              .accessibilitySelected(this.store.sessionView === view).enabled(!this.store.session.busy && !this.store.sessionLoading &&
+                (this.store.session.reachable || (view === 'all' && !!this.store.residentComputerId)))
               .onClick(() => { this.store.selectSessionView(view); })
           }, (view: string) => view)
         }.width('100%').padding(4).attributeModifier(glassCardSurface(this.store.darkMode, 14))
-        if (this.store.sessionLoading && (!this.store.sessionCatalogLoaded || this.store.loadedView !== this.store.sessionView)) {
+        if (!this.groupedWorkspaces() && this.store.sessionLoading && (!this.store.sessionCatalogLoaded || this.store.loadedView !== this.store.sessionView)) {
           Text('正在加载任务…').fontSize(13).fontColor($r('app.color.pigo_muted')).width('100%')
-        } else if (this.store.sessionCatalogFailed) {
+        } else if (!this.groupedWorkspaces() && this.store.sessionCatalogFailed) {
           Button('任务加载失败，重试').chatAction().id('session-retry').width('100%').height(38)
             .enabled(this.store.session.reachable && !this.store.session.busy && !this.store.session.openingSession).onClick(() => { void (() => this.store.session.reachable ? this.store.loadSessions(false, true) : Promise.resolve())(); })
         }
         this.sessionLibrary()
-        Row({ space: 6 }) {
-          Blank().width(6).height(6).borderRadius(3)
-            .backgroundColor(this.store.session.reachable ? $r('app.color.pigo_success') : $r('app.color.pigo_warning'))
-          Text(this.store.base.split('://')[1] || '').id('active-computer').fontSize(11).fontColor($r('app.color.pigo_muted'))
-            .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-        }.width('100%').padding({ left: this.store.compactSessionPane() ? 4 : 10 })
       }.width('100%').height('100%')
         .padding({
           left: this.store.compactSessionPane() ? 8 : 12,
@@ -220,11 +224,11 @@ export struct SessionSidebar {
         this.store.accentTint() : session.id === this.store.session.currentId ? $r('app.color.pigo_selected') : Color.Transparent)
   }
   @Builder
-  spaceMenu(path: string, epoch: number) {
+  spaceMenu(path: string, epoch: number, computerId: string = '') {
     Menu() {
-      if (this.store.projects.includes(path)) {
+      if (computerId || this.store.projects.includes(path)) {
         MenuItem({ content: '移除空间' }).id('space-remove').contentFontColor($r('app.color.pigo_error'))
-          .onClick(() => { this.store.confirmCloseSpace(path, epoch); })
+          .onClick(() => { this.store.confirmCloseSpace(path, epoch, computerId); })
       }
     }
   }
@@ -251,10 +255,98 @@ export struct SessionSidebar {
         .onClick(() => { this.store.openNewSession(path); })
     }.width('100%').padding({ left: this.store.compactSessionPane() ? 4 : 8 })
   }
+  private groupedWorkspaces(): boolean {
+    return !!this.store.residentComputerId && this.store.sessionView === 'all';
+  }
+
+  @Builder
+  computerWorkspaces(group: ComputerGroup) {
+    Column({ space: 5 }) {
+      Row({ space: 6 }) {
+        Column() {
+          ComputerSectionHeading({ title: computerGroupTitle(group), resident: group.id === this.store.residentComputerId,
+            connected: this.store.computerSnapshot(group.id)?.online === true,
+            status: this.store.computerStatus(group.id), accent: this.store.accent() })
+        }.layoutWeight(1)
+        if (this.store.computerSnapshot(group.id)?.online !== true) {
+          Button({ type: ButtonType.Normal }) {
+            headerSymbol($r('sys.symbol.arrow_clockwise'), this.store.accent(), 15)
+          }.width(32).height(34).padding(0).backgroundColor(Color.Transparent)
+            .accessibilityText('刷新电脑').onClick(() => { this.store.queueComputerRefresh(); })
+        }
+      }.width('100%')
+      ForEach(this.store.groupedWorkspaces(group.id), (workspace: WorkspaceRow) => {
+        Row({ space: 6 }) {
+          Button({ type: ButtonType.Normal }) {
+            Row({ space: 8 }) {
+              headerSymbol($r('sys.symbol.folder'), $r('app.color.pigo_muted'), 15)
+              Text(workspace.name || workspace.cwd).fontSize(14).fontColor($r('app.color.pigo_text'))
+                .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
+              SymbolGlyph($r('sys.symbol.chevron_down')).fontSize(12).fontColor([$r('app.color.pigo_muted')])
+                .rotate({ angle: this.store.groupedWorkspacePage(group.id, workspace.cwd)?.expanded ? 0 : -90 })
+            }.width('100%')
+          }.id(`computer-space-${group.id}-${workspace.cwd}`)
+            .layoutWeight(1).height(40).padding({ left: 5, right: 4 }).backgroundColor(Color.Transparent)
+            .accessibilityDescription(this.store.groupedWorkspacePage(group.id, workspace.cwd)?.expanded ? '已展开' : '已折叠')
+            .onClick(() => { this.store.toggleGroupedWorkspace(group.id, workspace.cwd); })
+            .bindContextMenu(this.spaceMenu(workspace.cwd, (() => this.store.session.epoch)(), group.id), ResponseType.LongPress, { placement: Placement.BottomLeft })
+          Button({ type: ButtonType.Normal }) {
+            headerSymbol($r('sys.symbol.plus'), this.store.accent(), 15)
+          }.width(34).height(34).padding(0).backgroundColor(Color.Transparent)
+            .accessibilityText(`在${workspace.name || workspace.cwd}新建任务`)
+            .enabled(this.store.computerSnapshot(group.id)?.online === true && !this.store.session.busy && !this.store.session.openingSession)
+            .onClick(() => { void this.store.createGroupedSession(group.id, workspace.cwd); })
+        }.width('100%')
+        if (this.store.groupedWorkspacePage(group.id, workspace.cwd)?.expanded) {
+          this.groupedSessionRows(group.id, workspace.cwd)
+        }
+      }, (workspace: WorkspaceRow): string => workspace.cwd)
+      if (this.store.computerSnapshot(group.id)?.online && !this.store.computerSnapshot(group.id)?.workspaces?.length) {
+        Text('暂无工作区').fontSize(12).fontColor($r('app.color.pigo_muted')).width('100%')
+      }
+    }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: 5, right: 5, top: 8, bottom: 8 })
+  }
+
+  @Builder
+  groupedSessionRows(id: string, path: string) {
+    Column({ space: 2 }) {
+      ForEach(this.store.groupedWorkspacePage(id, path)?.page.sessions ?? [], (row: SessionRow) => {
+        Button({ type: ButtonType.Normal }) {
+          Text(row.name === '(no messages)' ? '新任务' : row.name || '未命名任务')
+            .fontSize(13).fontColor($r('app.color.pigo_text')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+            .width('100%').textAlign(TextAlign.Start)
+        }.id(`computer-session-${id}-${row.id}`).width('100%').height(38)
+          .padding({ left: 6, right: 6 }).borderRadius(8).backgroundColor(Color.Transparent)
+          .enabled(this.store.computerSnapshot(id)?.online === true && !this.store.session.busy && !this.store.session.openingSession)
+          .onClick(() => { void this.store.openGroupedSession(id, row); })
+      }, (row: SessionRow): string => row.id)
+      if (this.store.groupedWorkspacePage(id, path)?.page.loading) {
+        Text('正在加载会话…').fontSize(12).fontColor($r('app.color.pigo_muted'))
+      } else if (this.store.computerSnapshot(id)?.online !== true) {
+        Text('电脑离线').fontSize(12).fontColor($r('app.color.pigo_muted'))
+      } else if (this.store.groupedWorkspacePage(id, path)?.page.failed ||
+        this.store.groupedWorkspacePage(id, path)?.page.nextCursor !== undefined) {
+        Button(this.store.groupedWorkspacePage(id, path)?.page.failed ? '重新加载' : '加载更多')
+          .height(34).fontSize(12).backgroundColor(Color.Transparent).fontColor(this.store.accent())
+          .onClick(() => { void this.store.loadGroupedWorkspace(id, path,
+            this.store.groupedWorkspacePage(id, path)?.page.nextCursor !== undefined); })
+      } else if (!this.store.groupedWorkspacePage(id, path)?.page.sessions.length) {
+        Text('暂无会话').fontSize(12).fontColor($r('app.color.pigo_muted'))
+      }
+    }.width('100%').alignItems(HorizontalAlign.Start).padding({ left: 27, bottom: 5 })
+  }
+
   @Builder
   sessionLibrary() {
     Refresh({ refreshing: this.refreshing!! }) {
       List({ scroller: this.store.library, space: 5 }) {
+        if (this.groupedWorkspaces()) {
+          ForEach(this.store.workbenchGroups(), (group: ComputerGroup) => {
+            ListItem() {
+              this.computerWorkspaces(group)
+            }
+          }, (group: ComputerGroup): string => group.id)
+        } else {
         if (!this.store.sessionLoading && !this.store.sessionCatalogFailed && this.store.loadedView === this.store.sessionView &&
           (this.store.sessionView === 'all' ? this.store.projects.length === 0 : this.store.sessions.length === 0)) {
           ListItem() {
@@ -278,18 +370,20 @@ export struct SessionSidebar {
             }
           }
         }, (row: SidebarRow): string => row.key)
+        }
       }.cachedCount(4).width('100%').height('100%').scrollBar(BarState.Off)
         .edgeEffect(EdgeEffect.Spring, { alwaysEnabled: true })
         .padding({ bottom: 20 })
-        .onAreaChange(() => { this.store.revealLibraryAnchor(); })
+        .onAreaChange(() => { if (!this.groupedWorkspaces()) this.store.revealLibraryAnchor(); })
     }
     .layoutWeight(1).width('100%')
-    .pullToRefresh(this.store.session.reachable && !this.store.session.busy && !this.store.session.openingSession && !this.store.sessionLoading)
+    .pullToRefresh((this.groupedWorkspaces() || this.store.session.reachable) && !this.store.session.busy && !this.store.session.openingSession && !this.store.sessionLoading)
     .onRefreshing(() => { void this.refreshLibrary(); })
   }
 
   private async refreshLibrary(): Promise<void> {
     try {
+      this.store.queueComputerRefresh();
       await (() => this.store.session.reachable ? this.store.loadSessions(false, true) : Promise.resolve())();
     } finally {
       this.refreshing = false;

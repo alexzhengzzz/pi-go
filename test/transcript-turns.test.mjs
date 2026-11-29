@@ -148,3 +148,19 @@ test('helper classifications work as expected', () => {
   assert.equal(toolActionTitle('bash'), '执行命令');
   assert.equal(lastNonEmptyLine('a\n  b  \n\n'), 'b');
 });
+
+test('the live summary keeps running tools and the latest progress note visible', () => {
+  const turns = buildTranscriptTurns([
+    { id: 'u1', role: 'user', text: '检查项目' },
+    { id: 'a1', role: 'assistant', text: '我先检查测试日志。\n然后定位失败的用例。' }
+  ], [
+    { id: 't1', name: 'bash', detail: 'npm test', state: 'run' },
+    { id: 't2', name: 'read', detail: 'a.md', state: 'ok' },
+    { id: 't3', name: 'read', detail: 'b.md', state: 'ok' }
+  ], '', '目前找到一个失败的测试。', false);
+
+  const turn = turns.at(-1);
+  assert.equal(turn.summary?.latestNote, '然后定位失败的用例。');
+  assert.deepEqual(turn.summary?.recentTools.map(({ tool }) => tool.id), ['t1', 't3']);
+  assert.equal(turn.liveText, '目前找到一个失败的测试。');
+});

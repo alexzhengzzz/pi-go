@@ -1,3 +1,4 @@
+import { SessionWorkspaceMode } from '../model/SessionActions';
 import { UIContext } from '@kit.ArkUI';
 import { windowAppUiState } from '../AppUiState';
 import { canvasFadeStops, themeStyle } from '../Appearance';
@@ -6,18 +7,19 @@ import { ChatImage } from '../ChatImage';
 import { markdownWorkspacePath } from '../ChatPaths';
 import { glassCardSurface, hasImmersiveMaterial, immersiveFloatingTabs, immersiveSheetMaterial, immersiveSurface } from '../Immersive';
 import { DiffLine, RunEvent, RunFile, RunScreenshot } from '../RunResults';
-import { RunMessage, ScheduleJob } from '../ScheduledRuns';
+import { ScheduleJob } from '../ScheduledRuns';
 import { ChatComposer } from '../components/ChatComposer';
-import { IncomingShareBanner, NewSessionDialog, NewSpaceDialog, PendingInteractionCard, ToolDetailsSheet } from '../components/ChatDialogs';
+import { IncomingShareBanner, NewSessionDialog, PendingInteractionCard, ToolDetailsSheet } from '../components/ChatDialogs';
 import { CommandPaletteCard, VoiceFeedbackOverlay } from '../components/ChatSubViews';
 import { ChatTranscript } from '../components/ChatTranscript';
 import { MarkdownTableReaderPage, TextFilePreviewPage, WorkspaceFileEditor } from '../components/FilePreviewPages';
 import { headerSymbol } from '../components/HeaderSymbol';
 import { InboxFeedPanel } from '../components/InboxFeedPanel';
+import { ActionDraftOverlay } from '../components/ActionDraftOverlay';
 import { bannerTransition, drawerSlideTransition, modalFadeTransition, pagePushTransition, subPageTransition } from '../components/PageTransitions';
 import { RunResultView } from '../components/RunResultView';
 import { ScheduleOverlay } from '../components/ScheduleOverlay';
-import { OfflineNotice, RunCompletionBanner, RunningSessionStrip, ScheduledRunBanner, SessionSettings } from '../components/SessionOverlays';
+import { OfflineNotice, RunningSessionStrip, SessionSettings } from '../components/SessionOverlays';
 import { SessionSidebar } from '../components/SessionSidebar';
 import { SettingsView } from '../components/SettingsView';
 import { TaskPanel } from '../components/TaskPanel';
@@ -25,7 +27,7 @@ import { SakuraGirlHitZone, ThemeBackdrop } from '../components/ThemeBackdrop';
 import { WorkspaceFiles } from '../components/WorkspaceFiles';
 import { SHORT_WINDOW_HEIGHT } from '../model/PiGoConstants';
 import { PiGoPageStore } from '../model/PiGoPageStore';
-import { BridgeReply, ChatMessage, CommandRow, LiveTool, Payload, ReceivedFilePreview, WorkspaceAction } from '../model/PiGoTypes';
+import { BridgeReply, ChatMessage, CommandRow, LiveTool, Payload, ReceivedFilePreview, WorkspaceAction, WorkspaceRow } from '../model/PiGoTypes';
 import { SessionViewState } from '../model/StreamSyncController';
 import { panePath } from '../model/WindowConversation';
 
@@ -230,17 +232,16 @@ struct Index {
           .accessibilityText('打开会话抽屉').enabled(!this.store.session.busy)
           .onClick(() => { this.store.setDrawer(true); })
       }
-      Column({ space: 2 }) {
-        Text('自动化').fontSize(24).fontWeight(FontWeight.Bold).fontColor($r('app.color.pigo_text'))
-        Text('定时任务与本机提醒源').fontSize(12).fontColor($r('app.color.pigo_muted')).maxLines(1)
-      }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+      Text('自动化').fontSize(24).fontWeight(FontWeight.Bold).fontColor($r('app.color.pigo_text'))
+        .layoutWeight(1).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
       if (this.store.isPaired) {
         Button({ type: ButtonType.Normal }) {
           headerSymbol($r('sys.symbol.arrow_clockwise'), $r('app.color.pigo_text'), 19)
         }.id('schedule-refresh').headerAction().attributeModifier(immersiveSurface(this.store.darkMode))
           .accessibilityText('刷新自动化').enabled(!this.store.scheduleController.state.scheduleSaving)
           .onClick(() => {
-            void this.store.scheduleController.loadScheduleJobs();
+            if (this.store.residentComputerId) this.store.queueComputerRefresh();
+            else void this.store.scheduleController.loadScheduleJobs();
             this.store.runCenter.queueRunSync(0);
           })
       }
@@ -322,9 +323,6 @@ struct Index {
           .textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
         if (!this.store.session.showSettings) {
           Row({ space: 6 }) {
-            Blank().width(7).height(7).borderRadius(4)
-              .backgroundColor(this.store.session.reachable ? $r('app.color.pigo_success') : $r('app.color.pigo_warning'))
-              .accessibilityText(this.store.session.reachable ? '电脑已连接' : '电脑离线')
             if (this.store.session.currentAgent && (this.store.agents.length > 1 || this.store.session.currentAgent !== 'pi')) {
               Text(this.store.session.currentAgent === 'pi' ? 'Pi' : this.store.session.currentAgent === 'codex' ? 'Codex' : this.store.session.currentAgent === 'agy' ? 'AGY' : this.store.session.currentAgent.toUpperCase())
                 .fontSize(10).fontWeight(FontWeight.Medium).fontColor(this.store.accent())
@@ -333,7 +331,10 @@ struct Index {
             }
             Text(this.store.session.reachable ? (this.store.session.project ? `${this.store.session.project} · ${this.store.computerTitle()}` : this.store.computerTitle()) :
               `离线 · ${this.store.computerTitle()}`)
-              .fontSize(12).fontColor($r('app.color.pigo_muted')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              .fontSize(12).fontColor($r('app.color.pigo_muted')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
+            Blank().width(7).height(7).borderRadius(4)
+              .backgroundColor(this.store.session.reachable ? $r('app.color.pigo_success') : $r('app.color.pigo_warning'))
+              .accessibilityText(this.store.session.reachable ? '电脑已连接' : '电脑离线')
           }.width('100%').onClick(() => { if (!this.store.dockedSessions()) this.store.setDrawer(true); })
         }
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
@@ -349,7 +350,7 @@ struct Index {
             headerSymbol($r('sys.symbol.square_and_pencil'), this.store.accent(), 19)
           }.id('new-task').headerAction().attributeModifier(immersiveSurface(this.store.darkMode)).accessibilityText('新建会话')
             .enabled(this.store.session.reachable && !this.store.session.busy && !this.store.session.openingSession && this.store.hostAvailable &&
-              !!this.store.session.workspaceCwd && this.store.projects.includes(this.store.session.workspaceCwd))
+              (this.store.projects.length > 0 || this.store.canCreateWorkspace || this.store.canOpenWorkspaceRecall()))
             .onClick(() => { this.store.openNewSession('', this.store.session.currentAgent); })
           Button({ type: ButtonType.Normal }) {
             Stack() {
@@ -410,10 +411,11 @@ struct Index {
       idle: state.idle,
       keyboardHeight: this.store.keyboardHeight,
       $liveThinkingOpen: (open: boolean): void => { state.liveThinkingOpen = open; },
-      liveText: state.liveText,
-      liveThinking: state.liveThinking,
+      liveText: state.liveText || (!state.liveThinking ? state.pendingFinal?.text ?? '' : ''),
+      liveThinking: state.liveThinking || (!state.liveText ? state.pendingFinal?.thinking ?? '' : ''),
       liveThinkingOpen: state.liveThinkingOpen,
       liveTools: state.liveTools,
+      queued: state.queued,
       loadHistory: (): Promise<void> => (focused ? this.store.streamSync : this.store.split.otherStream).loadHistory(),
       loadHistoryImage: (sessionId: string, messageId: string, index: number, toolId: string): Promise<string> => focused ? this.store.fileController.loadHistoryImage(sessionId, messageId, index, toolId) :
         this.store.fileController.loadHistoryImage(sessionId, messageId, index, toolId, state.workspaceCwd,
@@ -431,6 +433,9 @@ struct Index {
         else void this.store.split.focusOtherPane().then((ready: boolean): void => {
           if (ready) this.store.toolCmd.openToolDetails(tool, messageId);
         });
+      },
+      openTaskDraft: (rawJson: string, cwd: string): void => {
+        this.store.actionTasks.openDraft(rawJson, cwd || state.workspaceCwd, state.currentId);
       },
       openingFile: this.store.fileController.state.openingFile,
       positionTranscript: (id: string, contentHeight: number): void => {
@@ -1016,6 +1021,28 @@ struct Index {
           workspaces: this.store.workspaces,
           newSessionCwd: this.store.sessionActions.creation.newSessionCwd,
           canCreateWorkspace: this.store.canCreateWorkspace,
+          canRecallWorkspace: this.store.canOpenWorkspaceRecall(),
+          showWorkspaceRecall: this.store.showWorkspaceRecall,
+          recallComputers: this.store.workbenchGroups(),
+          recallComputerId: this.store.recallComputerId,
+          recallWorkspaces: this.store.recallWorkspaces,
+          recallLoading: this.store.recallLoading,
+          recallError: this.store.recallError,
+          openWorkspaceRecall: (): void => this.store.openWorkspaceRecall(),
+          closeWorkspaceRecall: (): void => this.store.closeWorkspaceRecall(),
+          selectRecallComputer: (id: string): void => { void this.store.loadWorkspaceRecall(id); },
+          workspaceMode: this.store.sessionActions.creation.workspaceMode,
+          newSpaceName: this.store.sessionActions.creation.newSpaceName,
+          recalledWorkspace: this.store.sessionActions.creation.recalledWorkspace,
+          selectMode: (mode: SessionWorkspaceMode): void => {
+            this.store.sessionActions.creation.workspaceMode = mode;
+            this.store.sessionActions.creation.newSessionError = '';
+          },
+          changeName: (name: string): void => {
+            this.store.sessionActions.creation.newSpaceName = name;
+            this.store.sessionActions.creation.newSessionError = '';
+          },
+          recallWorkspace: (workspace: WorkspaceRow): void => this.store.selectRecalledWorkspace(workspace),
           sessionLoading: this.store.sessionLoading,
           agents: this.store.agents,
           newSessionAgent: this.store.sessionActions.creation.newSessionAgent,
@@ -1030,46 +1057,13 @@ struct Index {
           canCreateSession: this.store.canCreateSession(),
           closeNewSession: (): void => this.store.closeNewSession(),
           selectWorkspace: (cwd: string): void => { this.store.sessionActions.creation.newSessionCwd = cwd; this.store.sessionActions.creation.newSessionError = ''; },
-          openSpace: (): void => { this.store.closeNewSession(); this.store.openNewSpace(); },
           refreshAgents: (): Promise<void> => this.store.loadSessions(),
           selectAgent: (agent: string): void => { this.store.sessionActions.creation.newSessionAgent = agent; this.store.sessionActions.creation.newSessionError = ''; },
           createSession: (): Promise<void> => this.store.sessionActions.createSession()
         })
       }
-      if (this.store.sessionActions.creation.showNewSpace) {
-        NewSpaceDialog({
-          busy: this.store.session.busy,
-          reachable: this.store.session.reachable,
-          newSpaceName: this.store.sessionActions.creation.newSpaceName,
-          newSpaceError: this.store.sessionActions.creation.newSpaceError,
-          darkMode: this.store.darkMode,
-          accent: this.store.accent(),
-          accentForeground: this.store.accentForeground(),
-          closeNewSpace: (): void => this.store.closeNewSpace(),
-          changeName: (value: string): void => { this.store.sessionActions.creation.newSpaceName = value; this.store.sessionActions.creation.newSpaceError = ''; },
-          createWorkspaceTask: (): Promise<void> => this.store.sessionActions.createWorkspaceTask()
-        })
-      }
-      if (this.store.runCenter.state.runNotice) {
-        RunCompletionBanner({
-          notice: this.store.runCenter.state.runNotice,
-          iconColor: this.store.stateColor(this.store.runCenter.state.runNotice.stopped ? 'waiting' : 'streaming'),
-          darkMode: this.store.darkMode,
-          statusBarHeight: this.store.statusBarHeight,
-          dismiss: (): void => this.store.runCenter.advanceRunNotice()
-        })
-      }
-      if (this.store.scheduleController.state.scheduleBanner && !this.store.scheduleController.state.schedulePage && !this.store.runCenter.state.runNotice) {
-        Row() {
-          ScheduledRunBanner({
-            message: this.store.scheduleController.state.scheduleBanner,
-            darkMode: this.store.darkMode,
-            open: (message: RunMessage): void => this.store.scheduleController.showScheduleDetail(message, true),
-            dismiss: (): void => { this.store.scheduleController.state.scheduleBanner = undefined; }
-          })
-        }.width('100%').justifyContent(FlexAlign.Center)
-          .margin({ top: this.store.statusBarHeight + this.store.headerHeight() + 10 }).hitTestBehavior(HitTestMode.Transparent)
-          .transition(bannerTransition())
+      if (this.store.actionTasks.state.draftVisible) {
+        ActionDraftOverlay({ store: this.store })
       }
       if (this.store.runCenter.state.reviewedRun) {
         RunResultView({

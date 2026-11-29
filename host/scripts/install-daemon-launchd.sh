@@ -18,16 +18,16 @@ install_agent() {
   local draft="$(mktemp "$agents_dir/.pi-go.XXXXXX")"
   "$node_bin" --input-type=module - "$draft" "$label" "$logs_dir" "$node_bin" "$pi_bin" "$@" <<'JS'
 import { writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 const [file, label, logs, node, pi, ...args] = process.argv.slice(2);
 const environment = {
-  PATH: [...new Set([dirname(node), dirname(pi), '/opt/homebrew/bin', '/usr/local/bin',
+  PATH: [...new Set([dirname(node), dirname(pi), join(homedir(), '.local', 'bin'), '/opt/homebrew/bin', '/usr/local/bin',
     '/usr/bin', '/bin', '/usr/sbin', '/sbin'])].join(':'),
   TMPDIR: tmpdir(),
   PIGO_PI_BIN: pi,
 };
-for (const name of ['PI_CODING_AGENT_DIR', 'PIGO_IPC_DIR', 'PIGO_STATE_DIR', 'PIGO_PI_ARGS', 'PIGO_PUSH_ACCOUNT_FILE', 'PIGO_CODEX_BIN', 'PIGO_CODEX_ARGS', 'PIGO_CODEX_PERMISSION', 'CODEX_HOME', 'PIGO_AGY_BIN', 'PIGO_AGY_ARGS', 'PIGO_AGY_PERMISSION', 'AGY_HOME', 'PIGO_AGY_GEMINI_DIR', 'PIGO_AGY_APP_DATA_DIR', 'HDC_BIN']) {
+for (const name of ['PI_CODING_AGENT_DIR', 'PIGO_IPC_DIR', 'PIGO_STATE_DIR', 'PIGO_PI_ARGS', 'PIGO_PUSH_ACCOUNT_FILE', 'PIGO_CODEX_BIN', 'PIGO_CODEX_ARGS', 'PIGO_CODEX_PERMISSION', 'CODEX_HOME', 'PIGO_AGY_BIN', 'PIGO_AGY_ARGS', 'PIGO_AGY_PERMISSION', 'AGY_HOME', 'PIGO_AGY_GEMINI_DIR', 'PIGO_AGY_APP_DATA_DIR', 'PIGO_DSH_BIN', 'PIGO_DSH_ARGS', 'PIGO_DSH_PROFILE', 'PIGO_DSH_PERMISSION', 'DSH_HOME', 'HDC_BIN']) {
   if (process.env[name] !== undefined) environment[name] = process.env[name];
 }
 writeFileSync(file, JSON.stringify({

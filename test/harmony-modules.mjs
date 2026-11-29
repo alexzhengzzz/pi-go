@@ -66,15 +66,15 @@ const systemMocks = new Map([
     canPreview: (...args) => globalThis.pigoTestPreview.canPreview(...args),
     openPreview: (...args) => globalThis.pigoTestPreview.openPreview(...args)
   };`],
-  ['@kit.AbilityKit', 'export const common = {};'],
+  ['@kit.AbilityKit', `export const common = {};
+  export const abilityAccessCtrl = {
+    createAtManager: () => ({ requestPermissionsFromUser: async () => ({ authResults: [0, 0] }) })
+  };`],
+  ['@kit.CalendarKit', `export const calendarManager = {
+    getCalendarManager: () => ({ getCalendar: async () => globalThis.pigoTestCalendar }),
+    EventType: { NORMAL: 0 }
+  };`],
   ['@kit.BasicServicesKit', 'export class BusinessError extends Error {} export const pasteboard = {};'],
-  ['@kit.WearEngine', `export const wearEngine = new Proxy({}, {
-    get(_target, key) {
-      const api = globalThis.pigoTestWearEngine;
-      const member = api[key];
-      return typeof member === 'function' ? member.bind(api) : member;
-    }
-  });`],
   ['@kit.FormKit', `export const formBindingData = {};
   export const formProvider = {};
   export const formInfo = { FormParam: { IDENTITY_KEY: 'ohos.extra.param.key.form_identity' } };`],
@@ -109,12 +109,8 @@ const systemMocks = new Map([
     }
   };`],
   ['@kit.NotificationKit', `export const notificationManager = {
-    SlotType: { SERVICE_INFORMATION: 2 },
-    ContentType: { NOTIFICATION_CONTENT_BASIC_TEXT: 0 },
-    isNotificationEnabled: async () => true,
-    publish: async (request) => globalThis.pigoTestNotifications?.push(request)
+    isNotificationEnabled: async () => true
   };`],
-  ['@kit.BackgroundTasksKit', 'export const backgroundTaskManager = {};'],
   ['@kit.PushKit', 'export const pushService = {};'],
   ['@kit.UniversalKeystoreKit', 'export const huks = {};'],
 ]);

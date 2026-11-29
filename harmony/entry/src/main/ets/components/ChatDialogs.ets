@@ -1,7 +1,9 @@
 import { glassCardSurface } from '../Immersive';
+import { ComputerGroup, computerGroupTitle } from '../ComputerGroups';
 import { IncomingShare } from '../IncomingShare';
 import { toolActionTitle } from '../TranscriptTurns';
 import { AgentInfo, LiveTool, PendingInteraction, ToolDetails, WorkspaceRow } from '../model/PiGoTypes';
+import { SessionWorkspaceMode } from '../model/SessionActions';
 import { workspaceName } from '../model/SessionStore';
 import { unboundAction } from './ComponentAction';
 import { modalCardTransition, modalFadeTransition } from './PageTransitions';
@@ -25,6 +27,23 @@ export struct NewSessionDialog {
   @Param @Require workspaces: WorkspaceRow[];
   @Param @Require newSessionCwd: string;
   @Param @Require canCreateWorkspace: boolean;
+  @Param @Require canRecallWorkspace: boolean;
+  @Param @Require showWorkspaceRecall: boolean;
+  @Param @Require recallComputers: ComputerGroup[];
+  @Param @Require recallComputerId: string;
+  @Param @Require recallWorkspaces: WorkspaceRow[];
+  @Param @Require recallLoading: boolean;
+  @Param @Require recallError: string;
+  @Local recallQuery: string = '';
+  @Event openWorkspaceRecall: () => void = unboundAction;
+  @Event closeWorkspaceRecall: () => void = unboundAction;
+  @Event selectRecallComputer: (id: string) => void = unboundAction;
+  @Param @Require workspaceMode: SessionWorkspaceMode;
+  @Param @Require newSpaceName: string;
+  @Param @Require recalledWorkspace: WorkspaceRow | undefined;
+  @Event selectMode: (mode: SessionWorkspaceMode) => void = unboundAction;
+  @Event changeName: (name: string) => void = unboundAction;
+  @Event recallWorkspace: (workspace: WorkspaceRow) => void = unboundAction;
   @Param @Require sessionLoading: boolean;
   @Param @Require agents: AgentInfo[];
   @Param @Require newSessionAgent: string;
@@ -39,7 +58,6 @@ export struct NewSessionDialog {
   @Param @Require canCreateSession: boolean;
   @Event closeNewSession: () => void = unboundAction;
   @Event selectWorkspace: (cwd: string) => void = unboundAction;
-  @Event openSpace: () => void = unboundAction;
   @Event refreshAgents: () => Promise<void> = unboundAction;
   @Event selectAgent: (agent: string) => void = unboundAction;
   @Event createSession: () => Promise<void> = unboundAction;
@@ -48,128 +66,173 @@ export struct NewSessionDialog {
     return workspaceName(this.workspaces, path);
   }
 
+  private filteredWorkspaces(): WorkspaceRow[] {
+    const query = this.recallQuery.trim().toLowerCase();
+    return this.recallWorkspaces.filter((row: WorkspaceRow): boolean =>
+      !query || row.name.toLowerCase().includes(query) || row.cwd.toLowerCase().includes(query));
+  }
+
+  @Builder
+  recallPicker() {
+    Column({ space: 12 }) {
+      Text('召回工作区').fontSize(19).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text')).width('100%')
+      if (this.recallComputers.length > 1) {
+        Select(this.recallComputers.map((group: ComputerGroup): SelectOption => ({ value: computerGroupTitle(group) })))
+          .id('workspace-recall-computer').width('100%')
+          .selected(this.recallComputers.findIndex((group: ComputerGroup): boolean => group.id === this.recallComputerId))
+          .value(this.recallComputers.map((group: ComputerGroup): string => computerGroupTitle(group))[
+            this.recallComputers.findIndex((group: ComputerGroup): boolean => group.id === this.recallComputerId)] ?? '选择电脑')
+          .enabled(!this.busy)
+          .onSelect((index: number) => { this.recallQuery = ''; this.selectRecallComputer(this.recallComputers[index].id); })
+      }
+      if (this.recallWorkspaces.length > 0) {
+        TextInput({ placeholder: '搜索名称或路径', text: this.recallQuery })
+          .id('workspace-recall-search').width('100%').onChange((value: string) => { this.recallQuery = value; })
+      }
+      if (this.recallLoading || this.recallError || this.filteredWorkspaces().length === 0) {
+        Text(this.recallLoading ? '正在查找工作区…' : this.recallError ||
+          (this.recallWorkspaces.length ? '没有匹配的工作区。' : '没有可召回的工作区。'))
+          .fontSize(13).fontColor($r('app.color.pigo_muted')).width('100%')
+      }
+      ForEach(this.filteredWorkspaces(), (workspace: WorkspaceRow) => {
+        Row({ space: 8 }) {
+          Column({ space: 3 }) {
+            Text(workspace.name).fontSize(15).fontColor($r('app.color.pigo_text')).maxLines(1)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+            Text(workspace.cwd).fontSize(12).fontColor($r('app.color.pigo_muted')).maxLines(2)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+          }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+          Button('选择').chatAction().id(`workspace-recall-add-${workspace.cwd}`)
+            .accessibilityText(`选择工作区 ${workspace.name}`).height(36).enabled(!this.busy)
+            .onClick(() => { this.recallWorkspace(workspace); })
+        }.width('100%')
+      }, (workspace: WorkspaceRow): string => workspace.cwd)
+      Row({ space: 8 }) {
+        Button('返回').chatAction().layoutWeight(1).enabled(!this.busy)
+          .onClick(() => { this.closeWorkspaceRecall(); })
+        Button('刷新').chatAction().layoutWeight(1).enabled(!this.busy && !this.recallLoading)
+          .onClick(() => { this.selectRecallComputer(this.recallComputerId); })
+      }.width('100%')
+    }.id('workspace-recall-picker').width('100%')
+  }
+
+  @Builder
+  workspaceSource(mode: SessionWorkspaceMode, label: string) {
+    Button(label).id(`new-session-location-${mode}`).layoutWeight(1).height(36)
+      .padding(0).fontSize(13).fontWeight(FontWeight.Medium).borderRadius(8)
+      .fontColor(this.workspaceMode === mode ? this.accentForeground : $r('app.color.pigo_muted'))
+      .backgroundColor(this.workspaceMode === mode ? this.accent : Color.Transparent)
+      .accessibilitySelected(this.workspaceMode === mode).enabled(!this.busy && !this.openingSession)
+      .onClick(() => {
+        if (mode === 'recall') {
+          this.recallQuery = '';
+          this.openWorkspaceRecall();
+        } else {
+          this.selectMode(mode);
+        }
+      })
+  }
+
+  @Builder
+  workspaceField() {
+    Column({ space: 8 }) {
+      Text('会话位置').fontSize(14).fontColor($r('app.color.pigo_muted'))
+      if (!this.newSessionFixedWorkspace && (this.canCreateWorkspace || this.canRecallWorkspace)) {
+        Row({ space: 3 }) {
+          this.workspaceSource('existing', '已有工作区')
+          if (this.canCreateWorkspace) this.workspaceSource('new', '新工作区')
+          if (this.canRecallWorkspace) this.workspaceSource('recall', '召回工作区')
+        }.width('100%').padding(4).borderRadius(12).backgroundColor($r('app.color.pigo_control'))
+      }
+      if (this.workspaceMode === 'new') {
+        TextInput({ text: this.newSpaceName, placeholder: '输入新工作区名称' }).id('new-session-workspace-name')
+          .width('100%').height(46).borderRadius(12).maxLength(80)
+          .backgroundColor($r('app.color.pigo_control')).fontColor($r('app.color.pigo_text'))
+          .placeholderColor($r('app.color.pigo_muted')).enabled(!this.busy && !this.openingSession)
+          .onChange((name: string) => { this.changeName(name); })
+      } else if (this.workspaceMode === 'recall' && this.recalledWorkspace) {
+        Text(this.recalledWorkspace.name || this.recalledWorkspace.cwd)
+          .id('new-session-recalled-workspace').width('100%').height(46).padding({ left: 12, right: 12 })
+          .fontSize(14).fontColor($r('app.color.pigo_text')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          .backgroundColor($r('app.color.pigo_control')).borderRadius(12)
+      } else if (!this.newSessionFixedWorkspace && this.projects.length > 0) {
+        Select(this.projects.map((path: string): SelectOption => ({ value: this.labelWorkspace(path) })))
+          .id('new-session-workspace').width('100%').height(46).selected(this.projects.indexOf(this.newSessionCwd))
+          .value(this.newSessionCwd ? this.labelWorkspace(this.newSessionCwd) : '选择工作区')
+          .fontColor($r('app.color.pigo_text')).backgroundColor($r('app.color.pigo_control'))
+          .enabled(!this.busy && !this.openingSession)
+          .onSelect((index: number) => { this.selectWorkspace(this.projects[index] ?? ''); })
+      } else {
+        Text(this.newSessionCwd ? this.labelWorkspace(this.newSessionCwd) : '暂无工作区')
+          .fontSize(14).fontColor($r('app.color.pigo_text')).width('100%').height(40)
+          .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+    }.id('new-session-workspace-field').width('100%').alignItems(HorizontalAlign.Start)
+  }
+
   build() {
     Stack() {
       Button({ type: ButtonType.Normal }).width('100%').height('100%').borderRadius(0).backgroundColor('#66000000')
-        .accessibilityText('取消新建会话').enabled(!this.openingSession).onClick(() => { this.closeNewSession(); })
+        .accessibilityText(this.showWorkspaceRecall ? '关闭召回工作区' : '取消新建会话')
+        .enabled(!this.openingSession && !this.busy)
+        .onClick(() => { if (this.showWorkspaceRecall) this.closeWorkspaceRecall(); else this.closeNewSession(); })
       Scroll() {
         Column({ space: 12 }) {
-          Text('新建会话').fontSize(19).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text'))
-          Row({ space: 8 }) {
-            Text('工作区').fontSize(14).fontColor($r('app.color.pigo_muted'))
-            if (!this.newSessionFixedWorkspace && this.projects.length > 0) {
-              Select(this.projects.map((path: string): SelectOption => ({ value: this.labelWorkspace(path) })))
-                .id('new-session-workspace').layoutWeight(1).selected(this.projects.indexOf(this.newSessionCwd))
-                .value(this.newSessionCwd ? this.labelWorkspace(this.newSessionCwd) : '选择工作区')
-                .fontColor($r('app.color.pigo_text')).backgroundColor($r('app.color.pigo_control'))
-                .enabled(!this.busy && !this.openingSession)
-                .onSelect((index: number) => {
-                  this.selectWorkspace(this.projects[index] ?? '');
-                })
-            } else {
-              Text(this.newSessionCwd ? this.labelWorkspace(this.newSessionCwd) : '暂无工作区')
-                .fontSize(14).fontColor($r('app.color.pigo_text')).layoutWeight(1)
-                .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+          if (this.showWorkspaceRecall) {
+            this.recallPicker()
+          } else {
+            Text('新建会话').fontSize(19).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text'))
+            this.workspaceField()
+            Row({ space: 8 }) {
+              Text('Agent').fontSize(14).fontColor($r('app.color.pigo_muted')).layoutWeight(1)
+              Button({ type: ButtonType.Normal }) {
+                SymbolGlyph($r('sys.symbol.arrow_clockwise')).fontSize(16).fontColor([this.accent])
+              }.id('new-session-refresh').width(44).height(32).padding(0).backgroundColor(Color.Transparent)
+                .accessibilityText('刷新 Agent 列表')
+                .enabled(this.reachable && !this.busy && !this.openingSession && !this.sessionLoading)
+                .onClick(() => { void this.refreshAgents(); })
+            }.width('100%')
+            ForEach(this.agents, (agent: AgentInfo) => {
+              Button({ type: ButtonType.Normal }) {
+                Row({ space: 8 }) {
+                  Text(agent.label).fontSize(15).fontWeight(FontWeight.Medium)
+                    .fontColor($r('app.color.pigo_text')).layoutWeight(1)
+                  if (agent.installed !== true || agent.authed === false) {
+                    Text(agent.installed === undefined ? '检测中' : agent.installed ? '请检查登录或配置' : '未安装')
+                      .fontSize(12).fontColor($r('app.color.pigo_muted'))
+                  }
+                  if (this.newSessionAgent === agent.id) {
+                    SymbolGlyph($r('sys.symbol.checkmark_circle')).fontSize(18).fontColor([this.accent])
+                      .accessibilityLevel('no')
+                  }
+                }.width('100%').padding({ left: 12, right: 12 })
+              }.id(`new-session-agent-${agent.id}`).width('100%').height(44).padding(0).borderRadius(12)
+                .backgroundColor(this.newSessionAgent === agent.id ? this.accentTint : $r('app.color.pigo_control'))
+                .accessibilitySelected(this.newSessionAgent === agent.id)
+                .enabled(agent.installed === true && !this.busy && !this.openingSession)
+                .onClick(() => { this.selectAgent(agent.id); })
+            }, (agent: AgentInfo) => `${agent.id}:${agent.label}:${agent.installed}:${agent.authed}`)
+            if (this.newSessionError || !this.reachable || this.sessionCatalogFailed || !this.hostAvailable ||
+              (this.newSessionFixedWorkspace && !this.projects.includes(this.newSessionCwd))) {
+              Text(this.newSessionError || (!this.reachable ? '正在等待电脑连接…' :
+                this.sessionCatalogFailed ? '加载失败，请刷新 Agent 列表。' :
+                this.sessionLoading ? '正在加载电脑端配置…' : !this.hostAvailable ? '请在电脑上启动 Pi Go 后台服务。' :
+                '该工作区已不可用。'))
+                .fontSize(13).fontColor($r('app.color.pigo_error')).width('100%')
             }
-            if (!this.newSessionFixedWorkspace && this.canCreateWorkspace) {
-              Button('新空间').chatAction().height(36).padding({ left: 10, right: 10 })
-                .enabled(this.reachable && !this.busy && !this.openingSession)
-                .onClick(() => { this.openSpace() })
-            }
-          }.width('100%')
-          Row({ space: 8 }) {
-            Text('Agent').fontSize(14).fontColor($r('app.color.pigo_muted')).layoutWeight(1)
-            Button({ type: ButtonType.Normal }) {
-              SymbolGlyph($r('sys.symbol.arrow_clockwise')).fontSize(16).fontColor([this.accent])
-            }.id('new-session-refresh').width(44).height(32).padding(0).backgroundColor(Color.Transparent)
-              .accessibilityText('刷新 Agent 列表')
-              .enabled(this.reachable && !this.busy && !this.openingSession && !this.sessionLoading)
-              .onClick(() => { void this.refreshAgents(); })
-          }.width('100%')
-          ForEach(this.agents, (agent: AgentInfo) => {
-            Button({ type: ButtonType.Normal }) {
-              Row({ space: 8 }) {
-                Text(agent.label).fontSize(15).fontWeight(FontWeight.Medium)
-                  .fontColor($r('app.color.pigo_text')).layoutWeight(1)
-                if (agent.installed !== true || agent.authed === false) {
-                  Text(agent.installed === undefined ? '检测中' : agent.installed ? '请检查登录或配置' : '未安装')
-                    .fontSize(12).fontColor($r('app.color.pigo_muted'))
-                }
-                if (this.newSessionAgent === agent.id) {
-                  SymbolGlyph($r('sys.symbol.checkmark_circle')).fontSize(18).fontColor([this.accent])
-                    .accessibilityLevel('no')
-                }
-              }.width('100%').padding({ left: 12, right: 12 })
-            }.id(`new-session-agent-${agent.id}`).width('100%').height(44).padding(0).borderRadius(12)
-              .backgroundColor(this.newSessionAgent === agent.id ? this.accentTint : $r('app.color.pigo_control'))
-              .accessibilitySelected(this.newSessionAgent === agent.id)
-              .enabled(agent.installed === true && !this.busy && !this.openingSession)
-              .onClick(() => { this.selectAgent(agent.id); })
-          }, (agent: AgentInfo) => `${agent.id}:${agent.label}:${agent.installed}:${agent.authed}`)
-          if (this.newSessionError || !this.reachable || this.sessionCatalogFailed || !this.hostAvailable ||
-            (this.newSessionFixedWorkspace && !this.projects.includes(this.newSessionCwd))) {
-            Text(this.newSessionError || (!this.reachable ? '正在等待电脑连接…' :
-              this.sessionCatalogFailed ? '加载失败，请刷新 Agent 列表。' :
-              this.sessionLoading ? '正在加载电脑端配置…' : !this.hostAvailable ? '请在电脑上启动 Pi Go 后台服务。' :
-              '该工作区已不可用。'))
-              .fontSize(13).fontColor($r('app.color.pigo_error')).width('100%')
+            Row({ space: 8 }) {
+              Button('取消').chatAction().layoutWeight(1)
+                .enabled(!this.openingSession && !this.busy).onClick(() => { this.closeNewSession(); })
+              Button(this.openingSession || this.busy ? '正在创建…' : '创建会话').id('new-session-submit').layoutWeight(2)
+                .backgroundColor(this.accent).fontColor(this.accentForeground)
+                .enabled(this.canCreateSession).onClick(() => { void this.createSession(); })
+            }.width('100%')
           }
-          Row({ space: 8 }) {
-            Button('取消').chatAction().layoutWeight(1)
-              .enabled(!this.openingSession).onClick(() => { this.closeNewSession(); })
-            Button(this.openingSession ? '正在创建…' : '创建会话').id('new-session-submit').layoutWeight(2)
-              .backgroundColor(this.accent).fontColor(this.accentForeground)
-              .enabled(this.canCreateSession).onClick(() => { void this.createSession(); })
-          }.width('100%')
         }.width('100%').padding(18)
       }.width('90%').constraintSize({ maxWidth: 380, maxHeight: this.windowHeight * 0.85 })
         .scrollBar(BarState.Auto).attributeModifier(glassCardSurface(this.darkMode, 20, true))
         .transition(modalCardTransition())
     }.id('new-session-dialog').width('100%').height('100%')
-      .transition(modalFadeTransition())
-  }
-}
-
-@ComponentV2
-export struct NewSpaceDialog {
-  @Param @Require busy: boolean;
-  @Param @Require reachable: boolean;
-  @Param @Require newSpaceName: string;
-  @Param @Require newSpaceError: string;
-  @Param @Require darkMode: boolean;
-  @Param @Require accent: string;
-  @Param @Require accentForeground: string;
-  @Event closeNewSpace: () => void = unboundAction;
-  @Event changeName: (value: string) => void = unboundAction;
-  @Event createWorkspaceTask: () => Promise<void> = unboundAction;
-
-  build() {
-    Stack() {
-      Button({ type: ButtonType.Normal }).width('100%').height('100%').borderRadius(0).backgroundColor('#66000000')
-        .accessibilityText('取消新建空间').enabled(!this.busy).onClick(() => { this.closeNewSpace(); })
-      Column({ space: 12 }) {
-        Text('新空间').fontSize(19).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text'))
-        TextInput({ text: this.newSpaceName, placeholder: '空间名称' }).id('new-space-name').width('100%')
-          .backgroundColor($r('app.color.pigo_control')).fontColor($r('app.color.pigo_text'))
-          .placeholderColor($r('app.color.pigo_muted'))
-          .maxLength(80).enterKeyType(EnterKeyType.Done).enabled(!this.busy)
-          .onChange((value: string) => { this.changeName(value); })
-          .onSubmit(() => { if (this.newSpaceName.trim()) void this.createWorkspaceTask(); })
-        if (this.newSpaceError) {
-          Text(this.newSpaceError).fontSize(13).fontColor($r('app.color.pigo_error')).width('100%')
-        }
-        Row({ space: 8 }) {
-          Button('取消').layoutWeight(1).backgroundColor($r('app.color.pigo_control')).fontColor($r('app.color.pigo_text'))
-            .enabled(!this.busy).onClick(() => { this.closeNewSpace(); })
-          Button(this.busy ? '正在创建…' : '创建空间').id('new-space-submit').layoutWeight(2)
-            .backgroundColor(this.accent).fontColor(this.accentForeground)
-            .enabled(!this.busy && this.reachable && !!this.newSpaceName.trim())
-            .onClick(() => { void this.createWorkspaceTask(); })
-        }.width('100%')
-      }.width('90%').constraintSize({ maxWidth: 360 }).padding(18)
-        .attributeModifier(glassCardSurface(this.darkMode, 20, true))
-        .transition(modalCardTransition())
-    }.id('new-space-dialog').width('100%').height('100%')
       .transition(modalFadeTransition())
   }
 }

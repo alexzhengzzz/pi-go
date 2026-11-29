@@ -1,9 +1,11 @@
 import { normalizeWorkspacePath } from '../ChatPaths';
-import { CommandList, CommandState, commandDraft, skillDraft } from './CommandState';
-import { BridgeFailure, BridgeReply, CommandRow, LiveTool, ModelOption, Payload, ToolDetails } from './PiGoTypes';
-import { SessionActions } from './SessionActions';
-import { SessionViewState } from './StreamSyncController';
-import { VoiceComposerState } from './VoiceComposerController';
+import { CommandState, commandDraft, skillDraft } from './CommandState';
+import type { CommandList } from './CommandState';
+import { BridgeFailure } from './PiGoTypes';
+import type { BridgeReply, CommandRow, LiveTool, ModelOption, Payload, ToolDetails } from './PiGoTypes';
+import type { SessionActions } from './SessionActions';
+import type { SessionViewState } from './StreamSyncController';
+import type { VoiceComposerState } from './VoiceComposerController';
 
 export interface ToolCommandHost {
   session: SessionViewState;
@@ -210,16 +212,21 @@ export class ToolCommandController {
     const model = session.models[index];
     if (!model) return;
     const level = model.levels.includes(session.currentLevel) ? session.currentLevel : model.levels[0] ?? 'off';
-    await this.host.sessionActions.requestAction('/model', { id: session.currentId, provider: model.provider,
-      modelId: model.id, thinkingLevel: level });
+    await this.applyModelSelection(model, level);
   }
 
   async applyThinkingLevelFromMenu(level: string): Promise<void> {
     const session = this.host.session;
     const model = session.currentModel ?? session.models.find((item: ModelOption): boolean => this.isCurrentModel(item));
     if (!model || level === session.currentLevel) return;
-    await this.host.sessionActions.requestAction('/model', { id: session.currentId, provider: model.provider,
-      modelId: model.id, thinkingLevel: level });
+    await this.applyModelSelection(model, level);
+  }
+
+  private async applyModelSelection(model: ModelOption, level: string): Promise<void> {
+    if (await this.host.sessionActions.requestAction('/model', { id: this.host.session.currentId, provider: model.provider,
+      modelId: model.id, thinkingLevel: level })) {
+      this.state.showModelMenu = false;
+    }
   }
 
   thinkingLevelLabel(level: string): string {

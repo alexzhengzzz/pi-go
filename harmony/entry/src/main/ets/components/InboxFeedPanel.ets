@@ -1,3 +1,5 @@
+import { ComputerGroup, computerGroupTitle } from '../ComputerGroups';
+import { ComputerSectionHeading } from './ComputerSectionHeading';
 import { PiGoPageStore } from '../model/PiGoPageStore';
 import { glassCardSurface, themedCardSurface } from '../Immersive';
 import { RunMessage, scheduleRunStatus } from '../ScheduledRuns';
@@ -5,6 +7,7 @@ import { InboxRun, runStatus } from '../RunResults';
 import { RunningRow } from '../model/PiGoTypes';
 import { headerSymbol } from './HeaderSymbol';
 import { runStatusInk, runStatusMark } from './RunStatusMark';
+import { ActionBoardView } from './ActionBoardView';
 
 interface FeedEntry {
   key: string;
@@ -66,6 +69,7 @@ function feedAction() {
 @ComponentV2
 export struct InboxFeedPanel {
   @Param @Require store: PiGoPageStore;
+  @Local private section: string = 'feed';
   @Local private activeFilter: string = 'all';
   @Local private selectedRunKeys: string[] = [];
   @Local private refreshing: boolean = false;
@@ -133,8 +137,14 @@ export struct InboxFeedPanel {
     return entries;
   }
 
-  private filteredFeed(): FeedEntry[] {
-    const all = this.allFeedEntries();
+  private filteredFeed(computerId: string = '', expandedOnly: boolean = false): FeedEntry[] {
+    const all = this.allFeedEntries().filter((entry: FeedEntry): boolean => {
+      const address = entry.scheduleMessage?.address ?? entry.inboxRun?.address ?? '';
+      if (computerId) return this.store.computerOwnsAddress(computerId, address);
+      return !this.store.residentComputerId || this.store.workbenchGroups().some((group: ComputerGroup): boolean =>
+        this.store.computerOwnsAddress(group.id, address) &&
+        (!expandedOnly || this.store.isComputerSectionExpanded('inbox', group.id)));
+    });
     if (this.activeFilter === 'all') return all;
     return all.filter((entry: FeedEntry): boolean => entry.kind === this.activeFilter);
   }
@@ -148,7 +158,7 @@ export struct InboxFeedPanel {
 
   private selectableRunKeys(): string[] {
     const keys: string[] = [];
-    for (const entry of this.filteredFeed()) {
+    for (const entry of this.filteredFeed('', true)) {
       if (entry.scheduleMessage) {
         keys.push(entry.key);
       } else if (entry.inboxRun) {
@@ -195,7 +205,7 @@ export struct InboxFeedPanel {
     if (!keys.length || this.deletingRuns()) return;
     const runs: string[] = [];
     const schedules: RunMessage[] = [];
-    for (const entry of this.filteredFeed()) {
+    for (const entry of this.filteredFeed('', true)) {
       if (entry.scheduleMessage && keys.includes(entry.key)) schedules.push(entry.scheduleMessage);
       else if (entry.inboxRun && keys.includes(entry.inboxRun.run.id)) runs.push(entry.inboxRun.run.id);
     }
@@ -209,6 +219,7 @@ export struct InboxFeedPanel {
   private triggerRefresh(): void {
     this.refreshing = true;
     this.filterVisible = true;
+    this.store.queueComputerRefresh();
     this.store.scheduleController.queueScheduleSync(true);
     this.store.runCenter.queueRunSync(0);
     void this.store.loadSessionStatus();
@@ -225,7 +236,7 @@ export struct InboxFeedPanel {
   }
 
   private showComputerLabel(): boolean {
-    return this.store.computers.length > 1;
+    return !this.store.residentComputerId && this.store.computers.length > 1;
   }
 
   private emptyTitle(): string {
@@ -242,11 +253,44 @@ export struct InboxFeedPanel {
     return 'Agent 运行结果、定时任务汇报与本机提醒会按时间汇聚在这里。';
   }
 
+  @Builder
+  topSectionSwitcher() {
+    Row({ space: 6 }) {
+      Button('动态', { type: ButtonType.Normal })
+        .layoutWeight(1).height(34).borderRadius(10)
+        .fontSize(13).fontWeight(this.section === 'feed' ? FontWeight.Bold : FontWeight.Medium)
+        .fontColor(this.section === 'feed' ? this.store.accentForeground() : $r('app.color.pigo_text'))
+        .backgroundColor(this.section === 'feed' ? this.store.accent() : Color.Transparent)
+        .onClick(() => { this.section = 'feed'; })
+      Button(this.store.actionTasks.openTaskCount() > 0
+        ? `事项 (${this.store.actionTasks.openTaskCount()})`
+        : '事项', { type: ButtonType.Normal })
+        .layoutWeight(1).height(34).borderRadius(10)
+        .fontSize(13).fontWeight(this.section === 'actions' ? FontWeight.Bold : FontWeight.Medium)
+        .fontColor(this.section === 'actions' ? this.store.accentForeground() : $r('app.color.pigo_text'))
+        .backgroundColor(this.section === 'actions' ? this.store.accent() : Color.Transparent)
+        .onClick(() => {
+          this.section = 'actions';
+          this.resetRunSelection();
+          void this.store.actionTasks.syncAll();
+        })
+    }.width('100%').padding(3).borderRadius(12)
+      .backgroundColor($r('app.color.pigo_control'))
+  }
+
   build() {
-    Stack({ alignContent: Alignment.Bottom }) {
-      Refresh({ refreshing: $$this.refreshing }) {
-        List({ space: 10 }) {
-          if (this.store.scheduleController.state.scheduleError || this.store.scheduleController.state.scheduleOffline.length) {
+    Column() {
+      Row() {
+        this.topSectionSwitcher()
+      }.width('100%').padding({ left: 16, right: 16, top: this.store.topContentClearance() + 4, bottom: 6 })
+
+      if (this.section === 'actions') {
+        ActionBoardView({ store: this.store }).layoutWeight(1)
+      } else {
+        Stack({ alignContent: Alignment.Bottom }) {
+          Refresh({ refreshing: $$this.refreshing }) {
+            List({ space: 10 }) {
+          if (this.store.scheduleController.state.scheduleError || (!this.store.residentComputerId && this.store.scheduleController.state.scheduleOffline.length)) {
             ListItem() {
               Row({ space: 8 }) {
                 headerSymbol($r('sys.symbol.exclamationmark_circle'), $r('app.color.pigo_warning'), 15)
@@ -255,26 +299,37 @@ export struct InboxFeedPanel {
               }.padding({ left: 6, right: 6, top: 2, bottom: 2 })
             }
           }
-          if (this.hasLiveSection()) {
-            ListItem() {
-              this.liveStatusStrip()
+          if (this.store.residentComputerId) {
+            ForEach(this.store.workbenchGroups(), (group: ComputerGroup) => {
+              ListItem() {
+                Column() {
+                  ComputerSectionHeading({ title: computerGroupTitle(group), resident: group.id === this.store.residentComputerId,
+                    connected: this.store.computerSnapshot(group.id)?.online === true,
+                    status: this.store.computerStatus(group.id), accent: this.store.accent(),
+                    expanded: this.store.isComputerSectionExpanded('inbox', group.id),
+                    toggle: () => {
+                      this.store.toggleComputerSection('inbox', group.id);
+                      this.selectedRunKeys = this.selectedKeys();
+                    } })
+                }.width('100%').padding({ left: 4, top: 8, bottom: 2 })
+              }
+              if (this.store.isComputerSectionExpanded('inbox', group.id)) {
+                if (this.hasGroupLiveRows(group.id)) {
+                  ListItem() {
+                    this.liveStatusStrip(group.id)
+                  }
+                }
+                this.feedRows(group.id)
+              }
+            }, (group: ComputerGroup): string => group.id)
+          } else {
+            if (this.hasLiveSection()) {
+              ListItem() {
+                this.liveStatusStrip()
+              }
             }
+            this.feedRows()
           }
-          ForEach(this.filteredFeed(), (entry: FeedEntry) => {
-            if (entry.kind === 'schedule' && entry.scheduleMessage) {
-              ListItem() {
-                this.scheduledMessageRow(entry.scheduleMessage)
-              }.swipeAction({ end: this.store.inboxSelecting ? undefined : this.scheduleInboxDelete.bind(this, entry.scheduleMessage), edgeEffect: SwipeEdgeEffect.None })
-            } else if (entry.kind === 'alert' && entry.inboxRun) {
-              ListItem() {
-                this.inboxAlertRow(entry.inboxRun)
-              }.swipeAction({ end: this.store.inboxSelecting ? undefined : this.inboxRunDelete.bind(this, entry.inboxRun), edgeEffect: SwipeEdgeEffect.None })
-            } else if (entry.inboxRun) {
-              ListItem() {
-                this.inboxRunRow(entry.inboxRun)
-              }.swipeAction({ end: this.store.inboxSelecting ? undefined : this.inboxRunDelete.bind(this, entry.inboxRun), edgeEffect: SwipeEdgeEffect.None })
-            }
-          }, (entry: FeedEntry) => `${entry.key}:${entry.unread}:${entry.timestamp}`)
           if (!this.filteredFeed().length && !(this.activeFilter === 'all' && this.hasLiveSection())) {
             ListItem() {
               Column({ space: 10 }) {
@@ -289,7 +344,7 @@ export struct InboxFeedPanel {
             }
           }
         }.width('100%').height('100%').scrollBar(BarState.Off).edgeEffect(EdgeEffect.Spring)
-          .contentStartOffset(this.store.topContentClearance() + 6)
+          .contentStartOffset(4)
           .contentEndOffset(this.store.bottomContentClearance() + 56)
           .padding({ left: 16, right: 16 })
           .onDidScroll((_xOffset: number, yOffset: number) => {
@@ -313,22 +368,56 @@ export struct InboxFeedPanel {
       }.width('100%').height('100%')
         .onRefreshing(() => { this.triggerRefresh(); })
 
-      if (this.store.inboxSelecting) {
-        this.runSelectionActions()
-      } else {
-        this.floatingFilterPill()
+          if (this.store.inboxSelecting) {
+            this.runSelectionActions()
+          } else {
+            this.floatingFilterPill()
+          }
+        }.width('100%').layoutWeight(1)
       }
     }.width('100%').height('100%')
   }
 
   @Builder
-  liveStatusStrip() {
+  feedRows(computerId: string = '') {
+    ForEach(this.filteredFeed(computerId), (entry: FeedEntry) => {
+      if (entry.kind === 'schedule' && entry.scheduleMessage) {
+        ListItem() {
+          this.scheduledMessageRow(entry.scheduleMessage)
+        }.swipeAction({ end: this.store.inboxSelecting ? undefined : this.scheduleInboxDelete.bind(this, entry.scheduleMessage), edgeEffect: SwipeEdgeEffect.None })
+      } else if (entry.kind === 'alert' && entry.inboxRun) {
+        ListItem() {
+          this.inboxAlertRow(entry.inboxRun)
+        }.swipeAction({ end: this.store.inboxSelecting ? undefined : this.inboxRunDelete.bind(this, entry.inboxRun), edgeEffect: SwipeEdgeEffect.None })
+      } else if (entry.inboxRun) {
+        ListItem() {
+          this.inboxRunRow(entry.inboxRun)
+        }.swipeAction({ end: this.store.inboxSelecting ? undefined : this.inboxRunDelete.bind(this, entry.inboxRun), edgeEffect: SwipeEdgeEffect.None })
+      }
+    }, (entry: FeedEntry) => `${entry.key}:${entry.unread}:${entry.timestamp}`)
+  }
+
+  private liveScheduleRuns(computerId: string): RunMessage[] {
+    if (!computerId || computerId === this.store.foregroundComputerId()) return this.store.standaloneScheduleRuns();
+    return this.store.scheduleController.state.scheduleActive.filter((message: RunMessage): boolean =>
+      this.store.computerOwnsAddress(computerId, message.address));
+  }
+
+  private hasGroupLiveRows(id: string): boolean {
+    return this.waitingRuns().some((row: InboxRun): boolean => this.store.computerOwnsAddress(id, row.address)) ||
+      (this.store.computerSnapshot(id)?.online === true && (this.liveScheduleRuns(id).length > 0 ||
+        (id === this.store.foregroundComputerId() && this.store.taskPanelRows().length > 0)));
+  }
+
+  @Builder
+  liveStatusStrip(computerId: string = '') {
     Column({ space: 8 }) {
-      ForEach(this.waitingRuns(), (row: InboxRun) => {
+      ForEach(this.waitingRuns().filter((row: InboxRun): boolean =>
+        !computerId || this.store.computerOwnsAddress(computerId, row.address)), (row: InboxRun) => {
         this.inboxRunRow(row)
       }, (row: InboxRun) => `wait:${row.run.id}:${row.address}`)
-      if (this.store.session.reachable) {
-        ForEach(this.store.standaloneScheduleRuns(), (row: RunMessage) => {
+      if (computerId ? this.store.computerSnapshot(computerId)?.online : this.store.session.reachable) {
+        ForEach(this.liveScheduleRuns(computerId), (row: RunMessage) => {
           Row({ space: 8 }) {
             Blank().width(7).height(7).borderRadius(4).backgroundColor(this.store.accent())
             Text(`${row.run.name} · 定时任务运行中`).fontSize(14).fontWeight(FontWeight.Medium)
@@ -336,7 +425,7 @@ export struct InboxFeedPanel {
           }.width('100%').padding({ left: 14, right: 14, top: 11, bottom: 11 })
             .attributeModifier(glassCardSurface(this.store.darkMode, 14))
         }, (row: RunMessage) => row.key)
-        ForEach(this.store.taskPanelRows(), (row: RunningRow) => {
+        ForEach(!computerId || computerId === this.store.foregroundComputerId() ? this.store.taskPanelRows() : [], (row: RunningRow) => {
           this.runningRowCard(row)
         }, (row: RunningRow) => row.id)
       }

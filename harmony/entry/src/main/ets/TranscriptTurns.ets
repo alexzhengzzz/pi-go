@@ -23,6 +23,7 @@ export interface ProcessSummary {
   runningCount: number;
   label: string;
   liveTitle: string;
+  latestNote: string;
   latestThinking: string;
   recentTools: RecentToolRef[];
   hasFailure: boolean;
@@ -117,7 +118,8 @@ function buildProcessSummary(steps: ProcessStep[], isLive: boolean, idle: boolea
   let failCount = 0;
   let runningCount = 0;
   let latestThinking = '';
-  let activeTool: LiveTool | undefined = undefined;
+  let latestNote = '';
+  let activeTool: RecentToolRef | undefined = undefined;
   const allTools: RecentToolRef[] = [];
 
   for (const step of steps) {
@@ -126,12 +128,16 @@ function buildProcessSummary(steps: ProcessStep[], isLive: boolean, idle: boolea
       if (step.ms > 0) thinkingMs += step.ms;
       const line = lastNonEmptyLine(step.text);
       if (line) latestThinking = line;
+    } else if (step.kind === 'note') {
+      const line = lastNonEmptyLine(step.text);
+      if (line) latestNote = line;
     } else if (step.kind === 'tool' && step.tool) {
-      allTools.push({ tool: step.tool, messageId: step.messageId });
+      const item: RecentToolRef = { tool: step.tool, messageId: step.messageId };
+      allTools.push(item);
       if (step.tool.state === 'fail') failCount += 1;
       if (step.tool.state === 'run' && !idle) {
         runningCount += 1;
-        activeTool = step.tool;
+        activeTool = item;
       }
     }
   }
@@ -160,7 +166,7 @@ function buildProcessSummary(steps: ProcessStep[], isLive: boolean, idle: boolea
 
   let liveTitle = '处理中…';
   if (activeTool) {
-    liveTitle = `正在${toolActionTitle(activeTool.name)}`;
+    liveTitle = `正在${toolActionTitle(activeTool.tool.name)}`;
   } else if (steps[steps.length - 1].kind === 'thinking') {
     liveTitle = '正在思考…';
   } else if (allTools.length > 0) {
@@ -171,7 +177,8 @@ function buildProcessSummary(steps: ProcessStep[], isLive: boolean, idle: boolea
     liveTitle = `${liveTitle} · 第 ${stepNumber} 步`;
   }
 
-  const recentTools: RecentToolRef[] = allTools.length > 2 ? allTools.slice(allTools.length - 2) : allTools.slice(0);
+  const recentTools = allTools.slice(-2);
+  if (activeTool && !recentTools.includes(activeTool)) recentTools[0] = activeTool;
   return {
     thinkingMs,
     thinkingCount,
@@ -180,6 +187,7 @@ function buildProcessSummary(steps: ProcessStep[], isLive: boolean, idle: boolea
     runningCount,
     label: labelParts.join(' · '),
     liveTitle,
+    latestNote,
     latestThinking,
     recentTools,
     hasFailure: failCount > 0,

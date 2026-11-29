@@ -1,6 +1,7 @@
 import type { UIContext } from '@kit.ArkUI';
 import type { http } from '@kit.NetworkKit';
 import type { LiveActivitySnapshot } from '../LiveActivity';
+import type { SyncCursor } from '../SessionSync';
 import type { ChatState } from './ChatState';
 import type { ConnectionManager } from './ConnectionManager';
 import type { PiGoClient } from './PiGoClient';
@@ -42,9 +43,14 @@ export interface StreamSyncHost {
   hasBackgroundTasks?: () => boolean;
   sessionDeleted: (id: string) => void;
   showTextPreview: (cwd: string, path: string, text: string) => void;
-  observeRun: (id: string, title: string, active: boolean, stopped?: boolean) => void;
-  requestPermissionAfterDispatch: () => void;
+  observeRun: (id: string, active: boolean, stopped?: boolean) => void;
   publishLiveActivity: (snapshot?: LiveActivitySnapshot) => void;
+}
+
+interface FinalizedPreview {
+  cursor?: SyncCursor;
+  text: string;
+  thinking: string;
 }
 
 @ObservedV2
@@ -71,6 +77,7 @@ export class SessionViewState {
   @Trace draft: string = '';
   @Trace liveText: string = '';
   @Trace liveThinking: string = '';
+  @Trace pendingFinal?: FinalizedPreview = undefined;
   @Trace liveThinkingOpen: boolean = false;
   @Trace thinkingOpenIds: string[] = [];
   @Trace liveTools: LiveTool[] = [];
@@ -106,11 +113,13 @@ export class SessionViewState {
 export class StreamSyncController {
   private historyLoadingEpoch?: number;
   private historyRequest: number = 0;
+  private appliedHistoryCursor?: SyncCursor;
   private streamReq?: http.HttpRequest = undefined;
   private streamGen: number = 0;
   private streamAlive: boolean = false;
   private streamFailures: number = 0;
   private polling: boolean = false;
+  private pollDueAt?: number;
   private lastLiveDetailSync: number = 0;
 
   private readonly host: StreamSyncHost;
@@ -138,6 +147,7 @@ export class StreamSyncController {
   applySession(session: SessionState): void {
     if (session.id !== this.session.currentId) {
       this.flushStreamDeltas(false);
+      this.appliedHistoryCursor = undefined;
       this.host.closeToolDetails();
       this.host.resetVoice();
       if (this.session.currentId) this.rememberDraft(this.session.currentId);
@@ -151,6 +161,7 @@ export class StreamSyncController {
       this.session.historyCursor = undefined;
       this.session.liveText = '';
       this.session.liveThinking = '';
+      this.session.pendingFinal = undefined;
       this.session.liveThinkSeq = 0;
       this.session.liveThinkingOpen = false;
       this.session.thinkingOpenIds = [];
@@ -202,6 +213,7 @@ export class StreamSyncController {
     if (currentSnapshot || moved) this.applySession(chat.session);
     this.mergeTranscript(chat.messages ?? [], chat.historyCursor);
     if (currentSnapshot || moved) this.applyLiveSnapshot(chat, true);
+    if ((currentSnapshot || moved) && !chat.cursor) this.session.pendingFinal = undefined;
     this.host.setInteraction(chat.interaction);
     this.revealChat(reveal);
   }
@@ -217,13 +229,23 @@ export class StreamSyncController {
   }
 
   cancelSchedule(): void {
+    this.pollDueAt = undefined;
     this.host.connection().cancelPoll();
   }
 
   schedule(delay: number): void {
+    if (!this.host.isPaired() || (!this.host.visible() && !this.backgroundLiveActivity())) {
+      this.cancelSchedule();
+      return;
+    }
+    const dueAt = Date.now() + delay;
+    if (this.pollDueAt !== undefined && this.pollDueAt <= dueAt) return;
     this.cancelSchedule();
-    if (!this.host.isPaired() || (!this.host.visible() && !this.backgroundLiveActivity())) return;
-    this.host.connection().schedulePoll(delay, (): void => { void this.poll(); });
+    this.pollDueAt = dueAt;
+    this.host.connection().schedulePoll(delay, (): void => {
+      this.pollDueAt = undefined;
+      void this.poll();
+    });
   }
 
   stopStream(): void {
@@ -366,7 +388,7 @@ export class StreamSyncController {
         this.session.liveViewPendingUntil = 0;
         this.session.idle = true;
         this.session.queued = frame.queued ?? false;
-        this.host.observeRun(this.session.currentId, this.host.chatTitle(), this.session.queued, frame.aborted === true);
+        this.host.observeRun(this.session.currentId, this.session.queued, frame.aborted === true);
         this.session.runId = '';
         if (frame.cursor) {
           this.flushStreamDeltas(false);
@@ -378,7 +400,7 @@ export class StreamSyncController {
         this.schedule(150);
       } else if (frame.idle === false) {
         this.session.liveViewPendingUntil = 0;
-        this.host.observeRun(this.session.currentId, this.host.chatTitle(), true);
+        this.host.observeRun(this.session.currentId, true);
         this.flushStreamDeltas(false);
         this.session.idle = false;
         // 运行开始即携带 runId，手机可立即引导，无需等 /chat 轮询。
@@ -386,6 +408,7 @@ export class StreamSyncController {
         if (frame.queued !== undefined) this.session.queued = frame.queued;
         this.session.liveText = '';
         this.session.liveThinking = '';
+        this.session.pendingFinal = undefined;
         this.session.liveThinkSeq = 0;
         this.session.liveThinkingOpen = false;
         this.session.liveTools = [];
@@ -397,16 +420,26 @@ export class StreamSyncController {
     }
     if (frame.type === 'message/final') {
       this.session.liveRevision += 1;
-      if (frame.cursor || (frame.seq !== undefined && frame.seq >= this.session.liveSeq)) {
+      const finishText = frame.cursor !== undefined || (frame.seq !== undefined && frame.seq >= this.session.liveSeq);
+      const finishThinking = frame.cursor !== undefined ||
+        (frame.thinkingSeq !== undefined && frame.thinkingSeq >= this.session.liveThinkSeq);
+      if ((finishText || finishThinking) && (!frame.cursor || !this.historyCovers(frame.cursor))) {
+        this.flushStreamDeltas();
+        const text = finishText ? this.session.liveText : '';
+        const thinking = finishThinking ? this.session.liveThinking : '';
+        if (text || thinking) {
+          this.session.pendingFinal = { cursor: frame.cursor, text, thinking };
+        }
+      }
+      if (finishText) {
         this.host.chatState().clearDelta(false);
         this.session.liveText = '';
         this.session.liveSeq = frame.seq ?? 0;
       }
-      if (frame.cursor || (frame.thinkingSeq !== undefined && frame.thinkingSeq >= this.session.liveThinkSeq)) {
+      if (finishThinking) {
         this.host.chatState().clearDelta(true);
         this.session.liveThinking = '';
         this.session.liveThinkSeq = frame.thinkingSeq ?? 0;
-        this.session.liveThinkingOpen = false;
       }
       if (frame.reason === 'error') this.session.status = 'Pi 模型运行失败，请在电脑上查看当前会话或 Pi Go 日志。';
       this.schedule(200);
@@ -455,6 +488,7 @@ export class StreamSyncController {
           this.host.resetCommands();
         }
         this.session.currentId = '';
+        this.appliedHistoryCursor = undefined;
         this.session.project = '';
         this.session.sessionName = '';
         this.session.draft = '';
@@ -466,6 +500,7 @@ export class StreamSyncController {
         this.session.messages = [];
         this.session.liveText = '';
         this.session.liveThinking = '';
+        this.session.pendingFinal = undefined;
         this.session.liveThinkSeq = 0;
         this.session.liveThinkingOpen = false;
         this.session.thinkingOpenIds = [];
@@ -501,7 +536,10 @@ export class StreamSyncController {
       }
       this.mergeTranscript(incoming, result.historyCursor);
       this.host.reconcileSteering(currentSnapshot && result.session.idle);
-      if (currentSnapshot) this.applyLiveSnapshot(result, moved || !this.streamAlive);
+      if (currentSnapshot) {
+        this.applyLiveSnapshot(result, moved || !this.streamAlive);
+        this.session.pendingFinal = undefined;
+      }
       const selectedTool = this.host.selectedTool();
       if (selectedTool?.state === 'run' || selectedTool?.state === 'unknown') {
         const selectedId = selectedTool.id;
@@ -573,6 +611,11 @@ export class StreamSyncController {
       this.host.observeSessionRun(session);
       this.applySession(session);
       this.session.runId = cursor.runId ?? '';
+      const pending = this.session.pendingFinal?.cursor;
+      if (this.session.pendingFinal && (!pending || pending.streamId !== cursor.streamId ||
+          (cursor.runId !== null && cursor.runId !== pending.runId))) {
+        this.session.pendingFinal = undefined;
+      }
       this.flushStreamDeltas(false);
       this.session.liveSeq = 0;
       this.session.liveThinkSeq = 0;
@@ -620,6 +663,11 @@ export class StreamSyncController {
     const incoming = page.messages ?? [];
     if (incoming[incoming.length - 1]?.id !== this.session.messages[this.session.messages.length - 1]?.id) this.session.pendingBottom = true;
     this.mergeTranscript(incoming, page.historyCursor);
+    this.appliedHistoryCursor = page.cursor;
+    const pending = this.session.pendingFinal?.cursor;
+    if (pending && this.historyCovers(pending)) {
+      this.session.pendingFinal = undefined;
+    }
     this.session.historyStream = page.cursor?.streamId ?? '';
     this.session.historyLeaf = page.historyLeaf;
     this.host.reconcileSteering(this.session.idle && !this.session.queued);
@@ -637,6 +685,12 @@ export class StreamSyncController {
       }
     }
     if (page.session) this.cacheChat(page.session);
+  }
+
+  private historyCovers(cursor: SyncCursor): boolean {
+    const history = this.appliedHistoryCursor;
+    return history !== undefined && history.sessionId === cursor.sessionId &&
+      history.streamId === cursor.streamId && history.seq >= cursor.seq;
   }
 
   applyLiveSnapshot(snapshot: BridgeReply, replaceTools: boolean): void {
@@ -848,7 +902,6 @@ export class StreamSyncController {
 
   trackDispatchedLiveRun(revision: number): void {
     if (this.session.liveRevision === revision && this.session.idle) this.session.idle = false;
-    this.host.requestPermissionAfterDispatch();
     if (!this.host.liveViewsEnabled() || (this.session.idle && !this.session.queued)) return;
     const key = this.draftKey(this.session.currentId);
     if (!this.host.visible() && this.session.liveViewSessionKey !== key) return;

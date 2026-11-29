@@ -1,10 +1,8 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from "node:crypto";
-import { spawn } from "node:child_process";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { type ExtensionAPI, type ExtensionCommandContext, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { ipcDirectory, localRequest } from "./local-ipc.mjs";
@@ -207,33 +205,6 @@ export default function (pi: ExtensionAPI) {
       } catch {
         ctx.ui.notify("Pi Go project authorization failed; check that the bridge and Pi Go daemon are running", "error");
       }
-    },
-  });
-  pi.registerCommand("pi-go-bridge", {
-    description: "Share this session and start or pair the shared Pi Go bridge",
-    handler: async (args, ctx) => {
-      const port = args.trim() ? Number(args.trim()) : 18977;
-      if (!Number.isInteger(port) || port < 1024 || port > 65535) return ctx.ui.notify("Pi Go port must be 1024–65535", "warning");
-      try {
-        await share(ctx);
-        const admin = join(ipcDirectory(), `bridge-${port}.sock`);
-        let result;
-        try { result = await localRequest(admin, "POST", "/ticket"); }
-        catch (error) {
-          if (!["ENOENT", "ECONNREFUSED"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error;
-          const file = fileURLToPath(new URL("./broker.mjs", import.meta.url));
-          const child = spawn(process.execPath, [file, String(port)], { detached: true, stdio: "ignore" });
-          child.on("error", () => {});
-          child.unref();
-          for (let attempt = 0; attempt < 30 && !result; attempt += 1) {
-            await new Promise((resolve) => setTimeout(resolve, 100));
-            try { result = await localRequest(admin, "POST", "/ticket"); }
-            catch (error) { if (!["ENOENT", "ECONNREFUSED"].includes((error as NodeJS.ErrnoException).code ?? "")) throw error; }
-          }
-        }
-        if (result?.status !== 200 || typeof result.data.file !== "string") throw new Error("bridge_unavailable");
-        ctx.ui.notify(`Pi Go ticket file: ${result.data.file}`, "info");
-      } catch { ctx.ui.notify("Pi Go could not start or pair the shared bridge", "error"); }
     },
   });
   pi.registerCommand("pi-go-check-ui", {

@@ -1,0 +1,312 @@
+import {
+  ActionDraftItem,
+  ActionQuadrant,
+  ALL_QUADRANTS,
+  quadrantColorHex,
+  quadrantShortLabel,
+  quadrantTintHex,
+  quickDuePresets,
+  QuickDatePreset,
+} from '../ActionTasks';
+import { PiGoPageStore } from '../model/PiGoPageStore';
+import { themedCardSurface } from '../Immersive';
+
+@ComponentV2
+export struct ActionDraftOverlay {
+  @Param @Require store: PiGoPageStore;
+  @Local private expandedOwnerId: string = '';
+  @Local private expandedDateId: string = '';
+
+  private calendarCount(): number {
+    return this.store.actionTasks.state.draftItems.filter((item: ActionDraftItem): boolean =>
+      item.title.trim().length > 0 && item.addToCalendar).length;
+  }
+
+  private validCount(): number {
+    return this.store.actionTasks.state.draftItems.filter((item: ActionDraftItem): boolean =>
+      item.title.trim().length > 0).length;
+  }
+
+  private commitLabel(): string {
+    if (this.store.actionTasks.state.saving) return '落盘中...';
+    if (this.store.actionTasks.pendingDraft()) return '重试原提交';
+    const total = this.validCount();
+    const cal = this.calendarCount();
+    if (cal > 0) return `确认落盘 (${total} 条 · ${cal} 条入日程)`;
+    return `确认落盘 (${total} 条)`;
+  }
+
+  @Builder
+  draftItemCard(item: ActionDraftItem, index: number) {
+    Column({ space: 10 }) {
+      Row({ space: 8 }) {
+        Text(`#${index + 1}`).fontSize(12).fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.pigo_muted'))
+        Row({ space: 4 }) {
+          ForEach(ALL_QUADRANTS, (q: ActionQuadrant) => {
+            Button(q, { type: ButtonType.Normal })
+              .height(26)
+              .padding({ left: 8, right: 8 })
+              .borderRadius(8)
+              .fontSize(12)
+              .fontWeight(item.quadrant === q ? FontWeight.Bold : FontWeight.Normal)
+              .fontColor(item.quadrant === q ? Color.White : quadrantColorHex(q))
+              .backgroundColor(item.quadrant === q
+                ? quadrantColorHex(q)
+                : quadrantTintHex(q, this.store.darkMode))
+              .onClick(() => {
+                this.store.actionTasks.updateDraftItem(item.localId, (cur: ActionDraftItem): ActionDraftItem => ({
+                  localId: cur.localId,
+                  title: cur.title,
+                  plan: cur.plan,
+                  owner: cur.owner,
+                  quadrant: q,
+                  dueAt: cur.dueAt,
+                  remindAt: cur.remindAt,
+                  addToCalendar: cur.addToCalendar,
+                }));
+              })
+          }, (q: ActionQuadrant) => q)
+        }.layoutWeight(1)
+        Button({ type: ButtonType.Normal }) {
+          SymbolGlyph($r('sys.symbol.trash')).fontSize(15).fontColor([$r('app.color.pigo_muted')])
+        }.width(30).height(30).padding(0).borderRadius(8).backgroundColor(Color.Transparent)
+          .accessibilityText('删除事项')
+          .onClick(() => { this.store.actionTasks.removeDraftItem(item.localId); })
+      }.width('100%').alignItems(VerticalAlign.Center)
+
+      TextInput({ text: item.title, placeholder: '事项标题（具体可交付结果）' })
+        .fontSize(15)
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.pigo_text'))
+        .placeholderColor($r('app.color.pigo_muted'))
+        .backgroundColor($r('app.color.pigo_control'))
+        .borderRadius(10)
+        .padding({ left: 10, right: 10, top: 8, bottom: 8 })
+        .onChange((value: string) => {
+          this.store.actionTasks.updateDraftItem(item.localId, (cur: ActionDraftItem): ActionDraftItem => ({
+            localId: cur.localId,
+            title: value,
+            plan: cur.plan,
+            owner: cur.owner,
+            quadrant: cur.quadrant,
+            dueAt: cur.dueAt,
+            remindAt: cur.remindAt,
+            addToCalendar: cur.addToCalendar,
+          }));
+        })
+
+      TextArea({ text: item.plan, placeholder: '行动计划 / 下一步动作（可选）' })
+        .fontSize(13)
+        .fontColor($r('app.color.pigo_text'))
+        .placeholderColor($r('app.color.pigo_muted'))
+        .backgroundColor($r('app.color.pigo_control'))
+        .borderRadius(10)
+        .padding({ left: 10, right: 10, top: 7, bottom: 7 })
+        .constraintSize({ minHeight: 42, maxHeight: 96 })
+        .onChange((value: string) => {
+          this.store.actionTasks.updateDraftItem(item.localId, (cur: ActionDraftItem): ActionDraftItem => ({
+            localId: cur.localId,
+            title: cur.title,
+            plan: value,
+            owner: cur.owner,
+            quadrant: cur.quadrant,
+            dueAt: cur.dueAt,
+            remindAt: cur.remindAt,
+            addToCalendar: cur.addToCalendar,
+          }));
+        })
+
+      Row({ space: 8 }) {
+        Button({ type: ButtonType.Normal }) {
+          Row({ space: 5 }) {
+            SymbolGlyph($r('sys.symbol.person')).fontSize(13).fontColor([this.store.accent()])
+            Text(item.owner || '我').fontSize(12).fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.pigo_text')).maxLines(1)
+          }
+        }.height(30).padding({ left: 10, right: 10 }).borderRadius(15)
+          .backgroundColor($r('app.color.pigo_control'))
+          .onClick(() => {
+            this.expandedDateId = '';
+            this.expandedOwnerId = this.expandedOwnerId === item.localId ? '' : item.localId;
+          })
+
+        Button({ type: ButtonType.Normal }) {
+          Row({ space: 5 }) {
+            SymbolGlyph($r('sys.symbol.clock')).fontSize(13).fontColor([this.store.accent()])
+            Text(item.dueAt || '设闭环时间').fontSize(12).fontWeight(FontWeight.Medium)
+              .fontColor($r('app.color.pigo_text')).maxLines(1)
+          }
+        }.height(30).padding({ left: 10, right: 10 }).borderRadius(15)
+          .backgroundColor($r('app.color.pigo_control'))
+          .onClick(() => {
+            this.expandedOwnerId = '';
+            this.expandedDateId = this.expandedDateId === item.localId ? '' : item.localId;
+          })
+
+        Blank().layoutWeight(1)
+
+        Row({ space: 4 }) {
+          Text('日程').fontSize(12).fontColor($r('app.color.pigo_muted'))
+          Toggle({ type: ToggleType.Switch, isOn: item.addToCalendar })
+            .selectedColor(this.store.accent())
+            .onChange((isOn: boolean) => {
+              this.store.actionTasks.updateDraftItem(item.localId, (cur: ActionDraftItem): ActionDraftItem => ({
+                localId: cur.localId,
+                title: cur.title,
+                plan: cur.plan,
+                owner: cur.owner,
+                quadrant: cur.quadrant,
+                dueAt: cur.dueAt,
+                remindAt: cur.remindAt,
+                addToCalendar: isOn,
+              }));
+            })
+        }.alignItems(VerticalAlign.Center)
+      }.width('100%').alignItems(VerticalAlign.Center)
+
+      if (this.expandedOwnerId === item.localId) {
+        Column({ space: 8 }) {
+          Flex({ wrap: FlexWrap.Wrap }) {
+            ForEach(this.store.actionTasks.state.ownersList, (owner: string) => {
+              Button(owner, { type: ButtonType.Normal })
+                .height(28)
+                .padding({ left: 10, right: 10 })
+                .margin({ right: 6, bottom: 6 })
+                .borderRadius(14)
+                .fontSize(12)
+                .fontColor(item.owner === owner ? this.store.accentForeground() : $r('app.color.pigo_text'))
+                .backgroundColor(item.owner === owner ? this.store.accent() : $r('app.color.pigo_control'))
+                .onClick(() => {
+                  this.store.actionTasks.setDraftOwner(item.localId, owner);
+                  this.expandedOwnerId = '';
+                })
+            }, (owner: string) => owner)
+          }.width('100%')
+          TextInput({ text: item.owner, placeholder: '或输入其他责任人' })
+            .fontSize(13)
+            .fontColor($r('app.color.pigo_text'))
+            .backgroundColor($r('app.color.pigo_control'))
+            .borderRadius(8)
+            .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+            .onChange((value: string) => {
+              this.store.actionTasks.setDraftOwner(item.localId, value);
+            })
+        }.width('100%').padding(10).borderRadius(10).backgroundColor($r('app.color.pigo_panel'))
+      }
+
+      if (this.expandedDateId === item.localId) {
+        Column({ space: 8 }) {
+          Flex({ wrap: FlexWrap.Wrap }) {
+            ForEach(quickDuePresets(), (preset: QuickDatePreset) => {
+              Button(preset.label, { type: ButtonType.Normal })
+                .height(28)
+                .padding({ left: 10, right: 10 })
+                .margin({ right: 6, bottom: 6 })
+                .borderRadius(14)
+                .fontSize(12)
+                .fontColor(item.dueAt === preset.value ? this.store.accentForeground() : $r('app.color.pigo_text'))
+                .backgroundColor(item.dueAt === preset.value ? this.store.accent() : $r('app.color.pigo_control'))
+                .onClick(() => {
+                  this.store.actionTasks.updateDraftItem(item.localId, (cur: ActionDraftItem): ActionDraftItem => ({
+                    localId: cur.localId,
+                    title: cur.title,
+                    plan: cur.plan,
+                    owner: cur.owner,
+                    quadrant: cur.quadrant,
+                    dueAt: preset.value,
+                    remindAt: cur.remindAt,
+                    addToCalendar: cur.addToCalendar,
+                  }));
+                  this.expandedDateId = '';
+                })
+            }, (preset: QuickDatePreset) => preset.label)
+          }.width('100%')
+          TextInput({ text: item.dueAt, placeholder: '格式如 2026-12-03 18:00' })
+            .fontSize(13)
+            .fontColor($r('app.color.pigo_text'))
+            .backgroundColor($r('app.color.pigo_control'))
+            .borderRadius(8)
+            .padding({ left: 10, right: 10, top: 6, bottom: 6 })
+            .onChange((value: string) => {
+              this.store.actionTasks.updateDraftItem(item.localId, (cur: ActionDraftItem): ActionDraftItem => ({
+                localId: cur.localId,
+                title: cur.title,
+                plan: cur.plan,
+                owner: cur.owner,
+                quadrant: cur.quadrant,
+                dueAt: value,
+                remindAt: cur.remindAt,
+                addToCalendar: cur.addToCalendar,
+              }));
+            })
+        }.width('100%').padding(10).borderRadius(10).backgroundColor($r('app.color.pigo_panel'))
+      }
+    }.width('100%').padding(13).alignItems(HorizontalAlign.Start)
+      .attributeModifier(themedCardSurface(this.store.darkMode, this.store.themeId))
+  }
+
+  build() {
+    Column() {
+      Row({ space: 10 }) {
+        Button({ type: ButtonType.Normal }) {
+          SymbolGlyph($r('sys.symbol.xmark')).fontSize(16).fontColor([$r('app.color.pigo_text')])
+        }.width(36).height(36).padding(0).borderRadius(18)
+          .backgroundColor($r('app.color.pigo_control'))
+          .accessibilityText('关闭草案')
+          .onClick(() => { this.store.actionTasks.closeDraft(); })
+        Column({ space: 2 }) {
+          Text(this.store.actionTasks.state.draftTitle || '行动事项草案')
+            .fontSize(17).fontWeight(FontWeight.Bold).fontColor($r('app.color.pigo_text')).maxLines(1)
+          Text('点选快改象限、责任人与闭环时间；仅勾选「日程」的条目写入系统日历')
+            .fontSize(11).fontColor($r('app.color.pigo_muted')).maxLines(1)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+        Button('+ 新增', { type: ButtonType.Normal })
+          .height(32).padding({ left: 10, right: 10 }).borderRadius(16)
+          .fontSize(13).fontWeight(FontWeight.Medium)
+          .fontColor(this.store.accent())
+          .backgroundColor($r('app.color.pigo_control'))
+          .onClick(() => { this.store.actionTasks.addBlankDraftItem(); })
+      }.width('100%')
+        .padding({ left: 16, right: 16, top: this.store.statusBarHeight + 12, bottom: 12 })
+        .alignItems(VerticalAlign.Center)
+
+      if (this.store.actionTasks.state.draftComputerName || this.store.actionTasks.state.draftCwd) {
+        Text(`${this.store.actionTasks.state.draftComputerName} · ${this.store.actionTasks.state.draftCwd}`)
+          .fontSize(12).fontColor($r('app.color.pigo_muted')).width('100%').padding({ left: 16, right: 16 })
+      }
+      if (this.store.actionTasks.state.draftError) {
+        Text(this.store.actionTasks.state.draftError)
+          .fontSize(13).fontColor($r('app.color.pigo_error'))
+          .width('100%').padding({ left: 16, right: 16, bottom: 8 })
+      }
+
+      List({ space: 10 }) {
+        ForEach(this.store.actionTasks.state.draftItems, (item: ActionDraftItem, index: number) => {
+          ListItem() {
+            this.draftItemCard(item, index)
+          }
+        }, (item: ActionDraftItem) => item.localId)
+      }.width('100%').layoutWeight(1)
+        .padding({ left: 16, right: 16, top: 4, bottom: 16 })
+        .edgeEffect(EdgeEffect.Spring)
+
+      Row({ space: 10 }) {
+        Button(this.commitLabel(), { type: ButtonType.Normal })
+          .layoutWeight(1)
+          .height(46)
+          .borderRadius(14)
+          .fontSize(15)
+          .fontWeight(FontWeight.Bold)
+          .fontColor(this.store.accentForeground())
+          .backgroundColor(this.store.accent())
+          .enabled(!this.store.actionTasks.state.saving && (this.store.actionTasks.pendingDraft() || this.validCount() > 0))
+          .onClick(() => { void this.store.actionTasks.commitDraft(); })
+      }.width('100%')
+        .padding({ left: 16, right: 16, top: 10, bottom: this.store.bottomPad() + 12 })
+        .backgroundColor(this.store.themeCanvas())
+        .border({ width: { top: 0.5 }, color: $r('app.color.pigo_line') })
+    }.width('100%').height('100%').backgroundColor(this.store.themeCanvas())
+  }
+}

@@ -4,7 +4,7 @@ import type { ChatState } from './ChatState';
 import type { SessionViewState, StreamSyncController } from './StreamSyncController';
 import { BridgeFailure } from './PiGoTypes';
 import type { AttachmentRef, BridgeReply, DraftAttachment, ModelOption, OptimisticMessage, Payload, PendingInteraction, PendingSend,
-  QueuedSteering, SessionState, UploadedAttachment } from './PiGoTypes';
+  QueuedSteering, SessionState, UploadedAttachment, WorkspaceRow } from './PiGoTypes';
 
 export interface SessionActionsHost {
   session: SessionViewState;
@@ -23,17 +23,16 @@ export interface SessionActionsHost {
   invalidateCatalog: () => void;
   refreshExpandedSpace: (cwd: string) => void;
   catalogConnection: () => number;
-  canCreateWorkspace: () => boolean;
   canCreateSession: () => boolean;
   closeNewSession: () => void;
-  closeNewSpace: () => void;
-  openNewSession: (cwd: string) => void;
   loadSessions: () => Promise<void>;
   addWorkspace: (cwd: string, name: string) => void;
   showTasks: () => void;
   animateSend: () => void;
   uploadAttachment: (kind: string, name: string, bytes: Uint8Array) => Promise<UploadedAttachment>;
 }
+
+export type SessionWorkspaceMode = 'existing' | 'new' | 'recall';
 
 @ObservedV2
 export class SessionCreationState {
@@ -43,9 +42,9 @@ export class SessionCreationState {
   @Trace newSessionFixedWorkspace: boolean = false;
   @Trace newSessionError: string = '';
   newSessionPreferredAgent: string = 'pi';
-  @Trace showNewSpace: boolean = false;
+  @Trace workspaceMode: SessionWorkspaceMode = 'existing';
   @Trace newSpaceName: string = '';
-  @Trace newSpaceError: string = '';
+  @Trace recalledWorkspace?: WorkspaceRow = undefined;
 }
 
 export class SessionActions {
@@ -64,8 +63,12 @@ export class SessionActions {
   async createSession(): Promise<void> {
     if (!this.creation.showNewSession || !this.host.canCreateSession()) return;
     const connection = this.host.catalogConnection();
-    const payload: Payload = { cwd: this.creation.newSessionCwd, agent: this.creation.newSessionAgent };
+    const agent = this.creation.newSessionAgent;
     this.creation.newSessionError = '';
+    const cwd = this.creation.workspaceMode === 'existing'
+      ? this.creation.newSessionCwd : await this.prepareSessionWorkspace(connection);
+    if (!cwd || connection !== this.host.catalogConnection() || !this.creation.showNewSession) return;
+    const payload: Payload = { cwd: cwd, agent: agent };
     this.host.showTasks();
     const created = await this.requestAction('/new', payload);
     if (connection !== this.host.catalogConnection() || !this.creation.showNewSession) return;
@@ -73,39 +76,48 @@ export class SessionActions {
     else this.creation.newSessionError = this.session.status || '暂时无法创建会话。';
   }
 
-  async createWorkspaceTask(): Promise<void> {
-    if (!this.creation.showNewSpace || !this.session.reachable || !this.host.canCreateWorkspace() || this.session.busy || this.session.openingSession) return;
+  private async prepareSessionWorkspace(connection: number): Promise<string> {
+    const recall = this.creation.workspaceMode === 'recall' ? this.creation.recalledWorkspace : undefined;
     const rawName = this.creation.newSpaceName;
-    const name = rawName.trim();
-    if (!name || name.length > 80 || name === '.' || name === '..' || /[\x00-\x1f\x7f/\\]/.test(rawName)) {
-      this.creation.newSpaceError = '请输入 1–80 个字符，名称不能是「.」「..」或包含路径分隔符和控制字符。';
-      return;
+    const name = recall?.name ?? rawName.trim();
+    if (!recall && (!name || name.length > 80 || name === '.' || name === '..' || /[\x00-\x1f\x7f/\\]/.test(rawName))) {
+      this.creation.newSessionError = '请输入 1–80 个字符，名称不能包含路径分隔符和控制字符。';
+      return '';
     }
-    const epoch = this.session.epoch;
-    this.creation.newSpaceError = '';
     this.session.busy = true;
     let cwd = '';
     let refresh = false;
     try {
-      const result = await this.host.request('/create-workspace', { name: name });
-      if (epoch !== this.session.epoch) return;
-      if (!result.cwd) throw new Error('workspace_not_confirmed');
+      const result = recall
+        ? await this.host.request('/recall-workspace', { cwd: recall.cwd })
+        : await this.host.request('/create-workspace', { name: name });
+      if (connection !== this.host.catalogConnection()) return '';
+      if (!result.cwd || (recall && recall.cwd !== result.cwd)) throw new Error('workspace_not_confirmed');
       cwd = result.cwd;
+      this.host.addWorkspace(cwd, result.name || name);
+      this.host.invalidateCatalog();
+      this.creation.newSessionCwd = cwd;
+      this.creation.workspaceMode = 'existing';
+      this.creation.recalledWorkspace = undefined;
     } catch (error) {
-      if (epoch !== this.session.epoch) return;
+      if (connection !== this.host.catalogConnection()) return '';
       if (error instanceof BridgeFailure && error.status === 401) {
         this.host.leaveComputer(true);
-        return;
+        return '';
       }
       const code = error instanceof BridgeFailure ? error.message : '';
-      if (code === 'workspace_exists') this.creation.newSpaceError = '已有同名文件夹，请换一个名称。';
-      else if (code === 'desktop_busy') this.creation.newSpaceError = '电脑端正在处理其他操作，请稍后再试。';
-      else if (code === 'desktop_workspace_creation_unsupported' || code === 'not_found') this.creation.newSpaceError = '请更新电脑端 Pi Go 后再创建空间。';
-      else if (code === 'computer_access_required') this.creation.newSpaceError = '此连接需要启用整机访问才能创建空间。';
-      else if (code === 'desktop_create_workspace_failed') this.creation.newSpaceError = '电脑端创建空间失败，请检查默认目录。';
-      else {
-        refresh = true;
-        this.creation.newSpaceError = '电脑端未确认结果，请先查看空间列表。';
+      switch (code) {
+        case 'workspace_exists': this.creation.newSessionError = '已有同名文件夹，请更换名称或从召回列表选择。'; break;
+        case 'workspace_candidate_unavailable': this.creation.newSessionError = '该工作区已不可用，请重新选择。'; break;
+        case 'desktop_busy': this.creation.newSessionError = '电脑端正在处理其他操作，请稍后再试。'; break;
+        case 'desktop_workspace_creation_unsupported':
+        case 'workspace_recall_unsupported':
+        case 'not_found': this.creation.newSessionError = '请更新电脑端 Pi Go 后再试。'; break;
+        case 'computer_access_required': this.creation.newSessionError = '此连接需要启用整机访问。'; break;
+        case 'desktop_create_workspace_failed': this.creation.newSessionError = '电脑端创建工作区失败，请检查默认目录。'; break;
+        default:
+          refresh = true;
+          this.creation.newSessionError = '电脑端未确认工作区准备结果，请刷新列表后再试。';
       }
     } finally {
       this.session.busy = false;
@@ -113,14 +125,8 @@ export class SessionActions {
     if (refresh) {
       this.host.invalidateCatalog();
       void this.host.loadSessions();
-      return;
     }
-    if (!cwd) return;
-    this.host.closeNewSpace();
-    this.host.addWorkspace(cwd, name);
-    this.host.invalidateCatalog();
-    this.host.showTasks();
-    this.host.openNewSession(cwd);
+    return cwd;
   }
 
   async requestAction(path: string, input?: Payload): Promise<boolean> {
@@ -250,12 +256,14 @@ export class SessionActions {
   private async performAction(path: string, input?: Payload): Promise<boolean> {
     const epoch = this.session.epoch;
     const liveRevision = this.session.liveRevision;
+    const changingModel = path === '/model';
     this.session.busy = true;
-    this.session.status = '';
+    if (!changingModel) this.session.status = '';
     let refreshSpace = '';
     try {
       const result = await this.host.request(path, input);
       if (epoch !== this.session.epoch) return false;
+      if (changingModel && (!result.session?.model || result.session.id !== this.session.currentId)) return false;
       if (path === '/rename' || path === '/session-meta' || path === '/close-workspace') this.host.invalidateCatalog();
       if (path === '/rename') refreshSpace = result.session?.cwd ?? '';
       if (path === '/models' && result.session?.id === this.session.currentId) {
@@ -269,9 +277,9 @@ export class SessionActions {
         this.session.renameDraft = this.session.sessionName;
         this.session.showSettings = true;
       }
-      if ((path === '/rename' || path === '/model') && result.session?.id === this.session.currentId) {
+      if ((path === '/rename' || changingModel) && result.session?.id === this.session.currentId) {
         this.streamSync.applySession(result.session);
-        this.session.status = path === '/rename' ? '会话名称已更新。' : `已切换到 ${this.session.modelLabel}`;
+        if (!changingModel) this.session.status = '会话名称已更新。';
         this.session.showSettings = false;
       }
       if (path === '/regenerate') {
@@ -282,7 +290,7 @@ export class SessionActions {
       }
       return true;
     } catch (error) {
-      if (epoch === this.session.epoch) this.reportActionFailure(path, error as Error);
+      if (!changingModel && epoch === this.session.epoch) this.reportActionFailure(path, error as Error);
       return false;
     } finally {
       this.session.busy = false;
@@ -290,10 +298,23 @@ export class SessionActions {
     }
   }
 
+  closeWorkspaceFailure(error: Error): string {
+    if (error instanceof BridgeFailure) {
+      if (error.status === 401) return '此电脑的配对已失效，请重新配对后再试。';
+      switch (error.message) {
+        case 'desktop_handoff_required': return '电脑端 Pi Go 宿主未运行，暂时无法移除工作区。';
+        case 'not_found': return '当前电脑端不支持远程移除工作区，请更新 Pi Go。';
+        case 'desktop_workspace_unshared': return '该工作区尚未共享给手机。';
+        case 'desktop_workspace_not_registered': return '该工作区未在电脑端 Pi Go 的工作区列表中登记。';
+        case 'desktop_close_failed': return '电脑端移除工作区失败，请稍后重试。';
+      }
+    }
+    return '电脑端尚未确认，请刷新列表查看工作区是否已移除。';
+  }
+
   private reportActionFailure(path: string, error: Error): void {
     if (error instanceof BridgeFailure && error.status === 401) this.host.leaveComputer(true);
-    else if (error instanceof BridgeFailure && error.message === 'desktop_handoff_required' && path === '/close-workspace') this.session.status = '电脑端 Pi Go 宿主未运行，暂时无法关闭工作区。';
-    else if (error instanceof BridgeFailure && error.message === 'not_found' && path === '/close-workspace') this.session.status = '当前电脑端 Pi Go 宿主不支持远程关闭工作区，请更新电脑端。';
+    else if (path === '/close-workspace') this.session.status = this.closeWorkspaceFailure(error);
     else if (error instanceof BridgeFailure && error.message === 'desktop_handoff_required') this.session.status = '电脑端 Pi Go 宿主未运行。启动宿主后重试，或在电脑上打开并共享该会话。';
     else if (error instanceof BridgeFailure && error.message === 'desktop_agent_unavailable') this.session.status = '所选 Agent 在电脑端不可用，请检查安装后刷新。';
     else if (error instanceof BridgeFailure && error.message === 'desktop_agent_mismatch') this.session.status = '电脑端返回的会话与所选 Agent 不一致，请刷新会话列表。';
@@ -303,9 +324,7 @@ export class SessionActions {
     }
     else if (error instanceof BridgeFailure && error.message === 'desktop_workspace_unshared') this.session.status = '该工作区尚未共享给手机。';
     else if (error instanceof BridgeFailure && error.message === 'desktop_workspace_not_registered') this.session.status = '该工作区未在电脑端 Pi Go 的工作区列表中登记。';
-    else if (error instanceof BridgeFailure && error.message === 'desktop_close_failed') this.session.status = '电脑端关闭工作区失败，请稍后重试。';
     else if (error instanceof BridgeFailure && error.message === 'desktop_workspace_untrusted') this.session.status = '该工作区未在电脑端 Pi Go 中登记或授权。';
-    else if (error instanceof BridgeFailure && error.message === 'desktop_handoff_unconfirmed' && path === '/close-workspace') this.session.status = '电脑端尚未确认，请刷新列表查看工作区是否已移除。';
     else if (error instanceof BridgeFailure && error.message === 'desktop_handoff_unconfirmed') this.session.status = '电脑端尚未确认操作，请刷新会话列表查看结果。';
     else if (error instanceof BridgeFailure && error.message === 'session_occupied') this.session.status = '同一会话由多个 Pi 进程打开。请在电脑上关闭重复会话后重试。';
     else if (error instanceof BridgeFailure && error.message === 'interaction_unavailable') {
@@ -315,15 +334,12 @@ export class SessionActions {
     }
     else if (error instanceof BridgeFailure && error.message === 'metadata_conflict') this.session.status = '会话标记已变化，请重新搜索后再操作。';
     else if (error instanceof BridgeFailure && error.message === 'model_not_found') this.session.status = '模型已不可用，请重新打开设置。';
-    else if (error instanceof BridgeFailure && error.message === 'session_busy') {
-      this.session.status = path === '/model' ? '等待当前任务和队列结束后，再应用模型设置。' : '请等待当前任务和队列结束。';
-    }
+    else if (error instanceof BridgeFailure && error.message === 'session_busy') this.session.status = '请等待当前任务和队列结束。';
     else if (error instanceof BridgeFailure && error.message === 'reply_not_latest') this.session.status = '只有最近一轮回复可以重新生成。';
     else if (error instanceof BridgeFailure && error.message === 'image_not_supported') this.session.status = '当前模型不支持原消息中的图片。';
     else if (error instanceof BridgeFailure && error.message === 'not_found' && (path === '/fork' || path === '/regenerate')) {
       this.session.status = '请更新电脑端 Pi Go 后重试。';
     }
-    else if (error instanceof BridgeFailure && error.message === 'model_not_applied') this.session.status = 'Pi 未应用所选模型，请在电脑上检查模型的登录状态或 API 配置。';
     else if (error instanceof BridgeFailure && error.message === 'invalid_name') this.session.status = '名称须为 1–200 字且不含换行。';
     else if (error instanceof BridgeFailure && error.status === 409) this.session.status = 'Pi 正在处理任务或会话已变化，请刷新后再试。';
     else this.session.status = '电脑端尚未确认操作，请刷新查看结果。';

@@ -11,6 +11,7 @@ import { test } from "node:test";
 import { localRequest } from "../host/bridge/local-ipc.mjs";
 import { createDaemonHost } from "../host/daemon/host.mjs";
 import { WorkspaceRegistry } from "../host/daemon/registry.mjs";
+import { TaskService } from "../host/daemon/tasks.mjs";
 
 const project = new URL("../", import.meta.url).pathname;
 const profile = "a".repeat(64);
@@ -422,4 +423,109 @@ test("workspace browsing pages registered folders without adding an opened sessi
   assert.equal((await desktop("/open", { cwd: other, id: oldId })).status, 200);
   assert.deepEqual(opened.map(([path, , id]) => [path, id]), [[other, oldId]]);
   assert.deepEqual(registry.list().map((row) => row.path), [cwd]);
+});
+
+test('removed workspaces stay out after host restart and refresh until explicitly recalled', { timeout: 15000 }, async (context) => {
+  const root = await realpath(await mkdtemp('/tmp/pigo-recall-'));
+  const cwd = join(root, 'previous');
+  const historyCwd = join(root, 'history');
+  const unknown = join(root, 'unknown');
+  const agent = join(root, 'agent');
+  const sessions = join(agent, 'sessions', 'history');
+  const ipc = join(root, 'ipc');
+  await Promise.all([cwd, historyCwd, unknown, sessions, ipc].map((path) => mkdir(path, { mode: 0o700, recursive: true })));
+  for (const [key, value] of Object.entries({
+    PI_CODING_AGENT_DIR: agent, CODEX_HOME: join(root, 'codex'), PIGO_IPC_DIR: ipc, PIGO_STATE_DIR: join(root, 'state'),
+  })) {
+    const oldValue = process.env[key];
+    process.env[key] = value;
+    context.after(() => {
+      if (oldValue === undefined) delete process.env[key];
+      else process.env[key] = oldValue;
+    });
+  }
+  context.after(() => rm(root, { recursive: true, force: true }));
+
+  const id = 'aaaaaaaa-0000-4000-8000-000000000003';
+  const filename = join(sessions, id + '.jsonl');
+  await writeFile(filename, [
+    { type: 'session', id, cwd: historyCwd },
+    { type: 'message', message: { role: 'user', content: 'Previous session' } },
+  ].map(JSON.stringify).join('\n') + '\n');
+  const registryFile = join(root, 'registry', 'workspaces.json');
+  new WorkspaceRegistry(registryFile).create('Saved name', cwd);
+  const start = async () => {
+    const host = createDaemonHost({
+      registry: new WorkspaceRegistry(registryFile),
+      runtimes: { list: () => [], killFor: async () => {} },
+    });
+    host.server.listen(host.path);
+    await once(host.server, 'listening');
+    context.after(() => host.shutdown());
+    return host;
+  };
+  const first = await start();
+  const port = await reservePort();
+  const phone = await pairBroker(context, ipc, port);
+  const denied = await fetch(phone.config.url + '/workspace-candidates', { headers: phone.headers });
+  assert.equal(denied.status, 403);
+  assert.equal((await phone.post('/recall-workspace', { cwd })).status, 403);
+  await localRequest(join(ipc, `bridge-${port}.sock`), 'POST', '/computer-access');
+
+  const external = fakeWorker(context, ipc, { id: 'bbbbbbbb-0000-4000-8000-000000000001', cwd, idle: true, name: 'External' });
+  await external.ready;
+  assert.equal((await phone.get('/sessions?scope=workspaces')).canRecallWorkspace, true);
+  assert.deepEqual(await phone.post('/close-workspace', { cwd }), { status: 200, data: { closed: true } });
+  assert.ok((await stat(cwd)).isDirectory());
+
+  const stopped = once(first.server, 'close');
+  first.shutdown();
+  await stopped;
+  await start();
+  assert.deepEqual((await phone.get('/sessions?scope=workspaces&refresh=1')).projects, []);
+  assert.deepEqual((await phone.get('/sessions?refresh=1')).projects, []);
+  const candidates = (await phone.get('/workspace-candidates')).workspaces;
+  assert.deepEqual(candidates, [{ cwd: historyCwd, name: 'history' }, { cwd, name: 'Saved name' }]);
+  assert.equal((await phone.post('/recall-workspace', { cwd: unknown })).status, 404);
+  assert.deepEqual(await phone.post('/recall-workspace', { cwd }), {
+    status: 200, data: { cwd, name: 'Saved name' },
+  });
+  assert.deepEqual((await phone.get('/sessions?scope=workspaces&refresh=1')).workspaces, [{ cwd, name: 'Saved name' }]);
+  assert.deepEqual((await phone.get('/workspace-candidates')).workspaces, [{ cwd: historyCwd, name: 'history' }]);
+  assert.deepEqual(new WorkspaceRegistry(registryFile).removed(), []);
+});
+
+test("the paired bridge forwards task receipts and paged snapshots only for granted workspaces", { timeout: 15000 }, async (context) => {
+  const ipc = await realpath(await mkdtemp("/tmp/pigo-task-bridge-"));
+  const previous = process.env.PIGO_IPC_DIR;
+  process.env.PIGO_IPC_DIR = ipc;
+  const cwd = join(ipc, "project");
+  await mkdir(cwd);
+  const registry = new WorkspaceRegistry(join(ipc, "workspaces.json"));
+  registry.create("Project", cwd);
+  const host = createDaemonHost({ registry, tasks: new TaskService() });
+  host.server.listen(host.path);
+  await once(host.server, "listening");
+  const port = await reservePort();
+  const phone = await pairBroker(context, ipc, port);
+  context.after(async () => {
+    host.shutdown();
+    if (previous === undefined) delete process.env.PIGO_IPC_DIR;
+    else process.env.PIGO_IPC_DIR = previous;
+    await rm(ipc, { force: true, recursive: true });
+  });
+
+  const input = { cwd, requestId: "phone-commit", items: [{ title: "Saved once" }], paths: [cwd] };
+  assert.equal((await phone.post("/tasks/commit-v2", input, {})).status, 401);
+  assert.equal((await phone.post("/tasks/commit-v2", input)).status, 403);
+  assert.equal((await localRequest(join(ipc, `bridge-${port}.sock`), "POST", "/computer-access")).status, 200);
+  const first = await phone.post("/tasks/commit-v2", input);
+  assert.equal(first.status, 200);
+  assert.deepEqual(await phone.post("/tasks/commit-v2", input), first);
+  const snapshot = await phone.post("/tasks/sync", { taskCursor: "" });
+  assert.equal(snapshot.status, 200);
+  assert.equal(snapshot.data.tasks[0].id, first.data.tasks[0].id);
+  assert.equal(snapshot.data.tasks.length, 1);
+  assert.match(snapshot.data.taskCommand, /pigo-task\.mjs/);
+  assert.equal((await phone.post("/tasks/local-update", input)).status, 404);
 });

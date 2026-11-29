@@ -443,14 +443,17 @@ function start(agentDir, cwd, env = {}, tools = false, skills = false) {
   return { exit, child, rpc, wait, send, messages };
 }
 
-async function pair(runtime, useCode = false, command = "/pi-go") {
+async function pair(runtime) {
   const since = runtime.messages.length;
-  await runtime.rpc("prompt", { message: command });
+  await runtime.rpc("prompt", { message: "/pi-go" });
   const notification = await runtime.wait((event) => event.method === "notify" && event.message.startsWith("Pi Go ticket file: "), since);
-  const path = notification.message.slice("Pi Go ticket file: ".length);
+  return pairFromFile(notification.message.slice("Pi Go ticket file: ".length), /^\d{8}$/);
+}
+
+async function pairFromFile(path, codePattern, useCode = false) {
   assert.equal((await stat(path)).mode & 0o777, 0o600);
   const { url, ticket, code } = JSON.parse(await readFile(path, "utf8"));
-  assert.match(code, /^\d{8}$/);
+  assert.match(code, codePattern);
   const request = (route, options) => fetch(`${url}${route}`, { signal: AbortSignal.timeout(5000), ...options })
     .catch((cause) => { throw new TypeError(`${options?.method ?? "GET"} ${route} failed`, { cause }); });
   const post = (route, data, headers = {}) => request(route, {
@@ -941,8 +944,14 @@ test("shared bridge selects native runtimes without replacing their sessions", {
   const { port } = server.address();
   await promisify(server.close.bind(server))();
   const runtimes = [];
+  const admin = join(ipc, `bridge-${port}.sock`);
+  let broker;
+  let brokerExit;
   context.after(async () => {
-    await localRequest(join(ipc, `bridge-${port}.sock`), "POST", "/stop").catch(() => {});
+    if (broker) {
+      await localRequest(admin, "POST", "/stop").catch(() => broker.kill());
+      await brokerExit;
+    }
     for (const runtime of runtimes) runtime.child.stdin.end();
     const fallback = setTimeout(() => { for (const runtime of runtimes) runtime.child.kill(); }, 1500);
     await Promise.allSettled(runtimes.map(({ exit }) => exit));
@@ -961,7 +970,19 @@ test("shared bridge selects native runtimes without replacing their sessions", {
   }));
   await runtimeA.rpc("new_session");
   const sessionA = await runtimeA.rpc("get_state");
-  const bridge = await pair(runtimeA, true, `/pi-go-bridge ${port}`);
+  await runtimeA.rpc("prompt", { message: "/pi-go-share" });
+  await runtimeA.wait((event) => event.method === "notify" && event.message === "Pi Go session shared");
+  broker = spawn(process.execPath, [join(project, "host/bridge/broker.mjs"), String(port)], {
+    env: { ...process.env, ...env }, stdio: "ignore",
+  });
+  brokerExit = once(broker, "exit");
+  let issued;
+  for (let attempt = 0; attempt < 60 && !issued && broker.exitCode === null; attempt++) {
+    issued = await localRequest(admin, "POST", "/ticket").catch(() => undefined);
+    if (!issued) await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  assert.equal(issued?.status, 200, "shared bridge did not issue a pairing ticket");
+  const bridge = await pairFromFile(issued.data.file, /^\d{6}$/, true);
   assert.equal((await (await bridge.get("/session")).json()).session.id, sessionA.sessionId);
   await runtimeB.rpc("prompt", { message: "/pi-go-share" });
   await runtimeB.wait((event) => event.method === "notify" && event.message === "Pi Go session shared");
@@ -1379,7 +1400,6 @@ test("shared bridge selects native runtimes without replacing their sessions", {
   assert.equal((await bridge.post("/open", { id: historic.sessionId })).status, 409);
   profile = authorizedProfile;
   await waitForBridge("/sessions", ({ projects }) => projects.includes(listed.current.cwd));
-  const admin = join(ipc, `bridge-${port}.sock`);
   assert.equal((await localRequest(admin, "POST", "/revoke-project", { cwd: listed.current.cwd })).status, 200);
   assert.deepEqual((await (await bridge.get("/sessions")).json()).projects, []);
   assert.equal((await bridge.post("/new", { cwd: listed.current.cwd })).status, 403);

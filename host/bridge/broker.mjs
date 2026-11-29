@@ -246,6 +246,7 @@ async function hostContext() {
   const supportsWorkspaces = health.workspaceLibrary === true;
   const registered = workspaceReply?.status === 200 && Array.isArray(workspaceReply.data.workspaces)
     ? workspaceReply.data.workspaces.filter((row) => typeof row.cwd === 'string') : undefined;
+  const removedPaths = new Set(Array.isArray(workspaceReply?.data?.removed) ? workspaceReply.data.removed : []);
   const registeredPaths = registered && new Set(registered.map(({ cwd }) => cwd));
   const granted = [];
   for (const [cwd, owner] of grants) {
@@ -259,10 +260,12 @@ async function hostContext() {
     if (projects?.status === 200 && Array.isArray(projects.data.projects)) granted.push(...projects.data.projects);
   }
   const workspaces = registered?.filter(({ cwd }) => granted.includes(cwd)).map(({ cwd, name }) => ({ cwd, name }));
-  return { socket, profile, granted: [...new Set(granted)], workspaces, revision: workspaceReply?.data?.revision,
+  return { socket, profile, granted: [...new Set(granted)], workspaces, removedPaths, revision: workspaceReply?.data?.revision,
+    canRecallWorkspace: computerAccess && health.canRecallWorkspace === true,
     canCreateWorkspace: computerAccess && health.canCreateWorkspace === true,
     schedules: health.schedules === true,
     alerts: health.alerts === true,
+    tasks: health.tasks === true,
     agents: Array.isArray(health.agents) ? health.agents : [{ id: 'pi', label: 'Pi', installed: true }] };
 }
 
@@ -288,7 +291,9 @@ async function scheduleRequest(request, response, path) {
   if (path === '/schedules/sync') {
     const knownRuns = Array.isArray(input.knownRuns)
       ? input.knownRuns.filter((id) => typeof id === 'string' && /^[\w:-]{1,117}$/.test(id)).slice(0, 80) : [];
-    payload = { paths: context.granted, knownRuns, includeJobs: input.includeJobs === true };
+    const pendingManualRuns = Array.isArray(input.pendingManualRuns)
+      ? input.pendingManualRuns.filter((id) => typeof id === 'string' && /^[\w:-]{1,117}$/.test(id)).slice(0, 100) : [];
+    payload = { paths: context.granted, knownRuns, pendingManualRuns, includeJobs: input.includeJobs === true };
   } else {
     if (typeof input.cwd !== 'string' || !context.granted.includes(input.cwd)) {
       return error(response, 403, 'desktop_workspace_unshared');
@@ -297,8 +302,8 @@ async function scheduleRequest(request, response, path) {
       const { cwd, id, source, offset } = input;
       payload = { cwd, id, source, offset };
     } else {
-      const { cwd, operation, id, name, prompt, kind, time, at, interval, catchUp, scheduleVersion, requestId, agent } = input;
-      payload = { cwd, operation, id, name, prompt, kind, time, at, interval, catchUp, version: scheduleVersion, requestId, ...(agent !== undefined ? { agent } : {}) };
+      const { cwd, operation, id, name, prompt, kind, time, at, interval, catchUp, scheduleVersion, requestId, agent, source } = input;
+      payload = { cwd, operation, id, name, prompt, kind, time, at, interval, catchUp, version: scheduleVersion, requestId, source, ...(agent !== undefined ? { agent } : {}) };
     }
     if (Buffer.byteLength(JSON.stringify(payload)) > 7900) return error(response, 400, 'invalid_schedule');
   }
@@ -573,7 +578,7 @@ const publicHandler = async (request, response) => {
     lastSeen = Date.now();
     if (route === 'GET /health') return reply(response, 200, { protocol: 'pi-go-bridge/1' });
     if (route === 'POST /runs/push') {
-      const input = await body(request, 2048);
+      const input = await body(request, 64 * 1024);
       if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
       const [status, result] = runPush.register(bearer.toString('hex'), input);
       return reply(response, status, result);
@@ -623,6 +628,32 @@ const publicHandler = async (request, response) => {
     }
     if (route === 'POST /schedules/sync' || route === 'POST /schedules/update' || route === 'POST /schedules/result') {
       return await scheduleRequest(request, response, path);
+    }
+    if (route === 'POST /tasks/sync' || route === 'POST /tasks/commit' || route === 'POST /tasks/commit-v2' || route === 'POST /tasks/update' || route === 'POST /tasks/delete') {
+      const input = await body(request, path.startsWith('/tasks/commit') ? 256 * 1024 : 16384);
+      if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
+      const context = await hostContext();
+      if (!context.socket) return error(response, 409, 'desktop_handoff_required');
+      if (!context.tasks) return error(response, 404, 'tasks_unsupported');
+      const payload = { ...(input && typeof input === 'object' ? input : {}), paths: context.granted };
+      if (path !== '/tasks/sync' && !context.granted.includes(payload.cwd)) {
+        return error(response, 403, 'workspace_not_allowed');
+      }
+      const result = await localRequest(context.socket, 'POST', path, payload, 5000).catch(() => undefined);
+      if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
+      return result ? reply(response, result.status, result.data) : error(response, 409, 'desktop_handoff_unconfirmed');
+    }
+    if (route === 'GET /workspace-candidates' || route === 'POST /recall-workspace') {
+      if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
+      if (!computerAccess) return error(response, 403, 'computer_access_required');
+      const input = request.method === 'POST' ? await body(request) : {};
+      if (request.method === 'POST' && typeof input?.cwd !== 'string') return error(response, 400, 'invalid_target');
+      const context = await hostContext();
+      if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
+      if (!context.socket || !context.canRecallWorkspace) return error(response, 409, 'workspace_recall_unsupported');
+      const result = await localRequest(context.socket, 'POST', path, input, 12000).catch(() => undefined);
+      if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
+      return result ? reply(response, result.status, result.data) : error(response, 409, 'desktop_handoff_unconfirmed');
     }
     if (!['GET /session', 'GET /session/snapshot', 'GET /chat', 'GET /history', 'GET /tool-detail', 'GET /message-image', 'GET /message-text', 'GET /sessions', 'GET /sessions/status', 'GET /models', 'GET /commands', 'GET /events', 'GET /files/download', 'POST /open', 'POST /session/open', 'POST /new', 'POST /fork', 'POST /regenerate', 'POST /prompt', 'POST /upload', 'POST /abort', 'POST /answer', 'POST /receipt', 'POST /model', 'POST /rename', 'POST /session-meta', 'POST /create-workspace', 'POST /close-workspace', 'POST /files/list', 'POST /files/actions', 'POST /files/read', 'POST /files/save'].includes(route)) return error(response, 404, 'not_found');
     const paneParams = new URL(request.url ?? '/', 'http://pi-go').searchParams;
@@ -816,10 +847,10 @@ const publicHandler = async (request, response) => {
       if (scope === 'filtered' && view === 'all') return error(response, 400, 'invalid_view');
       const catalogInfo = {
         current: current?.session,
-        desktopHandoff: Boolean(context.socket), canCreateWorkspace: context.canCreateWorkspace === true,
+        desktopHandoff: Boolean(context.socket), canRecallWorkspace: context.canRecallWorkspace === true, canCreateWorkspace: context.canCreateWorkspace === true,
         workspaces: context.workspaces,
         agents: context.agents,
-        projects: scope === null ? [...new Set([...sessionLive.map(({ session }) => session.cwd), ...context.granted])].sort()
+        projects: scope === null ? [...new Set([...sessionLive.map(({ session }) => session.cwd).filter((cwd) => !context.removedPaths?.has(cwd)), ...context.granted])].sort()
           : (context.workspaces ?? []).map(({ cwd }) => cwd),
       };
       if (scope === 'workspaces') return reply(response, 200, { ...catalogInfo, sessions: [] });

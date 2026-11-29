@@ -123,7 +123,7 @@ export class ScheduleService {
     for (const [id] of this.running) this.finish(id, 'interrupted', 'desktop_stopped');
   }
 
-  snapshot(paths, includeJobs, knownRuns) {
+  snapshot(paths, includeJobs, knownRuns, pendingManualRuns = []) {
     const jobs = this.state.jobs.filter(({ cwd }) => paths.includes(cwd));
     const runs = this.state.runs.filter(({ cwd, status }) => paths.includes(cwd) && status !== 'running');
     return {
@@ -132,6 +132,8 @@ export class ScheduleService {
         this.state.runs.some(({ cwd, status }) => paths.includes(cwd) && status === 'running') ||
         runs.some(({ id }) => !knownRuns.includes(id)),
       jobs: includeJobs ? jobs : undefined,
+      manualRunReceipts: (this.state.manualRunReceipts ?? [])
+        .filter(({ id, cwd }) => paths.includes(cwd) && pendingManualRuns.includes(id)).map(({ id }) => id),
       activeRuns: this.state.runs.filter(({ cwd, status }) => paths.includes(cwd) && status === 'running'),
       runs: runs.map(runPreview),
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -160,6 +162,7 @@ export class ScheduleService {
     const { cwd, operation } = input;
     if (!this.workspaceAvailable(cwd)) return [403, { error: 'desktop_workspace_unshared' }];
     if (operation === 'delete-run') {
+      if (input.source !== undefined && input.source !== this.state.source) return [409, { error: 'schedule_source_changed' }];
       if (typeof input.id !== 'string' || !/^[\w:-]{1,117}$/.test(input.id)) return [400, { error: 'invalid_schedule' }];
       const run = this.state.runs.find((row) => row.id === input.id && row.cwd === cwd);
       if (!run) return [200, { deleted: false }];
@@ -167,14 +170,27 @@ export class ScheduleService {
       this.save({ ...this.state, runs: this.state.runs.filter((row) => row.id !== run.id || row.cwd !== cwd) });
       return [200, { deleted: true }];
     }
+    if (operation === 'run') {
+      if (input.source !== undefined && input.source !== this.state.source) return [409, { error: 'schedule_source_changed' }];
+      if (typeof input.requestId !== 'string' || !/^[\w-]{8,64}$/.test(input.requestId)) return [400, { error: 'invalid_schedule' }];
+      const id = `${input.id}:manual:${input.requestId}`;
+      const previous = this.state.runs.find((run) => run.cwd === cwd && run.id === id);
+      if (previous) return [200, { run: runPreview(previous) }];
+      if (this.state.manualRunReceipts?.some((receipt) => receipt.id === id && receipt.cwd === cwd)) {
+        return [200, { accepted: true }];
+      }
+    }
+    const createId = operation === 'create' && typeof input.requestId === 'string' &&
+      /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(input.requestId) ? input.requestId : undefined;
+    if (createId) {
+      const previous = this.state.jobs.find((row) => row.id === createId);
+      if (previous) return previous.cwd === cwd ? [200, { job: previous }] : [409, { error: 'schedule_changed' }];
+    }
     const job = this.state.jobs.find((row) => row.id === input.id && row.cwd === cwd);
     if (operation !== 'create' && !job) return [404, { error: 'schedule_missing' }];
     if (job && job.version !== input.version) return [409, { error: 'schedule_changed' }];
     const now = this.now();
     if (operation === 'run') {
-      if (typeof input.requestId !== 'string' || !/^[\w-]{8,64}$/.test(input.requestId)) return [400, { error: 'invalid_schedule' }];
-      const previous = this.state.runs.find(({ id }) => id === `${job.id}:manual:${input.requestId}`);
-      if (previous) return [200, { run: runPreview(previous) }];
       if (this.running.size >= 3 || [...this.running.values()].includes(job.id)) return [409, { error: 'schedule_busy' }];
       return [200, { run: this.claim(job, now, now, undefined, input.requestId) }];
     }
@@ -183,7 +199,7 @@ export class ScheduleService {
       const schedule = scheduleFields(input, now);
       if (!schedule) return [400, { error: 'invalid_schedule' }];
       if (!job && this.state.jobs.length >= 50) return [409, { error: 'schedule_limit' }];
-      next = { ...schedule, id: job?.id ?? randomUUID(), cwd, enabled: job?.enabled ?? true, version: (job?.version ?? 0) + 1 };
+      next = { ...schedule, id: job?.id ?? createId ?? randomUUID(), cwd, enabled: job?.enabled ?? true, version: (job?.version ?? 0) + 1 };
     } else if (operation === 'pause' || operation === 'resume') {
       let nextAt = job.nextAt;
       if (operation === 'resume' && (nextAt === null || nextAt <= now)) {
@@ -232,7 +248,11 @@ export class ScheduleService {
     const history = [run, ...this.state.runs];
     const recent = history.filter(({ status }) => status !== 'running').slice(0, historyLimit);
     const active = history.filter(({ status }) => status === 'running');
-    this.save({ ...this.state, jobs, runs: [...active, ...recent] });
+    const receipts = requestId ? {
+      manualRunReceipts: [{ id, cwd: job.cwd, acceptedAt: now },
+        ...(this.state.manualRunReceipts ?? []).filter(({ acceptedAt }) => acceptedAt > now - 30 * day)]
+    } : {};
+    this.save({ ...this.state, ...receipts, jobs, runs: [...active, ...recent] });
     if (!reason) {
       this.running.set(id, job.id);
       void this.execute(job, run).catch((error) => {

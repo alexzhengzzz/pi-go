@@ -109,7 +109,6 @@ export class SplitPaneController {
     host.restoreOnlineNotice = (): void => {};
     host.refreshVisibleCatalog = (): void => {};
     host.sessionDeleted = (): void => {};
-    host.requestPermissionAfterDispatch = (): void => {};
     host.publishLiveActivity = (): void => {};
     return host;
   }

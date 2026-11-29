@@ -5,25 +5,35 @@ import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
+import { realpathSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { lstat, mkdir, realpath, rmdir, stat } from 'node:fs/promises';
+import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { ipcDirectory, localRequest, pairingRuntimes, workers } from '../bridge/local-ipc.mjs';
 import { registerSocket } from '../bridge/socket-registry.mjs';
 import { computerSessions, invalidateComputerSessions } from '../bridge/computer-sessions.mjs';
+import { TaskStoreError } from './tasks.mjs';
 import { currentAgents, invalidateAllAgentCatalogs, listAgentProviders, normalizeAgent } from '../agents/registry.mjs';
 
-const sessionIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+// DSH headless sessions prefix the same UUID with `session-`; ACP sessions
+// use the bare UUID. Other providers continue to receive their own catalog checks.
+const sessionIdPattern = /^(?:session-)?[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const timingEnabled = process.env.PIGO_TIMING === '1';
 const logTiming = (label, startMs, extra = '') => {
   if (!timingEnabled) return;
   process.stderr.write(`[pigo-timing] daemon.${label}: ${(performance.now() - startMs).toFixed(1)}ms${extra ? ` ${extra}` : ''}\n`);
 };
-const mutatingRoutes = new Set(['/open', '/new', '/authorize', '/create-workspace', '/close-workspace', '/rename-workspace', '/remove-workspace', '/delete-session', '/schedules/update', '/alerts/emit', '/alerts/delete']);
+const workspaceRoutes = new Set(['/open', '/new', '/authorize', '/recall-workspace', '/close-workspace',
+  '/remove-workspace', '/rename-workspace', '/delete-session']);
+const workspaceWriteRoutes = new Set(['/schedules/update', '/tasks/commit', '/tasks/commit-v2', '/tasks/update', '/tasks/delete', '/tasks/local-update']);
 const routes = new Set(['/open', '/new', '/catalog', '/projects', '/authorize', '/pending', '/answer',
-  '/create-workspace', '/close-workspace', '/rename-workspace', '/remove-workspace', '/delete-session', '/workspaces', '/workspace-library', '/session-deleted',
-  '/schedules/sync', '/schedules/update', '/schedules/result', '/alerts/emit', '/alerts/sync', '/alerts/delete']);
+  '/create-workspace', '/recall-workspace', '/close-workspace', '/rename-workspace', '/remove-workspace', '/delete-session', '/workspaces', '/workspace-candidates', '/workspace-library', '/session-deleted',
+  '/schedules/sync', '/schedules/update', '/schedules/result', '/alerts/emit', '/alerts/sync', '/alerts/delete',
+  '/tasks/sync', '/tasks/commit', '/tasks/commit-v2', '/tasks/update', '/tasks/delete', '/tasks/local-update']);
 const bodyLimit = 8192;
+const taskCommand = [process.execPath, fileURLToPath(new URL('../scripts/pigo-task.mjs', import.meta.url))]
+  .map((argument) => "'" + argument.replaceAll("'", "'\"'\"'") + "'").join(' ');
 
 export function daemonProfile() {
   const agentDir = process.env.PI_CODING_AGENT_DIR || join(homedir(), '.pi', 'agent');
@@ -80,10 +90,11 @@ async function trashSession(path) {
   await run('/usr/bin/osascript', ['-l', 'JavaScript', '-e', script, path], { timeout: 8000 });
 }
 
-export function createDaemonHost({ registry, runtimes, schedules, alerts, profile = daemonProfile(), trash = trashSession, hasExternalPi = externalPiRunning }) {
+export function createDaemonHost({ registry, runtimes, schedules, alerts, tasks, profile = daemonProfile(), trash = trashSession, hasExternalPi = externalPiRunning }) {
   let revision = randomUUID();
   const deletedSessions = new Map();
-  let busy = false;
+  const busyWorkspaces = new Set();
+  const closingWorkspaces = new Set();
   let quitting = false;
   const server = createServer({ requestTimeout: 3000, headersTimeout: 3000 }, (request, response) => {
     handle(request, response).catch(() => {
@@ -93,8 +104,8 @@ export function createDaemonHost({ registry, runtimes, schedules, alerts, profil
   });
 
   const health = () => ({
-    protocol: 'pi-go-desktop-host/1', profile, canCreateWorkspace: true, workspaceLibrary: true, workspacePages: true,
-    schedules: schedules?.closing === false, alerts: Boolean(alerts), agents: currentAgents(),
+    protocol: 'pi-go-desktop-host/1', profile, canCreateWorkspace: true, canRecallWorkspace: true, workspaceLibrary: true, workspacePages: true,
+    schedules: schedules?.closing === false, alerts: Boolean(alerts), tasks: Boolean(tasks), agents: currentAgents(),
   });
   const registration = registerSocket(server, health);
 
@@ -108,7 +119,7 @@ export function createDaemonHost({ registry, runtimes, schedules, alerts, profil
     let length = 0;
     for await (const chunk of request) {
       length += chunk.length;
-      if (length > (request.url === '/schedules/sync' ? 256 * 1024 : bodyLimit)) throw new Error('invalid_target');
+      if (length > (request.url === '/schedules/sync' || request.url.startsWith('/tasks/') ? 256 * 1024 : bodyLimit)) throw new Error('invalid_target');
       chunks.push(chunk);
     }
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -121,6 +132,25 @@ export function createDaemonHost({ registry, runtimes, schedules, alerts, profil
     const workspace = registry.create(basename(cwd), cwd);
     if (workspace) revision = randomUUID();
     return workspace ? [workspace] : registered;
+  }
+
+  async function workspaceCandidates() {
+    const [history, live] = await Promise.all([computerSessions(revision), liveSessions()]);
+    const registered = new Set(await Promise.all(registry.list().map((row) =>
+      realpath(row.path).catch(() => row.path))));
+    const known = new Map();
+    for (const { cwd } of [...history, ...live]) known.set(cwd, basename(cwd) || cwd);
+    for (const { path, name } of registry.removed()) known.set(path, name);
+    const candidates = new Map();
+    const resolved = await Promise.all([...known].map(async ([path, name]) => {
+      const cwd = await realpath(path).catch(() => undefined);
+      return cwd && !registered.has(cwd) && (await stat(cwd).catch(() => undefined))?.isDirectory()
+        ? { cwd, name } : undefined;
+    }));
+    for (const row of resolved) {
+      if (row) candidates.set(row.cwd, row);
+    }
+    return [...candidates.values()].sort((a, b) => a.name.localeCompare(b.name) || a.cwd.localeCompare(b.cwd));
   }
 
   async function shareRuntime(runtime) {
@@ -173,16 +203,36 @@ export function createDaemonHost({ registry, runtimes, schedules, alerts, profil
     if (request.method !== 'POST' || !routes.has(request.url) || request.headers.origin !== undefined) {
       return reply(response, 404, { error: 'not_found' });
     }
-    const mutating = mutatingRoutes.has(request.url);
-    if (quitting || (mutating && busy)) return reply(response, 409, { error: 'desktop_busy' });
-    if (mutating) busy = true;
+    if (quitting) return reply(response, 409, { error: 'desktop_busy' });
+    let workspaceLock;
+    let workspaceTarget;
     try {
       const input = await readInput(request);
+      if (workspaceRoutes.has(request.url) || workspaceWriteRoutes.has(request.url)) {
+        const byId = request.url === '/remove-workspace' || request.url === '/rename-workspace';
+        const target = byId ? registry.list().find(({ id }) => id === input.id)?.path : input.cwd;
+        if (typeof target === 'string') {
+          workspaceTarget = await realpath(target).catch(() => resolve(target));
+          if (busyWorkspaces.has(workspaceTarget) && workspaceRoutes.has(request.url)) {
+            return reply(response, 409, { error: 'desktop_busy' });
+          }
+          if (closingWorkspaces.has(workspaceTarget)) return reply(response, 409, { error: 'desktop_busy' });
+          if (workspaceRoutes.has(request.url)) {
+            workspaceLock = workspaceTarget;
+            busyWorkspaces.add(workspaceLock);
+            if (request.url === '/close-workspace' || request.url === '/remove-workspace') {
+              closingWorkspaces.add(workspaceLock);
+            }
+          }
+        }
+      }
+      if (quitting) return reply(response, 409, { error: 'desktop_busy' });
       if (request.url === '/schedules/sync') {
         if (!schedules || schedules.closing) return reply(response, 404, { error: 'schedules_unsupported' });
         const paths = Array.isArray(input.paths) ? input.paths.filter((p) => typeof p === 'string') : [];
         const knownRuns = Array.isArray(input.knownRuns) ? input.knownRuns.filter((id) => typeof id === 'string') : [];
-        return reply(response, 200, schedules.snapshot(paths, input.includeJobs === true, knownRuns));
+        return reply(response, 200, schedules.snapshot(paths, input.includeJobs === true, knownRuns,
+          Array.isArray(input.pendingManualRuns) ? input.pendingManualRuns.slice(0, 100) : []));
       }
       if (request.url === '/schedules/update') {
         if (!schedules || schedules.closing) return reply(response, 404, { error: 'schedules_unsupported' });
@@ -210,6 +260,27 @@ export function createDaemonHost({ registry, runtimes, schedules, alerts, profil
         const [status, data] = alerts.remove(input.id, paths);
         return reply(response, status, data);
       }
+      if (request.url.startsWith('/tasks/')) {
+        if (!tasks) return reply(response, 404, { error: 'tasks_unsupported' });
+        const local = request.url === '/tasks/local-update';
+        if (request.url === '/tasks/commit-v2' && typeof input.requestId !== 'string') {
+          return reply(response, 400, { error: 'invalid_tasks' });
+        }
+        if (local && typeof input.cwd !== 'string') return reply(response, 400, { error: 'invalid_task' });
+        const requested = new Set(local ? [workspaceTarget] : Array.isArray(input.paths) ? input.paths : []);
+        const registered = registry.list().flatMap(({ path }) => {
+          try { return [realpathSync(path)]; } catch { return []; }
+        });
+        if (quitting || (workspaceTarget !== undefined && closingWorkspaces.has(workspaceTarget))) {
+          return reply(response, 409, { error: 'desktop_busy' });
+        }
+        const paths = registered.filter((cwd) => cwd !== undefined && requested.has(cwd));
+        const [status, data] = request.url === '/tasks/sync' ? tasks.sync(input, paths) :
+          (request.url === '/tasks/commit' || request.url === '/tasks/commit-v2') ? tasks.commit(input, paths) :
+            request.url === '/tasks/delete' ? tasks.remove(input, paths) : tasks.update(input, paths);
+        return reply(response, status, request.url === '/tasks/sync' && status === 200
+          ? { ...data, taskCommand } : data);
+      }
       if (request.url === '/pending' || request.url === '/answer') {
         const runtime = runtimes.find(input.pid, input.id);
         if (!runtime) return reply(response, 409, { error: 'session_changed' });
@@ -233,7 +304,7 @@ export function createDaemonHost({ registry, runtimes, schedules, alerts, profil
           ...workspace, cwd: await realpath(workspace.path).catch(() => undefined),
         })));
         if (request.url === '/workspaces') {
-          return reply(response, 200, { workspaces: registered, revision: currentRevision });
+          return reply(response, 200, { workspaces: registered, removed: registry.removed().map(({ path }) => path), revision: currentRevision });
         }
         const scope = input.scope;
         if (scope !== undefined && !['workspaces', 'workspace'].includes(scope)) {
@@ -289,6 +360,21 @@ export function createDaemonHost({ registry, runtimes, schedules, alerts, profil
             nextCursor: start + 20 < rows.length ? start + 20 : undefined });
         }
         return reply(response, 200, { workspaces });
+      }
+      if (request.url === '/workspace-candidates') {
+        return reply(response, 200, { workspaces: await workspaceCandidates() });
+      }
+      if (request.url === '/recall-workspace') {
+        if (typeof input.cwd !== 'string') return reply(response, 400, { error: 'invalid_target' });
+        const registered = await registry.findByRealpath(input.cwd);
+        if (registered.length === 1) {
+          return reply(response, 200, { cwd: input.cwd, name: registered[0].name });
+        }
+        const candidate = (await workspaceCandidates()).find(({ cwd }) => cwd === input.cwd);
+        if (!candidate) return reply(response, 404, { error: 'workspace_candidate_unavailable' });
+        registry.create(candidate.name, candidate.cwd);
+        revision = randomUUID();
+        return reply(response, 200, candidate);
       }
       if (request.url === '/rename-workspace') {
         const name = workspaceName(input.name);
@@ -353,6 +439,9 @@ export function createDaemonHost({ registry, runtimes, schedules, alerts, profil
         const container = join(home, 'Pi Go');
         const parent = join(container, 'Spaces');
         const cwd = join(parent, name);
+        if (busyWorkspaces.has(cwd)) return reply(response, 409, { error: 'desktop_busy' });
+        busyWorkspaces.add(cwd);
+        workspaceLock = cwd;
         try {
           await ensureSpaceParent(container);
           await ensureSpaceParent(parent);
@@ -389,7 +478,7 @@ export function createDaemonHost({ registry, runtimes, schedules, alerts, profil
         if (registered.length > 1) return reply(response, 409, { error: 'desktop_workspace_ambiguous' });
         if (schedules && !schedules.closing) schedules.pauseWorkspace(cwd ?? registered[0].path);
         await runtimes.killFor(cwd ?? registered[0].path);
-        registry.remove(registered[0].path);
+        registry.remove(registered[0].path, cwd ?? registered[0].path);
         revision = randomUUID();
         return reply(response, 200, { closed: true, cwd: cwd ?? registered[0].path });
       }
@@ -432,11 +521,15 @@ export function createDaemonHost({ registry, runtimes, schedules, alerts, profil
       const { id: sessionId, socket } = await handoff(cwd, opening ? input.id : undefined, session?.path, targetAgent, session);
       return reply(response, 200, { id: sessionId, agent: targetAgent, ...(socket ? { socket } : {}) });
     } catch (error) {
+      if (error instanceof TaskStoreError) return reply(response, 409, { error: error.message });
       const known = ['desktop_busy', 'desktop_session_not_ready', 'desktop_share_failed'];
       const code = known.includes(String(error?.message)) ? error.message : 'desktop_handoff_failed';
       return reply(response, 409, { error: code });
     } finally {
-      if (mutating) busy = false;
+      if (workspaceLock !== undefined) {
+        busyWorkspaces.delete(workspaceLock);
+        closingWorkspaces.delete(workspaceLock);
+      }
     }
   }
 
@@ -447,7 +540,7 @@ export function createDaemonHost({ registry, runtimes, schedules, alerts, profil
     server.closeAllConnections();
   };
 
-  server.maxConnections = 4;
+  server.maxConnections = 32;
   server.setTimeout(15000, (socket) => socket.destroy());
   server.on('error', () => {});
   return { server, shutdown, path: join(ipcDirectory(), `host-${process.pid}.sock`) };

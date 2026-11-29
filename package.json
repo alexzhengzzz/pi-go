@@ -11,6 +11,7 @@
     "host/daemon/registry.mjs",
     "host/daemon/schedules.mjs",
     "host/daemon/alerts.mjs",
+    "host/daemon/tasks.mjs",
     "host/daemon/catalog.mjs",
     "host/agents/jsonrpc.mjs",
     "host/agents/registry.mjs",
@@ -21,6 +22,8 @@
     "host/agents/codex/driver.mjs",
     "host/agents/agy/catalog.mjs",
     "host/agents/agy/driver.mjs",
+    "host/agents/dsh/catalog.mjs",
+    "host/agents/dsh/driver.mjs",
     "host/bridge/phase0.ts",
     "host/bridge/local-ipc.mjs",
     "host/bridge/socket-registry.mjs",
@@ -48,10 +51,12 @@
     "host/scripts/build-pairing-app.sh",
     "host/bridge/computer-sessions.mjs",
     "host/scripts/install-daemon-launchd.sh",
-    "host/scripts/pigo-notify.mjs"
+    "host/scripts/pigo-notify.mjs",
+    "host/scripts/pigo-task.mjs"
   ],
   "bin": {
-    "pigo-notify": "./host/scripts/pigo-notify.mjs"
+    "pigo-notify": "./host/scripts/pigo-notify.mjs",
+    "pigo-task": "./host/scripts/pigo-task.mjs"
   },
   "peerDependencies": {
     "@earendil-works/pi-coding-agent": "*"

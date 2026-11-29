@@ -23,7 +23,8 @@ export class PiGoClient {
     const pin = endpoint.pin;
     const remoteEndpoint = ca !== undefined && pin !== undefined && validSecureAddress(address, ca, pin, true);
     const remoteCatalog = path.startsWith('/sessions?') && remoteEndpoint;
-    const slowRequest = path === '/open' || path === '/session/open' || path === '/new' || path === '/fork' || path === '/create-workspace' || path === '/close-workspace';
+    const slowRequest = path === '/open' || path === '/session/open' || path === '/new' || path === '/fork' ||
+      path === '/create-workspace' || path === '/close-workspace' || path === '/workspace-candidates' || path === '/recall-workspace';
     const headers: Record<string, string> = { 'Accept-Encoding': 'gzip' };
     if (token) headers['Authorization'] = `Bearer ${token}`;
     if (input) headers['Content-Type'] = 'application/json';

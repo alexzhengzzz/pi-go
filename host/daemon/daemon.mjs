@@ -20,6 +20,7 @@ import { WorkspaceRegistry } from './registry.mjs';
 import { RuntimePool } from './runtimes.mjs';
 import { ScheduleService } from './schedules.mjs';
 import { AlertService } from './alerts.mjs';
+import { TaskService } from './tasks.mjs';
 import { createDaemonHost } from './host.mjs';
 
 async function main() {
@@ -46,7 +47,8 @@ async function main() {
     process.stderr.write(`pi-go alerts unavailable: ${error.message}\n`);
     alerts = undefined;
   }
-  const host = createDaemonHost({ registry, runtimes, schedules, alerts });
+  const tasks = new TaskService();
+  const host = createDaemonHost({ registry, runtimes, schedules, alerts, tasks });
 
   await new Promise((resolve, reject) => {
     host.server.once('error', reject);
