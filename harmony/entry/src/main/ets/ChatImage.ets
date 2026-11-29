@@ -1,4 +1,5 @@
 import { fileIo, fileUri } from '@kit.CoreFileKit';
+import { setImageDragData } from './DragDrop';
 
 const PREVIEW_MAX_WIDTH = 240;
 const PREVIEW_MAX_HEIGHT = 180;
@@ -52,6 +53,11 @@ export struct ChatImage {
           .width(Math.min(PREVIEW_MAX_WIDTH, PREVIEW_MAX_HEIGHT * this.imageRatio))
           .aspectRatio(this.imageRatio).objectFit(ImageFit.Contain).borderRadius(10)
           .accessibilityText(this.label)
+          .draggable(!!this.source)
+          .onDragStart((event: DragEvent): DragItemInfo => {
+            setImageDragData(event, this.remoteUrl ? this.source : fileUri.getUriFromPath(this.source));
+            return {};
+          })
           .onClick(() => { this.open(this.source, this.label); })
           .onComplete((event) => {
             if (event && event.width > 0 && event.height > 0) {

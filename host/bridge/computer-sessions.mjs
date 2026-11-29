@@ -2,7 +2,7 @@ import { readdir, stat, realpath } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import { createInterface } from 'node:readline';
 import { homedir } from 'node:os';
-import { join, resolve, dirname } from 'node:path';
+import { join, resolve } from 'node:path';
 import { sessionTitlePreview } from './message-view.mjs';
 import { codexComputerSessions, findCodexSession } from '../agents/codex/catalog.mjs';
 import { agyComputerSessions, findAgySession } from '../agents/agy/catalog.mjs';
@@ -11,7 +11,15 @@ import { dshComputerSessions, findDshSession } from '../agents/dsh/catalog.mjs';
 const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const cache = new Map();
 const pending = new Map();
+const combinedCache = new Map();
+const combinedPending = new Map();
 const piFileIndex = new Map();
+let generation = 0;
+
+function resolveWorkspace(path, locations) {
+  if (!locations.has(path)) locations.set(path, realpath(path).catch(() => undefined));
+  return locations.get(path);
+}
 
 async function inspect(file, targetId, info, cwd, resolvedPaths) {
   const stream = createReadStream(file, { encoding: 'utf8' });
@@ -23,10 +31,7 @@ async function inspect(file, targetId, info, cwd, resolvedPaths) {
       if (!header) {
         if (row.type !== 'session' || !idPattern.test(row.id) || typeof row.cwd !== 'string' ||
           (targetId !== undefined && row.id !== targetId)) return;
-        if (cwd) {
-          if (!resolvedPaths.has(row.cwd)) resolvedPaths.set(row.cwd, realpath(row.cwd).catch(() => undefined));
-          if (await resolvedPaths.get(row.cwd) !== cwd) return;
-        }
+        if (cwd && await resolveWorkspace(row.cwd, resolvedPaths) !== cwd) return;
         header = row;
       }
       if (row.type === 'session_info' && typeof row.name === 'string') name = row.name.trim();
@@ -59,8 +64,7 @@ async function sessionFiles(root, matches, cwd) {
     const directory = join(root, entry.name);
     for (const file of await readdir(directory, { withFileTypes: true }).catch(() => [])) {
       if (!file.isFile() || !matches(file.name)) continue;
-      const path = join(directory, file.name);
-      if (dirname(await realpath(path).catch(() => '')) === directory) files.push(path);
+      files.push(join(directory, file.name));
     }
   }
   return files;
@@ -82,6 +86,7 @@ export async function findComputerSession(id, agent) {
       const filename = `${id}.jsonl`;
       const files = await sessionFiles(root, (name) => name === filename || name.endsWith(`_${filename}`));
       for (const file of files) {
+        if (await realpath(file).catch(() => undefined) !== file) continue;
         const row = await inspect(file, id).catch(() => undefined);
         if (row) {
           piFileIndex.set(id, file);
@@ -108,19 +113,50 @@ export async function findComputerSession(id, agent) {
 export function invalidateComputerSessions() {
   cache.clear();
   pending.clear();
+  combinedCache.clear();
+  combinedPending.clear();
   piFileIndex.clear();
+  generation += 1;
+}
+
+function refreshComputerSessions(revision, cwd, refresh) {
+  const key = cwd ?? '';
+  const inflight = combinedPending.get(key);
+  if (inflight && inflight.revision === revision && (!refresh || inflight.refresh)) return inflight.promise;
+  const scanGeneration = generation;
+  const promise = (async () => {
+    const [piRows, codexRows, agyRows, dshRows] = await Promise.all([
+      piComputerSessions(revision, cwd, refresh),
+      codexComputerSessions(revision, cwd, refresh).catch(() => []),
+      agyComputerSessions(revision, cwd, refresh).catch(() => []),
+      dshComputerSessions(revision, cwd, refresh).catch(() => []),
+    ]);
+    const combined = [...piRows, ...codexRows, ...agyRows, ...dshRows];
+    combined.sort((a, b) => (b.modified ?? '').localeCompare(a.modified ?? ''));
+    return combined;
+  })();
+  combinedPending.set(key, { revision, refresh, promise });
+  promise.then((rows) => {
+    if (scanGeneration !== generation || combinedPending.get(key)?.promise !== promise) return;
+    combinedCache.delete(key);
+    combinedCache.set(key, { revision, time: Date.now(), rows });
+    if (combinedCache.size > 8) combinedCache.delete(combinedCache.keys().next().value);
+  }).catch(() => {}).finally(() => {
+    if (combinedPending.get(key)?.promise === promise) combinedPending.delete(key);
+  });
+  return promise;
 }
 
 export async function computerSessions(revision, cwd, refresh = false) {
-  const [piRows, codexRows, agyRows, dshRows] = await Promise.all([
-    piComputerSessions(revision, cwd, refresh),
-    codexComputerSessions(revision, cwd, refresh).catch(() => []),
-    agyComputerSessions(revision, cwd, refresh).catch(() => []),
-    dshComputerSessions(revision, cwd, refresh).catch(() => []),
-  ]);
-  const combined = [...piRows, ...codexRows, ...agyRows, ...dshRows];
-  combined.sort((a, b) => (b.modified ?? '').localeCompare(a.modified ?? ''));
-  return combined;
+  const cached = combinedCache.get(cwd ?? '');
+  if (!refresh && cached && cached.revision === revision) {
+    if (Date.now() - cached.time < 5000) return cached.rows;
+    // A stale list is more useful than a spinner. Refresh all providers in the
+    // background; explicit pull-to-refresh still waits for the scan below.
+    void refreshComputerSessions(revision, cwd, false).catch(() => {});
+    return cached.rows;
+  }
+  return refreshComputerSessions(revision, cwd, refresh);
 }
 
 async function piComputerSessions(revision, cwd, refresh) {
@@ -128,6 +164,7 @@ async function piComputerSessions(revision, cwd, refresh) {
   if (!root) return [];
   const key = cwd ?? '';
   const cached = cache.get(key);
+  const global = cwd ? cache.get('') : undefined;
   const inflight = pending.get(key);
   if (!refresh && cached?.root === root && cached.revision === revision && Date.now() - cached.time < 5000) return cached.rows;
   if (inflight?.root === root && inflight.revision === revision && (!refresh || inflight.refresh)) return inflight.promise;
@@ -137,15 +174,24 @@ async function piComputerSessions(revision, cwd, refresh) {
     const rows = [];
     const resolvedPaths = new Map();
     const previous = cached?.root === root ? cached.entries : undefined;
+    // The workspace list warms the global catalog. Reuse its parsed files while
+    // rechecking the file and workspace matches for the narrower request.
+    const globalEntries = global?.root === root ? global.entries : undefined;
     let next = 0;
     await Promise.all(Array.from({ length: Math.min(8, files.length) }, async () => {
       while (next < files.length) {
         const file = files[next++];
+        if (await realpath(file).catch(() => undefined) !== file) continue;
         const info = await stat(file).catch(() => undefined);
         if (!info) continue;
-        const prior = previous?.get(file);
-        const row = prior?.mtime === info.mtimeMs && prior?.size === info.size && prior?.ino === info.ino
-          ? prior.row : await inspect(file, undefined, info, cwd, resolvedPaths).catch(() => undefined);
+        const prior = previous?.get(file) ?? globalEntries?.get(file);
+        let row;
+        if (prior?.mtime === info.mtimeMs && prior.size === info.size && prior.ino === info.ino) {
+          row = prior.row;
+          if (row && cwd && await resolveWorkspace(row.cwd, resolvedPaths) !== cwd) row = undefined;
+        } else {
+          row = await inspect(file, undefined, info, cwd, resolvedPaths).catch(() => undefined);
+        }
         entries.set(file, { mtime: info.mtimeMs, size: info.size, ino: info.ino, row });
         if (row) {
           rows.push(row);

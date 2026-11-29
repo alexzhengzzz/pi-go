@@ -70,8 +70,8 @@
       "name": "InboxFormAbility",
       "srcEntry": "./ets/InboxFormAbility.ets",
       "type": "form",
-      "label": "$string:inbox_form_name",
-      "description": "$string:inbox_form_description",
+      "label": "$string:tasks_form_name",
+      "description": "$string:tasks_form_description",
       "exported": true,
       "metadata": [{ "name": "ohos.extension.form", "resource": "$profile:inbox_form" }]
     }]

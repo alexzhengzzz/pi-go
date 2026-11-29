@@ -5,15 +5,14 @@ import { validCompanion } from '../CompanionCheck';
 import { computerGroupId } from '../ComputerGroups';
 import type { Companion } from '../CredentialVault';
 import {
-  ActionDraftItem,
-  ActionQuadrant,
-  ActionTaskItem,
   isSelfOwner,
   normalizeQuadrant,
   parseActionTaskDraft,
   shiftDueDate,
 } from '../ActionTasks';
+import type { ActionDraftItem, ActionQuadrant, ActionTaskItem } from '../ActionTasks';
 import { addTaskToHarmonyCalendar } from '../CalendarSync';
+import type { WidgetTaskToggle } from '../InboxWidget';
 import type { BridgeEndpoint, BridgeReply, Payload, TaskWireItem } from './PiGoTypes';
 
 const LOCAL_TASKS_KEY = 'action_tasks_local_v1';
@@ -42,6 +41,7 @@ export interface ActionTaskHost {
   getUIContext: () => UIContext;
   openFollowUpSession: (computer: Companion, cwd: string, prompt: string) => Promise<boolean>;
   celebrate: () => void;
+  publishWidgets?: () => void;
 }
 
 @ObservedV2
@@ -51,6 +51,8 @@ export class ActionTaskState {
   @Trace saving: boolean = false;
   @Trace error: string = '';
   @Trace notice: string = '';
+  @Trace undoTaskId: string = '';
+  @Trace recentlyDoneIds: string[] = [];
   @Trace postCommitBanner: string = '';
   @Trace showCompleted: boolean = false;
   @Trace draftVisible: boolean = false;
@@ -80,6 +82,7 @@ export class ActionTaskController {
 
   restorePending(): void {
     this.loadLocal();
+    this.host.publishWidgets?.();
   }
 
   private loadLocal(): void {
@@ -114,6 +117,61 @@ export class ActionTaskController {
     const sorted = this.sortTasks(next).slice(0, TASK_LIMIT);
     this.state.tasks = sorted;
     await this.host.saveSetting(LOCAL_TASKS_KEY, JSON.stringify(sorted));
+    this.host.publishWidgets?.();
+  }
+
+  openTaskById(taskId: string): boolean {
+    this.loadLocal();
+    if (!taskId) return false;
+    const item = this.state.tasks.find((t: ActionTaskItem): boolean => t.id === taskId);
+    if (!item) return false;
+    this.openTaskEditor(item);
+    return true;
+  }
+
+  async applyWidgetToggles(toggles: WidgetTaskToggle[]): Promise<boolean> {
+    this.loadLocal();
+    if (!toggles.length) return false;
+    const toggleMap = new Map<string, WidgetTaskToggle>();
+    for (const toggle of toggles) {
+      if (toggle && toggle.taskId) toggleMap.set(toggle.taskId, toggle);
+    }
+    if (toggleMap.size === 0) return false;
+    let changed = false;
+    const next = this.state.tasks.map((t: ActionTaskItem): ActionTaskItem => {
+      const toggle = toggleMap.get(t.id);
+      if (!toggle) return t;
+      const nextStatus = toggle.done ? 'done' : 'open';
+      if (t.status === nextStatus) return t;
+      changed = true;
+      const ts = toggle.toggledAt || Date.now();
+      return {
+        id: t.id,
+        title: t.title,
+        plan: t.plan,
+        owner: t.owner,
+        quadrant: t.quadrant,
+        dueAt: t.dueAt,
+        remindAt: t.remindAt,
+        addToCalendar: t.addToCalendar,
+        calendarEventId: t.calendarEventId,
+        calendarSynced: t.calendarSynced,
+        status: nextStatus,
+        sourceSessionId: t.sourceSessionId,
+        cwd: t.cwd,
+        createdAt: t.createdAt,
+        updatedAt: ts,
+        completedAt: nextStatus === 'done' ? ts : 0,
+        computerId: t.computerId,
+        computerName: t.computerName,
+      };
+    });
+    if (!changed) {
+      this.host.publishWidgets?.();
+      return false;
+    }
+    await this.persistTasks(next);
+    return true;
   }
 
   private async persistOwners(): Promise<void> {
@@ -406,7 +464,7 @@ export class ActionTaskController {
       if (abilityCtx) {
         for (const task of created) {
           if (!task.addToCalendar) continue;
-          const cal = await addTaskToHarmonyCalendar(abilityCtx, task, task.calendarEventId);
+          const cal = await addTaskToHarmonyCalendar(abilityCtx, task);
           if (cal.ok && cal.eventId) {
             task.calendarEventId = cal.eventId;
             task.calendarSynced = true;
@@ -466,14 +524,21 @@ export class ActionTaskController {
         computerId: target.computerId,
         computerName: target.computerName,
       };
-      if (updated.addToCalendar && !updated.calendarSynced) {
+      let calendarError = '';
+      if (updated.addToCalendar) {
         const abilityCtx = this.host.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
         if (abilityCtx) {
-          const cal = await addTaskToHarmonyCalendar(abilityCtx, updated, updated.calendarEventId);
+          // Reconcile on every edit so legacy false-positive sync badges can be repaired by saving once.
+          const cal = await addTaskToHarmonyCalendar(abilityCtx, updated);
           if (cal.ok && cal.eventId) {
             updated.calendarEventId = cal.eventId;
             updated.calendarSynced = true;
+          } else {
+            updated.calendarSynced = false;
+            calendarError = cal.error || '写入日历失败';
           }
+        } else {
+          calendarError = '无法连接系统日历';
         }
       }
       const next = this.state.tasks.map((t: ActionTaskItem): ActionTaskItem =>
@@ -482,7 +547,7 @@ export class ActionTaskController {
       this.state.draftVisible = false;
       this.state.editingTaskId = '';
       this.editingTask = undefined;
-      this.state.notice = '已保存事项修改';
+      this.state.notice = calendarError ? `已保存事项修改（${calendarError}）` : '已保存事项修改';
     } catch {
       this.state.draftError = '保存失败，请重试';
     } finally {
@@ -531,11 +596,34 @@ export class ActionTaskController {
     }
   }
 
+  clearNotice(): void {
+    this.state.notice = '';
+    this.state.undoTaskId = '';
+  }
+
+  clearRecentlyDone(): void {
+    if (this.state.recentlyDoneIds.length > 0) {
+      this.state.recentlyDoneIds = [];
+    }
+  }
+
+  async undoLastDone(): Promise<void> {
+    const taskId = this.state.undoTaskId;
+    if (!taskId) return;
+    const current = this.state.tasks.find((t: ActionTaskItem): boolean => t.id === taskId);
+    this.clearNotice();
+    if (!current || current.status !== 'done') return;
+    await this.toggleDone(current);
+  }
+
   async toggleDone(item: ActionTaskItem): Promise<void> {
+    this.loadLocal();
+    const current = this.state.tasks.find((t: ActionTaskItem): boolean => t.id === item.id);
+    if (!current) return;
     const now = Date.now();
-    const nextStatus = item.status === 'done' ? 'open' : 'done';
+    const nextStatus = current.status === 'done' ? 'open' : 'done';
     const next = this.state.tasks.map((t: ActionTaskItem): ActionTaskItem => {
-      if (t.id !== item.id) return t;
+      if (t.id !== current.id) return t;
       return {
         id: t.id,
         title: t.title,
@@ -558,7 +646,21 @@ export class ActionTaskController {
       };
     });
     await this.persistTasks(next);
-    if (nextStatus === 'done') this.host.celebrate();
+    if (nextStatus === 'done') {
+      if (!this.state.recentlyDoneIds.includes(current.id)) {
+        this.state.recentlyDoneIds = this.state.recentlyDoneIds.concat([current.id]);
+      }
+      this.state.undoTaskId = current.id;
+      this.state.notice = `已闭环「${current.title}」`;
+      this.host.celebrate();
+    } else {
+      if (this.state.recentlyDoneIds.includes(current.id)) {
+        this.state.recentlyDoneIds = this.state.recentlyDoneIds.filter((id: string): boolean => id !== current.id);
+      }
+      if (this.state.undoTaskId === current.id) {
+        this.clearNotice();
+      }
+    }
   }
 
   async postponeTask(item: ActionTaskItem, days: number): Promise<void> {
@@ -622,7 +724,7 @@ export class ActionTaskController {
   async syncSingleToCalendar(item: ActionTaskItem): Promise<void> {
     const abilityCtx = this.host.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
     if (!abilityCtx) return;
-    const cal = await addTaskToHarmonyCalendar(abilityCtx, item, item.calendarEventId);
+    const cal = await addTaskToHarmonyCalendar(abilityCtx, item);
     if (!cal.ok) {
       this.state.notice = cal.error || '写入日历失败';
       return;
@@ -657,6 +759,12 @@ export class ActionTaskController {
 
   async deleteTask(item: ActionTaskItem): Promise<void> {
     const next = this.state.tasks.filter((t: ActionTaskItem): boolean => t.id !== item.id);
+    if (this.state.recentlyDoneIds.includes(item.id)) {
+      this.state.recentlyDoneIds = this.state.recentlyDoneIds.filter((id: string): boolean => id !== item.id);
+    }
+    if (this.state.undoTaskId === item.id) {
+      this.clearNotice();
+    }
     await this.persistTasks(next);
   }
 

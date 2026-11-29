@@ -1003,6 +1003,9 @@ test("shared bridge selects native runtimes without replacing their sessions", {
   assert.deepEqual((await (await bridge.get("/sessions/status")).json()).runningSessionIds, []);
   assert.deepEqual(new Set(listed.sessions.filter(({ active }) => active).map(({ id }) => id)), new Set([sessionA.sessionId, sessionB.sessionId]));
   assert.equal(listed.sessions.find(({ id }) => id === historic.sessionId)?.active, false);
+  const recentBeforeOpen = await (await bridge.get("/sessions?view=recent&refresh=1")).json();
+  assert.ok(recentBeforeOpen.sessions.some(({ id }) => id === historic.sessionId),
+    "native sessions with recent modifications appear before their first Pi Go visit");
   assert.equal((await bridge.post("/open", { id: historic.sessionId })).status, 409);
   assert.equal((await bridge.post("/open", { id: sessionB.sessionId })).status, 200);
   assert.equal((await runtimeA.rpc("get_state")).sessionId, sessionA.sessionId);

@@ -10,6 +10,7 @@ import { findCodexSession, invalidateCodexCatalog } from '../host/agents/codex/c
 import { findAgySession, invalidateAgyCatalog } from '../host/agents/agy/catalog.mjs';
 import { findSession, invalidateSessionCatalog } from '../host/daemon/catalog.mjs';
 import { readColdSnapshot } from '../host/bridge/session-snapshot.mjs';
+import { computerSessions, invalidateComputerSessions } from '../host/bridge/computer-sessions.mjs';
 
 test('worker-core lazily reads path-backed images on GET /message-image', async (context) => {
   const root = await realpath(await mkdtemp('/private/tmp/pigo-lazy-img-'));
@@ -121,6 +122,58 @@ test('findCodexSession and findSession use file index and recover when indexed f
   assert.equal(secondPi?.path, piFile);
   await unlink(piFile);
   assert.equal(await findSession(workspace, piId), undefined);
+});
+
+test('computer session catalog serves stale rows and revalidates them in the background', async (context) => {
+  const root = await realpath(await mkdtemp('/private/tmp/pigo-catalog-stale-'));
+  const agent = join(root, 'agent');
+  const workspace = join(root, 'workspace');
+  const directory = join(agent, 'sessions', 'project');
+  await Promise.all([directory, workspace].map((path) => mkdir(path, { recursive: true, mode: 0o700 })));
+  const previous = {
+    pi: process.env.PI_CODING_AGENT_DIR,
+    codex: process.env.CODEX_HOME,
+    agy: process.env.AGY_HOME,
+    dsh: process.env.DSH_HOME,
+  };
+  process.env.PI_CODING_AGENT_DIR = agent;
+  process.env.CODEX_HOME = join(root, 'codex');
+  process.env.AGY_HOME = join(root, 'agy');
+  process.env.DSH_HOME = join(root, 'dsh');
+  invalidateComputerSessions();
+  context.after(async () => {
+    for (const [key, value] of Object.entries({ PI_CODING_AGENT_DIR: previous.pi,
+      CODEX_HOME: previous.codex, AGY_HOME: previous.agy, DSH_HOME: previous.dsh })) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    invalidateComputerSessions();
+    await rm(root, { recursive: true, force: true });
+  });
+
+  const id = '01a206c9-eef1-7d53-ba63-ed447ac58d55';
+  const file = join(directory, `${id}.jsonl`);
+  const contents = (name) => [
+    JSON.stringify({ type: 'session', id, cwd: workspace }),
+    JSON.stringify({ type: 'message', message: { role: 'user', content: 'catalog cache' } }),
+    JSON.stringify({ type: 'session_info', name }),
+  ].join('\n') + '\n';
+  await writeFile(file, contents('Before refresh'));
+  assert.equal((await computerSessions(1))[0].name, 'Before refresh');
+
+  await writeFile(file, contents('After refresh'));
+  context.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  context.mock.timers.tick(5001);
+  const stale = await computerSessions(1);
+  assert.equal(stale[0].name, 'Before refresh', 'an expired snapshot should not block the next list response');
+
+  let refreshed;
+  for (let attempt = 0; attempt < 50; attempt += 1) {
+    await new Promise((resolve) => setImmediate(resolve));
+    refreshed = await computerSessions(1);
+    if (refreshed[0].name === 'After refresh') break;
+  }
+  assert.equal(refreshed[0].name, 'After refresh', 'the stale response should trigger a background refresh');
 });
 
 test('findAgySession resolves directly by primary key and filters by workspace', async (context) => {

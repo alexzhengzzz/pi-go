@@ -52,7 +52,20 @@ export function workspaceName(workspaces: WorkspaceRow[], path: string): string 
 
 export class SessionStore {
   private sidebar: SidebarBook = { version: 1, entries: [] };
+  private catalogs: Map<string, SessionCatalog> = new Map<string, SessionCatalog>();
   private saveTimer: number = -1;
+
+  cachedCatalog(view: string): SessionCatalog | undefined {
+    return this.catalogs.get(view);
+  }
+
+  rememberCatalog(view: string, catalog: SessionCatalog): void {
+    if (view === 'recent' || view === 'archived') this.catalogs.set(view, catalog);
+  }
+
+  clearCatalogs(): void {
+    this.catalogs.clear();
+  }
 
   restoreSidebar(book: SidebarBook): void {
     this.sidebar = book;

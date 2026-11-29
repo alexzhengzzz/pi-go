@@ -2,6 +2,8 @@ import { PiGoPageStore } from '../model/PiGoPageStore';
 import { glassComposerSurface, hasImmersiveMaterial, immersiveSheetMaterial } from '../Immersive';
 import { skillCommands } from '../model/CommandState';
 import { ModelOption, DraftAttachment, CommandRow, Payload } from '../model/PiGoTypes';
+import { setImageDragData, setPixelMapDragData } from '../DragDrop';
+import { uniformTypeDescriptor as utd } from '@kit.ArkData';
 
 @Extend(Button)
 function chatAction() {
@@ -15,9 +17,11 @@ function chatAction() {
 @ComponentV2
 export struct ChatComposer {
   @Param @Require store: PiGoPageStore;
+  @Local private dropActive: boolean = false;
 
   build() {
-    Column({ space: 2 }) {
+    Stack() {
+      Column({ space: 2 }) {
       if (this.store.session.attachments.length) {
         Scroll() {
           Row({ space: 10 }) {
@@ -25,7 +29,12 @@ export struct ChatComposer {
               Stack({ alignContent: Alignment.TopEnd }) {
                 if (item.kind === 'image' && item.image) {
                   Image(item.image.preview).id(`attachment-${index}`).width(64).height(64).borderRadius(10)
-                    .objectFit(ImageFit.Cover)
+                    .objectFit(ImageFit.Cover).draggable(!this.store.session.busy)
+                    .onDragStart((event: DragEvent): DragItemInfo => {
+                      if (item.image?.sourceUri) setImageDragData(event, item.image.sourceUri);
+                      else if (item.image) setPixelMapDragData(event, item.image.preview);
+                      return item.image ? { pixelMap: item.image.preview } : {};
+                    })
                 } else if (item.kind === 'file') {
                   Column({ space: 3 }) {
                     Text(item.file ? this.fileIcon(item.file.name) : '文件').fontSize(15).fontColor($r('app.color.pigo_muted'))
@@ -63,7 +72,13 @@ export struct ChatComposer {
           .id('draft').width('100%').constraintSize({ minHeight: 42, maxHeight: 108 }).onFocus(() => { this.store.armTranscriptFollow(); })
           .fontSize(16).fontColor($r('app.color.pigo_text')).placeholderColor($r('app.color.pigo_muted')).backgroundColor(Color.Transparent)
           .padding({ left: 6, right: 6, top: 8, bottom: 8 })
-          .enabled(!((this.store.session.pendingSend !== undefined) && !this.store.session.busy)).onChange((value: string) => { this.store.session.draft = value; this.store.toolCmd.syncCommandPalette(); })
+          .enabled(!((this.store.session.pendingSend !== undefined) && !this.store.session.busy))
+          .allowDrop([utd.UniformDataType.PLAIN_TEXT, utd.UniformDataType.TEXT,
+            utd.UniformDataType.HYPERLINK, utd.UniformDataType.IMAGE, utd.UniformDataType.OPENHARMONY_PIXEL_MAP])
+          .onDragEnter((event: DragEvent) => { this.updateDropState(event, true); })
+          .onDragMove((event: DragEvent) => { this.updateDropState(event, true); })
+          .onDrop((event: DragEvent) => { this.acceptDrop(event); })
+          .onChange((value: string) => { this.store.session.draft = value; this.store.toolCmd.syncCommandPalette(); })
       }
       Row({ space: 6 }) {
         Button({ type: ButtonType.Normal }) {
@@ -125,9 +140,57 @@ export struct ChatComposer {
             .onClick(() => { void this.store.sessionActions.requestAction('/abort', { id: this.store.session.currentId }); })
         }
       }.width('100%')
-    }.width('100%').padding({ left: 8, right: 8, top: 6, bottom: 6 })
-      .attributeModifier(glassComposerSurface(this.store.darkMode))
+      }.width('100%').padding({ left: 8, right: 8, top: 6, bottom: 6 })
+        .attributeModifier(glassComposerSurface(this.store.darkMode))
+    }.id('composer-drop-target').width('100%').clip(true)
+      .allowDrop([utd.UniformDataType.PLAIN_TEXT, utd.UniformDataType.TEXT,
+        utd.UniformDataType.HYPERLINK, utd.UniformDataType.IMAGE, utd.UniformDataType.OPENHARMONY_PIXEL_MAP])
+      .onDragEnter((event: DragEvent) => { this.updateDropState(event, true); })
+      .onDragMove((event: DragEvent) => { this.updateDropState(event, true); })
+      .onDragLeave(() => { this.dropActive = false; })
+      .onDrop((event: DragEvent) => { this.acceptDrop(event); })
+      .border({ width: this.dropActive ? 2 : 0, radius: 22,
+        color: this.dropActive ? this.store.accent() : Color.Transparent })
   }
+
+  private canAcceptDrop(): boolean {
+    return !!this.store.session.currentId && !this.store.session.busy &&
+      !(this.store.session.openingSession || this.store.split.state.splitNavigating) &&
+      !(this.store.session.pendingSend !== undefined) &&
+      !this.store.voiceComposer.state.recording && !this.store.voiceComposer.state.voicePreparing &&
+      !this.store.voiceComposer.state.voiceFinishing;
+  }
+
+  private updateDropState(event: DragEvent, active: boolean): void {
+    const enabled = this.canAcceptDrop();
+    this.dropActive = active && enabled;
+    event.dragBehavior = DragBehavior.COPY;
+    event.setResult(enabled ? DragResult.DROP_ENABLED : DragResult.DROP_DISABLED);
+  }
+
+  private acceptDrop(event: DragEvent): void {
+    this.dropActive = false;
+    event.useCustomDropAnimation = true;
+    if (!this.canAcceptDrop()) {
+      event.setResult(DragResult.DRAG_FAILED);
+      return;
+    }
+    try {
+      const data = event.getData();
+      if (!data.getRecords().length) throw new Error('empty_drop');
+      // 语音模式下也要能直接投放，并立即显示文字草稿。
+      if (this.store.voiceComposer.state.voiceMode) {
+        this.store.voiceComposer.state.voiceMode = false;
+        this.store.voiceComposer.state.liveVoiceText = '';
+      }
+      event.setResult(DragResult.DRAG_SUCCESSFUL);
+      void this.store.shareController.drop(data);
+    } catch {
+      event.setResult(DragResult.DRAG_FAILED);
+      this.store.session.status = '未能读取拖入内容，请重试。';
+    }
+  }
+
   @Builder
   composerMenuAction(label: string, symbol: Resource, id: string, enabled: boolean, action: () => void) {
     Button({ type: ButtonType.Normal }) {

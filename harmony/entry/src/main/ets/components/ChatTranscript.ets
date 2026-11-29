@@ -344,6 +344,8 @@ export struct ChatTranscript {
         if (message.text) {
           Text(message.text).fontSize(16).lineHeight(26)
             .copyOption(CopyOptions.LocalDevice).fontColor($r('app.color.pigo_text'))
+            // 只拖出用户选中的文字，避免自定义数据覆盖系统选区。
+            .draggable(true)
           if (this.messageFiles(message).length) {
             Flex({ wrap: FlexWrap.Wrap }) {
               ForEach(this.messageFiles(message), (path: string) => {

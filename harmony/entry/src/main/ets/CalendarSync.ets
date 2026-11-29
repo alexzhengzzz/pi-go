@@ -1,7 +1,7 @@
 import { abilityAccessCtrl } from '@kit.AbilityKit';
 import type { common, Permissions } from '@kit.AbilityKit';
 import { calendarManager } from '@kit.CalendarKit';
-import { parseDueTimestamp } from './ActionTasks';
+import { actionKey, parseDueTimestamp } from './ActionTasks';
 import type { ActionTaskItem } from './ActionTasks';
 
 export interface CalendarSyncOutcome {
@@ -32,9 +32,10 @@ const calendarWrites = new Map<string, Promise<CalendarSyncOutcome>>();
 
 export async function addTaskToHarmonyCalendar(
   context: common.UIAbilityContext,
-  task: ActionTaskItem,
-  key: string
+  task: ActionTaskItem
 ): Promise<CalendarSyncOutcome> {
+  // Never use calendarEventId here: it is empty before the first write and changes afterwards.
+  const key = actionKey(['calendar', task.computerId, task.cwd, task.id]);
   const existing = calendarWrites.get(key);
   if (existing) return existing;
   const writing = findOrAddCalendarEvent(context, task, key);

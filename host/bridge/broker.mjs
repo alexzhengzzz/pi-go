@@ -172,6 +172,12 @@ function selectionFor(live) {
   return selected && live.find(({ socket, session }) => socket === selected.socket && session.id === selected.id && session.cwd === selected.cwd);
 }
 
+function recentActivity(row) {
+  const modified = typeof row.modified === 'string' ? row.modified : '';
+  const visited = typeof row.lastVisited === 'string' ? row.lastVisited : '';
+  return modified > visited ? modified : visited;
+}
+
 async function catalog(live, hostSocket, granted = [], includeComputerHistory = true, revision, workspace, refresh = false) {
   if (workspace) live = live.filter(({ session }) => session.cwd === workspace);
   const counts = new Map();
@@ -835,6 +841,14 @@ const publicHandler = async (request, response) => {
       const limit = Math.min(Math.max(Math.floor(Number(parameters.get('limit') ?? '50') || 50), 1), 100);
       const context = await hostContext();
       if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
+      const view = parameters.get('view') ?? 'all';
+      if (!['all', 'archived', 'pinned', 'recent'].includes(view)) return error(response, 400, 'invalid_view');
+      if (scope === 'filtered' && view === 'all') return error(response, 400, 'invalid_view');
+      if (scope === 'workspaces' && computerAccess) {
+        // Start warming history before waiting for worker discovery, so a tab
+        // switch or workspace expansion can reuse more of the scan.
+        void computerSessions(context.revision).catch(() => {});
+      }
       let sessionLive = live;
       if (parameters.get('refresh') === '1' || context.revision !== lastCatalogRevision) {
         lastCatalogRevision = context.revision;
@@ -842,9 +856,6 @@ const publicHandler = async (request, response) => {
         if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
         sessionLive = registry.workers();
       }
-      const view = parameters.get('view') ?? 'all';
-      if (!['all', 'archived', 'pinned', 'recent'].includes(view)) return error(response, 400, 'invalid_view');
-      if (scope === 'filtered' && view === 'all') return error(response, 400, 'invalid_view');
       const catalogInfo = {
         current: current?.session,
         desktopHandoff: Boolean(context.socket), canRecallWorkspace: context.canRecallWorkspace === true, canCreateWorkspace: context.canCreateWorkspace === true,
@@ -870,12 +881,12 @@ const publicHandler = async (request, response) => {
         return { ...row, ...local };
       });
       const visible = decorated.filter((row) => view === 'archived' ? row.archived :
-        !row.archived && (view === 'pinned' ? row.pinned : view === 'recent' ? !!row.lastVisited : true));
+        !row.archived && (view === 'pinned' ? row.pinned : view === 'recent' ? !!recentActivity(row) : true));
       if (scope === 'workspace' && view === 'all') {
         visible.sort((left, right) => (right.modified ?? right.lastVisited ?? '').localeCompare(left.modified ?? left.lastVisited ?? '') ||
           left.id.localeCompare(right.id));
       } else if (view === 'recent') {
-        visible.sort((left, right) => (right.lastVisited ?? '').localeCompare(left.lastVisited ?? ''));
+        visible.sort((left, right) => recentActivity(right).localeCompare(recentActivity(left)) || left.id.localeCompare(right.id));
       }
       const filtered = query ? visible.filter((row) =>
         `${row.name ?? ''} ${row.id} ${row.cwd ?? ''}`.toLowerCase().includes(query)) : visible;

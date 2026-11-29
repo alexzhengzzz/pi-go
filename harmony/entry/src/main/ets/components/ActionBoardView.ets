@@ -22,6 +22,16 @@ interface TaskGroup {
   items: ActionTaskItem[];
 }
 
+interface BoardRow {
+  key: string;
+  kind: 'header' | 'task';
+  title: string;
+  accentColor: string;
+  count: number;
+  showResetFilter: boolean;
+  task?: ActionTaskItem;
+}
+
 @ComponentV2
 export struct ActionBoardView {
   @Param @Require store: PiGoPageStore;
@@ -35,8 +45,9 @@ export struct ActionBoardView {
 
   private visibleTasks(): ActionTaskItem[] {
     const showDone = this.store.actionTasks.state.showCompleted;
+    const recent = this.store.actionTasks.state.recentlyDoneIds;
     return this.store.actionTasks.state.tasks.filter((t: ActionTaskItem): boolean =>
-      showDone ? true : t.status !== 'done');
+      showDone || t.status !== 'done' || recent.includes(t.id));
   }
 
   private tasksInQuadrant(q: ActionQuadrant): ActionTaskItem[] {
@@ -91,9 +102,11 @@ export struct ActionBoardView {
     }
 
     const now = Date.now();
-    const overdue = items.filter((t: ActionTaskItem): boolean => t.status !== 'done' && isTaskOverdue(t.dueAt, now));
-    const today = items.filter((t: ActionTaskItem): boolean => t.status !== 'done' && !isTaskOverdue(t.dueAt, now) && isTaskDueToday(t.dueAt, now));
-    const week = items.filter((t: ActionTaskItem): boolean => t.status !== 'done' && !isTaskOverdue(t.dueAt, now) && !isTaskDueToday(t.dueAt, now) && isTaskDueWithinDays(t.dueAt, 7, now));
+    const recent = this.store.actionTasks.state.recentlyDoneIds;
+    const inActiveBucket = (t: ActionTaskItem): boolean => t.status !== 'done' || recent.includes(t.id);
+    const overdue = items.filter((t: ActionTaskItem): boolean => inActiveBucket(t) && isTaskOverdue(t.dueAt, now));
+    const today = items.filter((t: ActionTaskItem): boolean => inActiveBucket(t) && !isTaskOverdue(t.dueAt, now) && isTaskDueToday(t.dueAt, now));
+    const week = items.filter((t: ActionTaskItem): boolean => inActiveBucket(t) && !isTaskOverdue(t.dueAt, now) && !isTaskDueToday(t.dueAt, now) && isTaskDueWithinDays(t.dueAt, 7, now));
     const later = items.filter((t: ActionTaskItem): boolean =>
       !overdue.includes(t) && !today.includes(t) && !week.includes(t));
     if (overdue.length) out.push({ key: 't:overdue', title: '已逾期', accentColor: '#D9383A', items: overdue });
@@ -103,8 +116,38 @@ export struct ActionBoardView {
     return out;
   }
 
+  private boardRows(): BoardRow[] {
+    const rows: BoardRow[] = [];
+    const groups = this.groups();
+    for (let groupIndex = 0; groupIndex < groups.length; groupIndex++) {
+      const group = groups[groupIndex];
+      const showReset = !!this.selectedQuadrant && groupIndex === 0;
+      rows.push({
+        key: `h:${group.key}:${group.items.length}:${showReset ? 1 : 0}`,
+        kind: 'header',
+        title: group.title,
+        accentColor: group.accentColor,
+        count: group.items.length,
+        showResetFilter: showReset,
+      });
+      for (const item of group.items) {
+        rows.push({
+          key: `t:${group.key}:${item.id}:${item.updatedAt}:${item.status}:${item.quadrant}:${item.dueAt}:${item.calendarSynced}:${item.title}:${item.owner}`,
+          kind: 'task',
+          title: '',
+          accentColor: group.accentColor,
+          count: 0,
+          showResetFilter: false,
+          task: item,
+        });
+      }
+    }
+    return rows;
+  }
+
   private async triggerRefresh(): Promise<void> {
     this.refreshing = true;
+    this.store.actionTasks.clearRecentlyDone();
     await this.store.actionTasks.syncAll();
     this.refreshing = false;
   }
@@ -176,7 +219,7 @@ export struct ActionBoardView {
             }.width('100%').alignItems(VerticalAlign.Center)
               .padding({ top: 1, bottom: 1 })
               .onClick(() => { this.store.actionTasks.openTaskEditor(item); })
-          }, (item: ActionTaskItem) => `${item.id}:${item.status}:${item.title}:${item.owner}`)
+          }, (item: ActionTaskItem) => `${item.id}:${item.updatedAt}:${item.status}:${item.title}:${item.owner}`)
           if (this.tasksInQuadrant(q).length > 3) {
             Text(`还有 ${this.tasksInQuadrant(q).length - 3} 项`)
               .fontSize(10).fontColor(quadrantColorHex(q)).fontWeight(FontWeight.Medium)
@@ -318,11 +361,20 @@ export struct ActionBoardView {
           ListItem() {
             Row({ space: 8 }) {
               Text(this.store.actionTasks.state.notice).fontSize(12).fontColor(this.store.accent()).layoutWeight(1)
+                .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              if (this.store.actionTasks.state.undoTaskId) {
+                Button('撤销', { type: ButtonType.Normal })
+                  .height(24).padding({ left: 10, right: 10 }).borderRadius(8)
+                  .fontSize(12).fontWeight(FontWeight.Medium)
+                  .fontColor(this.store.accentForeground())
+                  .backgroundColor(this.store.accent())
+                  .onClick(() => { void this.store.actionTasks.undoLastDone(); })
+              }
               Button({ type: ButtonType.Normal }) {
                 SymbolGlyph($r('sys.symbol.xmark')).fontSize(12).fontColor([$r('app.color.pigo_muted')])
               }.width(24).height(24).padding(0).backgroundColor(Color.Transparent)
-                .onClick(() => { this.store.actionTasks.state.notice = ''; })
-            }.width('100%').padding({ left: 4, right: 4 })
+                .onClick(() => { this.store.actionTasks.clearNotice(); })
+            }.width('100%').padding({ left: 4, right: 4 }).alignItems(VerticalAlign.Center)
           }
         }
 
@@ -339,7 +391,7 @@ export struct ActionBoardView {
           }
         }
 
-        if (this.groups().length === 0) {
+        if (this.boardRows().length === 0) {
           ListItem() {
             Column({ space: 8 }) {
               Text(this.selectedQuadrant ? '该象限暂无事项' : '暂无待跟进事项')
@@ -351,28 +403,29 @@ export struct ActionBoardView {
               .alignItems(HorizontalAlign.Center)
           }
         } else {
-          ForEach(this.groups(), (group: TaskGroup, groupIndex: number) => {
-            ListItem() {
-              Row({ space: 6 }) {
-                Blank().width(4).height(13).borderRadius(2).backgroundColor(group.accentColor)
-                Text(group.title).fontSize(13).fontWeight(FontWeight.Bold)
-                  .fontColor($r('app.color.pigo_text'))
-                Text(`${group.items.length}`).fontSize(12).fontColor($r('app.color.pigo_muted'))
-                Blank().layoutWeight(1)
-                if (this.selectedQuadrant && groupIndex === 0) {
-                  Button('查看全部', { type: ButtonType.Normal })
-                    .height(24).padding({ left: 8, right: 8 }).borderRadius(8)
-                    .fontSize(11).fontColor(this.store.accent()).backgroundColor(Color.Transparent)
-                    .onClick(() => { this.selectedQuadrant = ''; })
-                }
-              }.width('100%').padding({ top: 8, bottom: 2, left: 2, right: 2 })
-            }
-            ForEach(group.items, (item: ActionTaskItem) => {
+          ForEach(this.boardRows(), (row: BoardRow) => {
+            if (row.kind === 'header') {
               ListItem() {
-                this.taskRow(item)
-              }.swipeAction({ end: this.taskSwipeActions(item), edgeEffect: SwipeEdgeEffect.None })
-            }, (item: ActionTaskItem) => `${item.id}:${item.updatedAt}:${item.status}:${item.quadrant}:${item.dueAt}:${item.calendarSynced}`)
-          }, (group: TaskGroup) => `${group.key}:${group.items.length}:${this.selectedQuadrant}`)
+                Row({ space: 6 }) {
+                  Blank().width(4).height(13).borderRadius(2).backgroundColor(row.accentColor)
+                  Text(row.title).fontSize(13).fontWeight(FontWeight.Bold)
+                    .fontColor($r('app.color.pigo_text'))
+                  Text(`${row.count}`).fontSize(12).fontColor($r('app.color.pigo_muted'))
+                  Blank().layoutWeight(1)
+                  if (row.showResetFilter) {
+                    Button('查看全部', { type: ButtonType.Normal })
+                      .height(24).padding({ left: 8, right: 8 }).borderRadius(8)
+                      .fontSize(11).fontColor(this.store.accent()).backgroundColor(Color.Transparent)
+                      .onClick(() => { this.selectedQuadrant = ''; })
+                  }
+                }.width('100%').padding({ top: 8, bottom: 2, left: 2, right: 2 })
+              }
+            } else if (row.task) {
+              ListItem() {
+                this.taskRow(row.task)
+              }.swipeAction({ end: this.taskSwipeActions(row.task), edgeEffect: SwipeEdgeEffect.None })
+            }
+          }, (row: BoardRow) => row.key)
         }
       }.width('100%').height('100%').scrollBar(BarState.Off).edgeEffect(EdgeEffect.Spring)
         .contentStartOffset(this.store.topContentClearance() + 6)

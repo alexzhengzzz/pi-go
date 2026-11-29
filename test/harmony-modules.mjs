@@ -12,7 +12,9 @@ const systemMocks = new Map([
     encodeInto(text) { return this.encoder.encode(text); }
   }
   export const util = {
-    TextEncoder: ArkTextEncoder, Base64Helper: class {},
+    TextEncoder: ArkTextEncoder, Base64Helper: class {
+      encodeToStringSync(bytes) { return Buffer.from(bytes).toString('base64'); }
+    },
     generateRandomUUID: () => globalThis.crypto.randomUUID(),
     TextDecoder: class {
       constructor(encoding) { this.decoder = new TextDecoder(encoding); }
@@ -44,12 +46,41 @@ const systemMocks = new Map([
     getUriFromPath: (path) => globalThis.pigoTestFileUri ? globalThis.pigoTestFileUri(path) : 'file://com.example.pigo' + path
   };`],
   ['@kit.ArkData', `export const preferences = {};
+  const types = {
+    TEXT: 'general.text',
+    PLAIN_TEXT: 'general.plain-text',
+    HYPERLINK: 'general.hyperlink',
+    IMAGE: 'general.image',
+    MARKDOWN: 'general.markdown',
+    OPENHARMONY_PIXEL_MAP: 'openharmony.pixel-map'
+  };
   export const uniformTypeDescriptor = {
-    UniformDataType: {
-      PLAIN_TEXT: 'general.plain-text',
-      MARKDOWN: 'general.markdown'
-    }
-  };`],
+    UniformDataType: types,
+    getTypeDescriptor: (id) => ({
+      belongsTo: (type) => id === type ||
+        (type === types.TEXT && [types.TEXT, types.PLAIN_TEXT, types.HYPERLINK, types.MARKDOWN].includes(id))
+    })
+  };
+  class UnifiedRecord {
+    constructor(type = '', value) { this.type = type; this.value = value; }
+    getType() { return this.type; }
+    getValue() { return this.value; }
+  }
+  class PlainText extends UnifiedRecord {
+    constructor() { super(types.PLAIN_TEXT); this.textContent = ''; }
+  }
+  class Hyperlink extends UnifiedRecord {
+    constructor() { super(types.HYPERLINK); this.url = ''; }
+  }
+  class Image extends UnifiedRecord {
+    constructor() { super(types.IMAGE); this.imageUri = ''; }
+  }
+  class UnifiedData {
+    constructor(record) { this.records = record ? [record] : []; }
+    addRecord(record) { this.records.push(record); }
+    getRecords() { return this.records; }
+  }
+  export const unifiedDataChannel = { UnifiedRecord, PlainText, Hyperlink, Image, UnifiedData };`],
   ['@kit.ArkUI', `export const window = {
     Orientation: { LANDSCAPE: 2 },
     WindowStatusType: {
@@ -78,7 +109,13 @@ const systemMocks = new Map([
   ['@kit.FormKit', `export const formBindingData = {};
   export const formProvider = {};
   export const formInfo = { FormParam: { IDENTITY_KEY: 'ohos.extra.param.key.form_identity' } };`],
-  ['@kit.ImageKit', 'export const image = {};'],
+  ['@kit.ImageKit', `export const image = new Proxy({}, {
+    get(_target, key) {
+      const api = globalThis.pigoTestImage;
+      const member = api[key];
+      return typeof member === 'function' ? member.bind(api) : member;
+    }
+  });`],
   ['@kit.MediaLibraryKit', 'export const photoAccessHelper = {};'],
   ['@kit.CameraKit', 'export const camera = {}; export const cameraPicker = {};'],
   ['@kit.ShareKit', `export const systemShare = {

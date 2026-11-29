@@ -10,7 +10,7 @@ const { SessionActions } = await import('../harmony/entry/src/main/ets/model/Ses
 const { ToolCommandController } = await import('../harmony/entry/src/main/ets/model/ToolCommandController.ets');
 const { SessionViewState, StreamSyncController } = await import('../harmony/entry/src/main/ets/model/StreamSyncController.ets');
 const { PiGoClient } = await import('../harmony/entry/src/main/ets/model/PiGoClient.ets');
-const { buildWidgetSnapshot } = await import('../harmony/entry/src/main/ets/InboxWidget.ets');
+const { buildWidgetSnapshot, applyWidgetTaskToggle } = await import('../harmony/entry/src/main/ets/InboxWidget.ets');
 const { RunCenterController } = await import('../harmony/entry/src/main/ets/model/RunCenterController.ets');
 const { ScheduleController } = await import('../harmony/entry/src/main/ets/model/ScheduleController.ets');
 const { WorkspaceFileController } = await import('../harmony/entry/src/main/ets/model/WorkspaceFileController.ets');
@@ -29,9 +29,9 @@ function method(name) {
   const end = page.indexOf('\n  }', start + 1) + 4;
   return page.slice(start + 1, end);
 }
-const methods = ['setDrawer', 'swipeDrawer', 'loadSessions', 'applyCatalog', 'positionTranscript', 'clearFinishedRunningSession', 'loadSessionStatus', 'applyRunningStatus',
+const methods = ['setDrawer', 'swipeDrawer', 'loadSessions', 'loadRecentCatalog', 'applyCatalog', 'positionTranscript', 'clearFinishedRunningSession', 'loadSessionStatus', 'applyRunningStatus',
   'backgroundRunning', 'backgroundActive', 'sessionState', 'sessionRunning', 'toggleSpace', 'updateSidebarRows', 'revealLibraryAnchor',
-  'appendSessionPage', 'setWorkspacePage', 'loadWorkspacePage', 'resetCatalog',
+  'appendSessionPage', 'setWorkspacePage', 'loadWorkspacePage', 'resetCatalog', 'selectSessionView', 'onSidebarAppear',
   'groupedWorkspacePage', 'setGroupedWorkspacePage', 'loadGroupedWorkspace', 'toggleGroupedWorkspace',
   'computerSnapshot', 'workbenchConnection', 'groupedWorkspaces', 'foregroundComputerId', 'updateComputerWorkspaces',
   'addWorkspace', 'closeWorkspaceRecall', 'loadWorkspaceRecall', 'requestWorkspaceRecall', 'workspaceRecallError', 'selectRecalledWorkspace',
@@ -119,7 +119,7 @@ function fixture() {
     settingsWrite: Promise.resolve(), expandedComputerSections: [], liveViewsEnabled: true, liveViewSessionKey: '', liveViewRunId: '', syncLiveActivity: () => {},
     liveText: '', liveThinking: '', liveThinkSeq: 0, liveThinkingOpen: false, thinkingOpenIds: [],
     liveTools: [], liveSeq: 0, liveRevision: 0, streamAlive: false, queuedSteering: [],
-    sessionCatalogLoaded: true, sessionCatalogUpdatedAt: Date.now(), sessionCatalogVersion: 0, catalogConnection: 0,
+    sessionCatalogLoaded: true, sessionCatalogUpdatedAt: Date.now(), sessionCatalogVersion: 0, sessionCatalogRequestId: 0, catalogConnection: 0,
     workspacePageRequestId: 0, workspacePages: [], workspaces: [], agents: [],
     sessions: [{ id: 'one', cwd: '/project', name: 'Cached task' }], projects: ['/project'],
     sessionView: 'all', loadedView: 'all', expandedSpaces: [], scheduleSidebarSave: () => {},
@@ -409,34 +409,127 @@ test('inbox aggregates recent runs by sessionId per computer and dismisses earli
   assert.equal(state.runCenter.dismissedInboxRuns.has('other-s1'), false);
 });
 
-test('widgets prioritize approvals and exclude dismissed runs without duplicating a running session', () => {
-  const address = 'https://desktop';
-  const run = (id, sessionId, status) => ({
-    address, computer: 'Mac', unread: true, run: { id, sessionId, status, finishedAt: 100 }
-  });
-  const schedule = (id, dismissed) => ({
-    key: `desktop:${id}`, address, computer: 'Mac', unread: true, dismissed,
-    run: { id, name: id, status: 'completed', finishedAt: 100 }
+test('action task widgets prioritize overdue and Q1 tasks, bucket quadrants, and count daily completions', () => {
+  const nowMs = new Date(2026, 10, 29, 13, 0, 0, 0).getTime();
+  const makeTask = (id, title, quadrant, dueAt, status = 'open', extra = {}) => ({
+    id,
+    title,
+    plan: '',
+    owner: extra.owner ?? '我',
+    quadrant,
+    dueAt,
+    remindAt: '',
+    addToCalendar: false,
+    calendarEventId: '',
+    calendarSynced: false,
+    status,
+    sourceSessionId: '',
+    cwd: '',
+    createdAt: nowMs - 1000,
+    updatedAt: nowMs - 1000,
+    completedAt: extra.completedAt ?? 0,
+    computerId: '',
+    computerName: '',
   });
   const snapshot = buildWidgetSnapshot({
-    inbox: [run('pending', 'one', 'waiting'), run('completed', 'three', 'completed')],
-    scheduleMessages: [schedule('visible', false), schedule('dismissed', true)],
-    jobs: [{ name: 'nightly', enabled: true, nextAt: 100 }, { name: 'paused', enabled: false, nextAt: 100 }],
-    runningRows: [{ id: 'one', name: 'Pending task' }, { id: 'two', name: 'Running task' }],
-    activeSchedules: [],
-    running: 2,
-    address,
-    computer: 'Mac',
-    pairedComputer: 'Mac',
-    sessionState: () => 'streaming',
-    stateLabel: () => '运行中'
+    nowMs,
+    tasks: [
+      makeTask('q2-later', '整理架构文档', 'Q2', '2026-12-03 18:00'),
+      makeTask('q3-overdue', '催办测试环境', 'Q3', '2026-11-28 18:00', 'open', { owner: '张三' }),
+      makeTask('q1-today', '发布鸿蒙卡片版本', 'Q1', '2026-11-29 18:00'),
+      makeTask('q4-idle', '评估新图标库', 'Q4', ''),
+      makeTask('done-today', '删除旧卡片', 'Q1', '2026-11-29 12:00', 'done', { completedAt: nowMs - 60000 }),
+    ],
   });
-  assert.equal(snapshot.pending, 1);
-  assert.equal(snapshot.unread, 3);
-  assert.equal(snapshot.scheduleCount, 1);
-  assert.equal(snapshot.nextScheduleName, 'nightly');
-  assert.deepEqual(snapshot.items.map(({ id }) => id), ['pending', 'two', 'completed', 'visible']);
-  assert.deepEqual(snapshot.scheduleItems.map(({ id }) => id), ['visible']);
+  assert.equal(snapshot.openCount, 4);
+  assert.equal(snapshot.overdueCount, 1);
+  assert.equal(snapshot.todayCount, 1);
+  assert.equal(snapshot.doneTodayCount, 1);
+  assert.equal(snapshot.q1Count, 1);
+  assert.equal(snapshot.q2Count, 1);
+  assert.equal(snapshot.q3Count, 1);
+  assert.equal(snapshot.q4Count, 1);
+  assert.equal(snapshot.dateLabel, '11月29日 周日');
+  assert.deepEqual(snapshot.tasks.map(({ id }) => id), ['q3-overdue', 'q1-today', 'q2-later', 'q4-idle']);
+  assert.equal(snapshot.tasks[0].dueTone, 'overdue');
+  assert.equal(snapshot.tasks[0].dueLabel, '已逾期');
+  assert.equal(snapshot.tasks[0].owner, '张三');
+  assert.equal(snapshot.tasks[1].dueTone, 'today');
+  assert.equal(snapshot.tasks[1].dueLabel, '今天 18:00');
+  assert.deepEqual(snapshot.q1Items.map(({ id }) => id), ['q1-today']);
+  assert.deepEqual(snapshot.q3Items.map(({ id }) => id), ['q3-overdue']);
+
+  const checked = applyWidgetTaskToggle(snapshot, 'q1-today', nowMs + 1000);
+  assert.equal(checked.toggled, true);
+  assert.equal(checked.done, true);
+  assert.equal(checked.snapshot.openCount, 3);
+  assert.equal(checked.snapshot.todayCount, 0);
+  assert.equal(checked.snapshot.q1Count, 0);
+  assert.equal(checked.snapshot.doneTodayCount, 2);
+  assert.equal(checked.snapshot.tasks.find(({ id }) => id === 'q1-today').done, true);
+  assert.equal(checked.snapshot.q1Items[0].done, true);
+});
+
+test('action task cards route directly to the local actions board, task editor, and new draft even when unpaired', () => {
+  const tabs = [];
+  const openedTasks = [];
+  let openedNew = 0;
+  const controller = new ScheduleController({
+    visible: () => true,
+    loading: () => false,
+    isPaired: () => false,
+    computers: () => [],
+    closeReviewOverlays() {},
+    dismissKeyboard() {},
+    openComputers() { assert.fail('action task card must not bounce to computers pairing'); },
+    selectRootTab: (tab) => { tabs.push(tab); return true; },
+    openActionTask: (id) => { openedTasks.push(id); },
+    openNewActionTask: () => { openedNew += 1; },
+  });
+
+  controller.consumeFormLaunch({
+    inboxFormLaunch: true, formDestination: 'action_task', formEventId: 'task-42',
+    formAddress: '', formSessionId: '', formPendingId: '',
+  });
+  controller.consumeFormLaunch({
+    inboxFormLaunch: true, formDestination: 'new_action_task', formEventId: '',
+    formAddress: '', formSessionId: '', formPendingId: '',
+  });
+  controller.consumeFormLaunch({
+    inboxFormLaunch: true, formDestination: 'actions', formEventId: '',
+    formAddress: '', formSessionId: '', formPendingId: '',
+  });
+
+  assert.deepEqual(tabs, ['actions', 'actions', 'actions']);
+  assert.deepEqual(openedTasks, ['task-42']);
+  assert.equal(openedNew, 1);
+});
+
+test('a reminder card opens the selected alert detail and marks it read', () => {
+  const row = {
+    address: 'https://desktop', computer: 'Mac', unread: true,
+    run: { id: 'alert-1', sessionId: '', status: 'alert', title: '磁盘空间不足', finishedAt: 100 }
+  };
+  const appState = {
+    inboxFormLaunch: true, formDestination: 'alert', formEventId: 'alert-1',
+    formAddress: 'https://desktop', formSessionId: '', formPendingId: ''
+  };
+  let openedInbox = false;
+  let markedRead = '';
+  const controller = new ScheduleController({
+    visible: () => true, loading: () => false, isPaired: () => true,
+    computers: () => [], closeReviewOverlays() {}, dismissKeyboard() {},
+    alertRows: () => [row], showScheduleInbox: () => { openedInbox = true; },
+    markRunRead: (id) => { markedRead = id; }
+  });
+  controller.consumeFormLaunch(appState);
+  assert.equal(openedInbox, true);
+  assert.equal(markedRead, 'alert-1');
+  assert.equal(controller.state.schedulePage, 'alert');
+  assert.equal(controller.state.scheduleAlert, row);
+  assert.equal(appState.inboxFormLaunch, false);
+  assert.equal(appState.formDestination, '');
+  assert.equal(appState.formEventId, '');
 });
 
 test('foreground inbox sync registers Push Kit with the current computer mute preferences', async () => {
@@ -1321,6 +1414,90 @@ test('recent tasks request another page only on demand', async () => {
   assert.equal(paths[1], '/sessions?scope=filtered&limit=20&cursor=20&view=recent');
   assert.deepEqual(state.sessions.map((session) => session.id), ['recent', 'older']);
   assert.equal(state.loadedView, 'recent');
+});
+
+test('switching filters restores cached rows before network revalidation finishes', async () => {
+  const state = fixture();
+  let pause = false;
+  let finish;
+  state.request = async (path) => {
+    const view = new URL(path, 'http://test').searchParams.get('view');
+    if (pause) return new Promise((resolve) => { finish = resolve; });
+    return { sessions: [{ id: view }], nextCursor: view === 'archived' ? 20 : undefined };
+  };
+  const settle = async () => {
+    for (let attempt = 0; attempt < 10 && state.sessionLoading; attempt += 1) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    assert.equal(state.sessionLoading, false);
+  };
+
+  state.selectSessionView('recent');
+  await settle();
+  state.selectSessionView('archived');
+  await settle();
+  state.selectSessionView('all');
+  await settle();
+
+  pause = true;
+  state.selectSessionView('archived');
+  assert.equal(state.loadedView, 'archived');
+  assert.deepEqual(state.sessions.map(({ id }) => id), ['archived']);
+  assert.equal(state.sessionNextCursor, 20);
+  assert.equal(state.sessionLoading, true);
+
+  finish({ sessions: [{ id: 'archived-fresh' }] });
+  await settle();
+  assert.deepEqual(state.sessions.map(({ id }) => id), ['archived-fresh']);
+  assert.equal(state.sessionNextCursor, undefined);
+});
+
+test('switching tabs stays responsive while another tab is loading', async () => {
+  const state = fixture();
+  const requests = [];
+  state.request = (path) => {
+    const view = new URL(path, 'http://test').searchParams.get('view');
+    const request = Promise.withResolvers();
+    requests.push({ view, ...request });
+    return request.promise;
+  };
+  const initial = state.loadSessions();
+  state.selectSessionView('recent');
+  assert.equal(state.sessionView, 'recent');
+  state.selectSessionView('archived');
+  state.selectSessionView('recent');
+  assert.deepEqual(requests.map(({ view }) => view), ['all', 'recent', 'archived']);
+
+  requests[0].resolve({ workspaces: [{ cwd: '/stale' }] });
+  requests[2].resolve({ sessions: [{ id: 'archived' }] });
+  await initial;
+  await new Promise(setImmediate);
+  assert.equal(state.sessionLoading, true);
+  assert.deepEqual(state.projects, ['/project']);
+
+  requests[1].resolve({ sessions: [{ id: 'recent' }] });
+  await new Promise(setImmediate);
+  assert.equal(state.loadedView, 'recent');
+  assert.equal(state.sessions[0].id, 'recent');
+  assert.equal(state.sessionLoading, false);
+});
+
+test('opening the sidebar prefetches Recent and shares the request with the first tap', async () => {
+  const state = fixture();
+  const request = Promise.withResolvers();
+  const paths = [];
+  state.request = (path) => { paths.push(path); return request.promise; };
+  state.onSidebarAppear();
+  assert.equal(state.sessionLoading, false);
+  assert.equal(state.loadedView, 'all');
+
+  state.selectSessionView('recent');
+  assert.deepEqual(paths, ['/sessions?scope=filtered&limit=20&cursor=0&view=recent']);
+  request.resolve({ sessions: [{ id: 'prefetched' }], nextCursor: 20 });
+  await new Promise(setImmediate);
+  assert.equal(state.loadedView, 'recent');
+  assert.equal(state.sessions[0].id, 'prefetched');
+  assert.equal(state.sessionNextCursor, 20);
 });
 
 test('sidebar fetches only registrations until a workspace is expanded', async () => {

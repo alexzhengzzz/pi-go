@@ -2,8 +2,11 @@ import type { common } from '@kit.AbilityKit';
 import type { UIContext } from '@kit.ArkUI';
 import type { AppUiState } from '../AppUiState';
 import { MAX_SHARED_DRAFT_BYTES, releaseIncomingShare, sharedDraftSize } from '../IncomingShare';
-import { choosePromptImage, capturePromptImage } from '../PromptImage';
+import { choosePromptImage, capturePromptImage, loadPromptImage, loadPromptPixelMap } from '../PromptImage';
 import type { PromptImage } from '../PromptImage';
+import type { unifiedDataChannel } from '@kit.ArkData';
+import { readDroppedContent } from '../DragDrop';
+import type { DroppedContent, DroppedImage } from '../DragDrop';
 import { choosePromptFiles, MAX_FILES } from '../PromptFile';
 import { formatSessionMarkdown, shareSessionViaSystem } from '../SessionShare';
 import type { SessionShareMeta } from '../SessionShare';
@@ -260,6 +263,86 @@ export class ShareAttachmentController {
     const removed = list.splice(index, 1)[0];
     if (removed && removed.image) removed.image.preview.release().catch((): void => {});
     this.commitDraftAttachments(key, list);
+  }
+
+  async drop(data: unifiedDataChannel.UnifiedData): Promise<void> {
+    if (this.host.busy() || this.host.openingSession() || !this.host.currentId() || this.host.hasPendingSend()) return;
+    let content: DroppedContent;
+    try {
+      content = readDroppedContent(data);
+    } catch {
+      this.host.setStatus('未能读取拖入内容，请重试。');
+      return;
+    }
+    let notice = content.skipped ? '部分拖入内容暂不支持。' : '';
+    let draft = this.host.draft();
+    let textAdded = false;
+    if (content.text) {
+      const droppedText = content.text.startsWith('/') && !draft.trim() ? '> ' + content.text : content.text;
+      const merged = [draft, droppedText].filter((part: string): boolean => !!part).join('\n\n');
+      if (sharedDraftSize(merged) <= MAX_SHARED_DRAFT_BYTES) {
+        draft = merged;
+        textAdded = true;
+      } else {
+        notice = '文字超过消息长度上限，已保留现有草稿。';
+      }
+    }
+
+    let droppedImages: DroppedImage[] = content.images;
+    if (droppedImages.length && !this.host.acceptsImage()) {
+      droppedImages = [];
+      notice = '当前模型不支持图片，已跳过图片。';
+    }
+    const stored = this.storedDraftAttachments();
+    const messageSlots = MAX_IMAGE_ATTACHMENTS - this.host.attachments().filter((item: DraftAttachment): boolean => item.kind === 'image').length;
+    const slots = Math.max(0, Math.min(messageSlots, MAX_TOTAL_IMAGE_DRAFTS - stored[0]));
+    if (droppedImages.length > slots) notice = `图片草稿已满，最多再添加 ${slots} 张图片。`;
+    droppedImages = droppedImages.slice(0, slots);
+    if (!textAdded && !droppedImages.length) {
+      this.host.setStatus(notice || '拖入内容为空或格式暂不支持。');
+      return;
+    }
+
+    const epoch = this.host.epoch();
+    const key = this.host.draftKey(this.host.currentId());
+    const loaded: PromptImage[] = [];
+    let committed = false;
+    this.host.setBusy(true);
+    this.host.setStatus(droppedImages.length ? '正在读取拖入图片…' : '');
+    try {
+      for (const item of droppedImages) {
+        try {
+          if (item.pixelMap) loaded.push(await loadPromptPixelMap(item.pixelMap));
+          else if (item.uri) loaded.push(await loadPromptImage(item.uri));
+        } catch {
+          notice = '部分图片读取失败，其余内容已保留。';
+        }
+        if (epoch !== this.host.epoch() || key !== this.host.draftKey(this.host.currentId())) break;
+      }
+      if (epoch !== this.host.epoch() || key !== this.host.draftKey(this.host.currentId())) {
+        for (const image of loaded) await image.preview.release().catch((): void => {});
+        return;
+      }
+      if (textAdded) {
+        this.host.setDraft(draft);
+        this.host.rememberDraft(this.host.currentId());
+      }
+      if (loaded.length) {
+        const addition: DraftAttachment[] = loaded.map((image: PromptImage): DraftAttachment =>
+          ({ kind: 'image', name: 'photo.jpg', size: image.jpeg.length, image: image }));
+        this.commitDraftAttachments(key, this.host.attachments().concat(addition));
+      }
+      committed = true;
+      this.host.setStatus(notice);
+      if (!textAdded && !loaded.length) this.host.setStatus(notice || '没有可加入草稿的内容。');
+    } catch {
+      if (!committed) {
+        for (const image of loaded) await image.preview.release().catch((): void => {});
+      }
+      if (epoch === this.host.epoch()) this.host.setStatus('未能读取拖入内容，请重试。');
+    } finally {
+      this.host.setBusy(false);
+    }
   }
 
   async attachImage(source: string): Promise<void> {

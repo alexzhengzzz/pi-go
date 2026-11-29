@@ -97,7 +97,7 @@ export struct SessionSidebar {
             }.id(`session-view-${view}`).layoutWeight(1)
               .height(34).padding(0).borderRadius(10)
               .backgroundColor(this.store.sessionView === view ? this.store.accent() : Color.Transparent)
-              .accessibilitySelected(this.store.sessionView === view).enabled(!this.store.session.busy && !this.store.sessionLoading &&
+              .accessibilitySelected(this.store.sessionView === view).enabled(!this.store.session.busy &&
                 (this.store.session.reachable || (view === 'all' && !!this.store.residentComputerId)))
               .onClick(() => { this.store.selectSessionView(view); })
           }, (view: string) => view)
@@ -312,9 +312,16 @@ export struct SessionSidebar {
     Column({ space: 2 }) {
       ForEach(this.store.groupedWorkspacePage(id, path)?.page.sessions ?? [], (row: SessionRow) => {
         Button({ type: ButtonType.Normal }) {
-          Text(row.name === '(no messages)' ? '新任务' : row.name || '未命名任务')
-            .fontSize(13).fontColor($r('app.color.pigo_text')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
-            .width('100%').textAlign(TextAlign.Start)
+          Row({ space: 6 }) {
+            Text(row.name === '(no messages)' ? '新任务' : row.name || '未命名任务')
+              .fontSize(13).fontColor($r('app.color.pigo_text')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+              .layoutWeight(1).textAlign(TextAlign.Start)
+            if (this.sessionRunning(row.id)) {
+              Blank().width(6).height(6).borderRadius(3)
+                .backgroundColor(this.stateColor(this.sessionState(row.id)))
+                .accessibilityText(this.stateLabel(this.sessionState(row.id)))
+            }
+          }.width('100%')
         }.id(`computer-session-${id}-${row.id}`).width('100%').height(38)
           .padding({ left: 6, right: 6 }).borderRadius(8).backgroundColor(Color.Transparent)
           .enabled(this.store.computerSnapshot(id)?.online === true && !this.store.session.busy && !this.store.session.openingSession)

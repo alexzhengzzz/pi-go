@@ -46,11 +46,17 @@ import { ModelOption, BridgeEndpoint, SessionState, SessionRow, ChatMessage, Dra
   AgentInfo, OptimisticMessage, Payload, QueuedSteering, BridgeFailure, WorkspaceAction, WorkspaceActionFile } from './PiGoTypes';
 import { USB_ADDRESS, SPLIT_WINDOW_WIDTH, SHORT_WINDOW_HEIGHT, LIVE_VIEW_SETTING } from './PiGoConstants';
 import { SidebarRows } from './SidebarRows';
-import { buildWidgetSnapshot, InboxWidget } from '../InboxWidget';
+import { buildWidgetSnapshot, drainWidgetTaskToggles, InboxWidget } from '../InboxWidget';
 interface ComputerWorkspacePage {
   computerId: string;
   page: WorkspacePage;
   expanded: boolean;
+}
+
+interface RecentCatalogRequest {
+  connection: number;
+  version: number;
+  promise: Promise<SessionCatalog>;
 }
 
 type ComputerSection = 'inbox' | 'schedules' | 'alertSources';
@@ -205,6 +211,8 @@ export class PiGoPageStore {
   sessionCatalogUpdatedAt: number = 0;
 
   sessionCatalogVersion: number = 0;
+  private sessionCatalogRequestId: number = 0;
+  private recentCatalogRequest?: RecentCatalogRequest;
   catalogConnection: number = 0;
   workspacePageRequestId: number = 0;
   vault?: CredentialVault;
@@ -296,6 +304,8 @@ export class PiGoPageStore {
     this.streamSync.startStream();
     this.streamSync.syncLiveActivity();
     this.split.resumeOtherPane();
+    this.reconcileWidgetToggles();
+    this.publishWidgets();
     void this.consumeLiveActivityLaunch();
     void this.accountSync.checkHuaweiProfile().then(() => { this.accountSync.scheduleCloudSync(0); });
   }
@@ -730,10 +740,17 @@ export class PiGoPageStore {
       openNotifiedSession: (target: Companion, id: string, pendingId: string, eventId: string): Promise<boolean> =>
         this.openNotifiedSession(target, id, pendingId, eventId),
       markRunRead: (id: string): void => this.runCenter.markRunRead(id),
+      alertRows: (): InboxRun[] => this.runCenter.displayedInboxRuns(),
       showScheduleInbox: (): void => this.showScheduleInbox(),
       selectRootTab: (tab: string): boolean => this.selectRootTab(tab),
       openWorkspaceFiles: (): boolean => this.openWorkspaceFiles(),
-      openNewSession: (): void => this.openNewSession()
+      openNewSession: (): void => this.openNewSession(),
+      openActionTask: (taskId: string): void => {
+        this.actionTasks.openTaskById(taskId);
+      },
+      openNewActionTask: (): void => {
+        this.actionTasks.openManualDraft(this.session.workspaceCwd);
+      }
     };
   }
 
@@ -801,7 +818,8 @@ export class PiGoPageStore {
         this.toolCmd.state.sakuraBurstKind = 'celebrate';
         this.toolCmd.state.sakuraBurstSeq += 1;
         if (this.themeId === 'sakura') this.toolCmd.state.sakuraCelebrateSeq += 1;
-      }
+      },
+      publishWidgets: (): void => this.publishWidgets()
     };
   }
 
@@ -919,29 +937,20 @@ export class PiGoPageStore {
     return { address: computer.address, token: computer.token, ca: computer.ca, pin: computer.pin };
   }
 
+  private reconcileWidgetToggles(): void {
+    const context = this.getUIContext().getHostContext();
+    if (!context) return;
+    const toggles = drainWidgetTaskToggles(context);
+    if (toggles.length > 0) {
+      void this.actionTasks.applyWidgetToggles(toggles);
+    }
+  }
+
   publishWidgets(): void {
     const context = this.getUIContext().getHostContext();
     if (!context) return;
-    const computer = this.computerTitle();
     const snapshot = buildWidgetSnapshot({
-      inbox: this.runCenter.displayedInboxRuns(),
-      scheduleMessages: this.scheduleController.state.scheduleMessages,
-      jobs: this.scheduleController.state.scheduleJobs,
-      runningRows: this.taskPanelRows(),
-      activeSchedules: this.standaloneScheduleRuns(),
-      running: this.runningTaskCount(),
-      syncedAt: this.computers.length ? Date.now() : 0,
-      paired: this.isPaired || this.computers.length > 0,
-      reachable: this.session.reachable,
-      address: this.base,
-      computer: computer,
-      pairedComputer: this.computers.length ? computer : '',
-      workspace: this.session.project || (this.session.workspaceCwd ? this.workspaceName(this.session.workspaceCwd) : ''),
-      currentSessionId: this.session.currentId,
-      currentSessionTitle: this.session.currentId && !this.session.noSession ? this.chatTitle() : '',
-      sessionState: (id: string): string => this.sessionState(id),
-      stateLabel: (state: string): string => this.stateLabel(state),
-      workspaceName: (cwd: string): string => this.workspaceName(cwd)
+      tasks: this.actionTasks.state.tasks,
     });
     void this.inboxWidget.publish(context, snapshot);
   }
@@ -1584,12 +1593,16 @@ export class PiGoPageStore {
     const connection = this.catalogConnection;
     const version = this.sessionCatalogVersion;
     const view = this.sessionView;
-    const current = (): boolean => connection === this.catalogConnection && version === this.sessionCatalogVersion;
+    const requestId = ++this.sessionCatalogRequestId;
+    const ownsLoading = (): boolean => connection === this.catalogConnection && requestId === this.sessionCatalogRequestId;
+    const current = (): boolean => ownsLoading() && version === this.sessionCatalogVersion;
     this.sessionLoading = true;
     this.sessionCatalogFailed = false;
     try {
-      const catalog = await this.sessionStore.loadCatalog(view, (path: string): Promise<BridgeReply> => this.request(path),
-        more ? this.sessionNextCursor : 0, '', refresh);
+      const catalog = view === 'recent' && !more && !refresh
+        ? await this.loadRecentCatalog(connection, version)
+        : await this.sessionStore.loadCatalog(view, (path: string): Promise<BridgeReply> => this.request(path),
+          more ? this.sessionNextCursor : 0, '', refresh);
       if (!current()) return;
       this.sessionCatalogUpdatedAt = Date.now();
       this.applyCatalog(catalog, view, more);
@@ -1602,8 +1615,20 @@ export class PiGoPageStore {
       if (error instanceof BridgeFailure && error.status === 401) this.leaveComputer(true);
       else this.sessionCatalogFailed = true;
     } finally {
-      if (connection === this.catalogConnection) this.sessionLoading = false;
+      if (ownsLoading()) this.sessionLoading = false;
     }
+  }
+
+  private loadRecentCatalog(connection: number, version: number): Promise<SessionCatalog> {
+    const pending = this.recentCatalogRequest;
+    if (pending?.connection === connection && pending.version === version) return pending.promise;
+    const promise = this.sessionStore.loadCatalog('recent', (path: string): Promise<BridgeReply> => this.request(path));
+    this.recentCatalogRequest = { connection: connection, version: version, promise: promise };
+    const release = (): void => {
+      if (this.recentCatalogRequest?.promise === promise) this.recentCatalogRequest = undefined;
+    };
+    void promise.then(release, release);
+    return promise;
   }
 
   applyCatalog(catalog: SessionCatalog, view: string, more: boolean): void {
@@ -1625,6 +1650,18 @@ export class PiGoPageStore {
       if (!this.sessionActions.creation.newSessionAgent) this.sessionActions.creation.newSessionAgent = this.defaultNewSessionAgent(this.sessionActions.creation.newSessionPreferredAgent);
     }
     this.sessionCatalogLoaded = true;
+    this.sessionStore.rememberCatalog(view, {
+      sessions: this.sessions,
+      reply: {
+        sessions: this.sessions,
+        nextCursor: this.sessionNextCursor,
+        workspaces: result.workspaces,
+        desktopHandoff: result.desktopHandoff,
+        canCreateWorkspace: result.canCreateWorkspace,
+        canRecallWorkspace: result.canRecallWorkspace,
+        agents: result.agents,
+      }
+    });
   }
 
   appendSessionPage(rows: SessionRow[], page: SessionRow[]): SessionRow[] {
@@ -2609,6 +2646,14 @@ export class PiGoPageStore {
   onSidebarAppear(): void {
     this.pendingLibraryReveal = !!this.session.currentId;
     this.updateSidebarRows();
+    if (this.sessionView !== 'all' || !this.session.reachable || this.session.busy ||
+      this.sessionStore.cachedCatalog('recent')) return;
+    const connection = this.catalogConnection;
+    const version = this.sessionCatalogVersion;
+    void this.loadRecentCatalog(connection, version).then((catalog: SessionCatalog): void => {
+      if (connection === this.catalogConnection && version === this.sessionCatalogVersion &&
+        !this.sessionStore.cachedCatalog('recent')) this.sessionStore.rememberCatalog('recent', catalog);
+    }).catch(() => {});
   }
 
   revealLibraryAnchor(): void {
@@ -2658,10 +2703,16 @@ export class PiGoPageStore {
   }
 
   selectSessionView(view: string): void {
-    if (this.session.busy || this.sessionLoading || (!this.session.reachable && !(view === 'all' && this.residentComputerId))) return;
+    if (this.session.busy || (view === this.sessionView && this.sessionLoading) ||
+      (!this.session.reachable && !(view === 'all' && this.residentComputerId))) return;
+    const cached = this.sessionStore.cachedCatalog(view);
+    this.sessionCatalogRequestId += 1;
+    this.sessionLoading = false;
+    this.sessionCatalogFailed = false;
     this.sessionView = view;
     this.sessionNextCursor = undefined;
-    void this.loadSessions();
+    if (cached) this.applyCatalog(cached, view, false);
+    if (this.session.reachable) void this.loadSessions();
   }
 
   sessionViewOptions(): MenuElement[] {
@@ -2672,6 +2723,7 @@ export class PiGoPageStore {
 
   resetCatalog(): void {
     this.catalogConnection += 1;
+    this.sessionStore.clearCatalogs();
     this.closeWorkspaceRecall();
     this.agents = [];
     this.sessionActions.creation.showNewSession = false;

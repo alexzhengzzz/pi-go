@@ -254,7 +254,11 @@ struct Index {
           }.id('actions-toggle-done').headerAction().attributeModifier(immersiveSurface(this.store.darkMode))
             .accessibilityText(this.store.actionTasks.state.showCompleted ? '隐藏已闭环' : '显示已闭环')
             .onClick(() => {
-              this.store.actionTasks.state.showCompleted = !this.store.actionTasks.state.showCompleted;
+              const nextShow = !this.store.actionTasks.state.showCompleted;
+              this.store.actionTasks.state.showCompleted = nextShow;
+              if (!nextShow) {
+                this.store.actionTasks.clearRecentlyDone();
+              }
             })
           Button({ type: ButtonType.Normal }) {
             headerSymbol($r('sys.symbol.plus'), this.store.accent(), 20)

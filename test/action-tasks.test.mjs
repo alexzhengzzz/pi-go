@@ -2,17 +2,15 @@ import './harmony-modules.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 const { ActionTaskController } = await import('../harmony/entry/src/main/ets/model/ActionTaskController.ets');
-const { BridgeFailure } = await import('../harmony/entry/src/main/ets/model/PiGoTypes.ets');
 
 const laptop = { address: 'http://127.0.0.1:18977', computerId: 'laptop', token: 'a'.repeat(64) };
 const resident = { address: 'http://127.0.0.1:18978', computerId: 'mini', token: 'b'.repeat(64) };
-const alternate = { address: 'http://127.0.0.1:18979', computerId: 'mini', token: 'c'.repeat(64) };
 const cwd = '/same-workspace';
 const task = { id: 'shared-id', title: 'Existing', cwd };
 
 function controller(overrides = {}, settings = new Map()) {
   return new ActionTaskController({
-    computers: () => [laptop, resident],
+    computers: () => [laptop],
     residentComputerId: () => 'mini',
     foregroundComputerId: () => 'laptop',
     workspaceCwd: () => cwd,
@@ -21,6 +19,7 @@ function controller(overrides = {}, settings = new Map()) {
     scheduleComputerName: (computer) => computer.computerId,
     readSetting: (key) => settings.get(key) ?? '',
     saveSetting: async (key, value) => { settings.set(key, value); },
+    request: async () => ({ tasks: [] }),
     getUIContext: () => ({ getHostContext: () => ({}) }),
     celebrate: () => {},
     openFollowUpSession: async () => true,
@@ -28,108 +27,176 @@ function controller(overrides = {}, settings = new Map()) {
   });
 }
 
-test('a draft retains its original computer and request ID across a switch and lost response', async () => {
-  const requests = [];
-  const settings = new Map();
-  let foreground = laptop.computerId;
-  const binding = {
-    foregroundComputerId: () => foreground,
-    request: async (route, input, endpoint) => {
-      if (route === '/tasks/sync') return { tasks: [] };
-      assert.equal(route, '/tasks/commit-v2');
-      requests.push({ input, endpoint });
-      if (requests.length === 1) throw new Error('lost response');
-      if (requests.length === 2) throw new BridgeFailure(403, 'workspace_not_allowed');
-      return { tasks: [{ ...task, addToCalendar: false }], committedCount: 1 };
-    },
-  };
-  const first = controller(binding, settings);
-  first.openManualDraft(cwd);
-  first.state.draftItems[0].title = 'New';
-  foreground = resident.computerId;
-  await first.commitDraft();
-  assert.ok(first.state.pendingCommit);
-
-  const restarted = controller(binding, settings);
-  restarted.restorePending();
-  assert.ok(restarted.state.pendingCommit);
-  await restarted.retryPendingCommit();
-  assert.ok(restarted.state.pendingCommit);
-  await restarted.retryPendingCommit();
-  assert.equal(restarted.state.pendingCommit, false);
-  assert.equal(requests[0].endpoint, laptop);
-  assert.deepEqual(requests, [requests[0], requests[0], requests[0]]);
-});
-
-test('task paging preserves the last complete snapshot and uses the reachable connection for the same computer', async () => {
-  let offline = false;
-  let computers = [laptop, resident, alternate];
-  const mutations = [];
-  const action = controller({
-    computers: () => computers,
-    request: async (route, input, endpoint) => {
-      if (route !== '/tasks/sync') { mutations.push(endpoint); return {}; }
-      if (endpoint === laptop) return { tasks: [task], ownersByCwd: { [cwd]: ['Laptop'] } };
-      if (endpoint === resident) throw new Error('first connection unavailable');
-      if (!input.taskCursor) return { tasks: [{ ...task, id: 'first-page' }], nextTaskCursor: 'second' };
-      if (offline) throw new Error('second page offline');
-      return { tasks: [{ ...task, id: 'page-two' }], ownersByCwd: { [cwd]: ['Mini'] } };
-    },
-  });
-  await action.syncAll();
-  assert.equal(action.state.tasks.length, 3);
-  assert.deepEqual(action.ownersForWorkspace('mini', cwd), ['我', 'Mini']);
-  assert.deepEqual(action.ownersForWorkspace('laptop', cwd), ['我', 'Laptop']);
-  const owned = action.state.tasks.find((row) => row.id === 'page-two');
-  await action.toggleDone(owned);
-  assert.deepEqual(mutations, [alternate]);
-
-  offline = true;
-  await action.syncAll();
-  assert.equal(action.state.tasks.length, 3);
-  assert.match(action.state.error, /mini/);
-  computers = [laptop];
-  await action.deleteTask(owned);
-  assert.deepEqual(mutations, [alternate]);
-});
-
-test('a lost CalendarKit add reply and a lost daemon acknowledgement never add a second event', async (t) => {
+function mockCalendar(t, addEvent) {
   const events = [];
   let adds = 0;
   globalThis.pigoTestCalendar = {
     getEvents: async () => events,
     addEvent: async (event) => {
-      events.push({ ...event, id: ++adds });
-      throw new Error('reply lost after write');
+      adds += 1;
+      if (addEvent) return await addEvent(event, events, adds);
+      const id = adds;
+      events.push({ ...event, id });
+      return id;
     },
   };
   t.after(() => { delete globalThis.pigoTestCalendar; });
+  return { events, adds: () => adds };
+}
+
+test('a local draft retains its original computer and task ID across a switch and restart', async () => {
   const settings = new Map();
-  let acknowledged = false;
-  let writes = 0;
+  let foreground = laptop.computerId;
+  const first = controller({
+    foregroundComputerId: () => foreground,
+    request: async () => { throw new Error('local commit must not call the daemon'); },
+  }, settings);
+  first.openManualDraft(cwd);
+  first.state.draftItems[0].title = 'New';
+  first.state.draftItems[0].addToCalendar = false;
+  foreground = resident.computerId;
+  await first.commitDraft();
+
+  assert.equal(first.state.draftVisible, false);
+  assert.equal(first.state.tasks.length, 1);
+  assert.equal(first.state.tasks[0].computerId, laptop.computerId);
+  assert.equal(first.state.pendingCommit, false);
+
+  const restarted = controller({}, settings);
+  restarted.restorePending();
+  assert.deepEqual(restarted.state.tasks, first.state.tasks);
+});
+
+test('the one-time desktop import preserves local completion and owners after restart', async () => {
+  const settings = new Map();
+  let requests = 0;
   const binding = {
-    computers: () => [laptop],
-    residentComputerId: () => '',
-    request: async (route, input) => {
-      if (route === '/tasks/sync') return { tasks: [{ ...task, calendarSynced: acknowledged }] };
-      assert.deepEqual(input.patch, { addToCalendar: true, calendarSynced: true });
-      if (++writes === 1) throw new BridgeFailure(409, 'desktop_handoff_unconfirmed');
-      acknowledged = true;
-      return { task: { ...task, calendarSynced: true } };
+    request: async (route) => {
+      assert.equal(route, '/tasks/sync');
+      requests += 1;
+      return { tasks: [task], ownersByCwd: { [cwd]: ['Laptop'] } };
     },
   };
-  const first = controller(binding, settings);
-  await first.syncAll();
-  await first.syncSingleToCalendar(first.state.tasks[0]);
-  assert.equal(adds, 1);
-  await first.syncSingleToCalendar(first.state.tasks[0]);
-  assert.match(first.state.notice, /待确认/);
+  const action = controller(binding, settings);
+  await action.syncAll();
+  assert.equal(action.state.tasks.length, 1);
+  assert.deepEqual(action.state.ownersList, ['我', 'Laptop']);
+  await action.toggleDone(action.state.tasks[0]);
+  assert.equal(action.state.tasks[0].status, 'done');
 
   const restarted = controller(binding, settings);
+  restarted.restorePending();
   await restarted.syncAll();
-  assert.equal(restarted.state.tasks[0].calendarEventId, '1');
+  assert.equal(restarted.state.tasks.length, 1);
+  assert.equal(restarted.state.tasks[0].status, 'done');
+  assert.equal(requests, 2);
+});
+
+test('distinct tasks in one local commit create distinct calendar events', async (t) => {
+  const calendar = mockCalendar(t);
+  const action = controller();
+  action.openManualDraft(cwd);
+  action.state.draftItems[0].title = '第一条';
+  action.state.draftItems[0].dueAt = '2026-12-03 18:00';
+  action.addBlankDraftItem();
+  action.state.draftItems[1].title = '第二条';
+  action.state.draftItems[1].dueAt = '2026-12-04 18:00';
+
+  await action.commitDraft();
+
+  assert.equal(calendar.adds(), 2);
+  assert.equal(calendar.events.length, 2);
+  assert.notEqual(calendar.events[0].description, calendar.events[1].description);
+  assert.equal(action.state.tasks.length, 2);
+  assert.deepEqual(action.state.tasks.map((item) => item.calendarSynced), [true, true]);
+  assert.equal(new Set(action.state.tasks.map((item) => item.calendarEventId)).size, 2);
+  assert.match(action.state.notice, /写入 2 条系统日程/);
+});
+
+test('saving a legacy false-positive calendar badge repairs the missing event', async (t) => {
+  const calendar = mockCalendar(t);
+  const settings = new Map();
+  settings.set('action_tasks_local_v1', JSON.stringify([{
+    ...task,
+    plan: '', owner: '我', quadrant: 'Q1', dueAt: '2026-12-03 18:00', remindAt: '',
+    addToCalendar: true, calendarEventId: '595', calendarSynced: true,
+    status: 'open', sourceSessionId: '', createdAt: 1, updatedAt: 1, completedAt: 0,
+    computerId: laptop.computerId, computerName: laptop.computerId,
+  }]));
+  const action = controller({}, settings);
+  action.restorePending();
+  assert.equal(action.state.tasks[0].calendarSynced, true);
+
+  action.openTaskEditor(action.state.tasks[0]);
+  await action.commitDraft();
+
+  assert.equal(calendar.adds(), 1);
+  assert.equal(calendar.events[0].title, '[Q1] Existing');
+  assert.match(calendar.events[0].description, /Pi Go: [a-f0-9]{64}$/);
+  assert.equal(action.state.tasks[0].calendarEventId, '1');
+  assert.equal(action.state.tasks[0].calendarSynced, true);
+});
+
+test('a lost CalendarKit add reply never adds a second event on retry or restart', async (t) => {
+  const calendar = mockCalendar(t, async (event, events, id) => {
+    events.push({ ...event, id });
+    throw new Error('reply lost after write');
+  });
+  const settings = new Map();
+  const first = controller({}, settings);
+  first.openManualDraft(cwd);
+  first.state.draftItems[0].title = '只写一次';
+  await first.commitDraft();
+  assert.equal(calendar.adds(), 1);
+  assert.equal(first.state.tasks[0].calendarSynced, false);
+  assert.match(first.state.notice, /写入日历失败/);
+
+  await first.syncSingleToCalendar(first.state.tasks[0]);
+  assert.equal(calendar.adds(), 1);
+  assert.equal(first.state.tasks[0].calendarEventId, '1');
+  assert.equal(first.state.tasks[0].calendarSynced, true);
+
+  const restarted = controller({}, settings);
+  restarted.restorePending();
   await restarted.syncSingleToCalendar(restarted.state.tasks[0]);
-  assert.equal(adds, 1);
-  assert.equal(writes, 2);
-  assert.ok(restarted.state.tasks[0].calendarSynced);
+  assert.equal(calendar.adds(), 1);
+  assert.equal(restarted.state.tasks[0].calendarEventId, '1');
+  assert.equal(restarted.state.tasks[0].calendarSynced, true);
+});
+
+test('toggling a task done can be unchecked again or undone even with a stale item snapshot', async () => {
+  const settings = new Map();
+  const action = controller({}, settings);
+  action.openManualDraft(cwd);
+  action.state.draftItems[0].title = '误触测试事项';
+  action.state.draftItems[0].addToCalendar = false;
+  await action.commitDraft();
+
+  const initialSnapshot = action.state.tasks[0];
+  assert.equal(initialSnapshot.status, 'open');
+
+  // First click: mark done
+  await action.toggleDone(initialSnapshot);
+  assert.equal(action.state.tasks[0].status, 'done');
+  assert.deepEqual(action.state.recentlyDoneIds, [initialSnapshot.id]);
+  assert.equal(action.state.undoTaskId, initialSnapshot.id);
+  assert.match(action.state.notice, /已闭环/);
+
+  // Second click even with stale snapshot: uncheck back to open
+  await action.toggleDone(initialSnapshot);
+  assert.equal(action.state.tasks[0].status, 'open');
+  assert.deepEqual(action.state.recentlyDoneIds, []);
+  assert.equal(action.state.undoTaskId, '');
+  assert.equal(action.state.notice, '');
+
+  // Mark done again and verify undoLastDone restores it
+  await action.toggleDone(action.state.tasks[0]);
+  assert.equal(action.state.tasks[0].status, 'done');
+  assert.equal(action.state.undoTaskId, initialSnapshot.id);
+
+  await action.undoLastDone();
+  assert.equal(action.state.tasks[0].status, 'open');
+  assert.deepEqual(action.state.recentlyDoneIds, []);
+  assert.equal(action.state.undoTaskId, '');
+  assert.equal(action.state.notice, '');
 });

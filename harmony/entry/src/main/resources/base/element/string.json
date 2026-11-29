@@ -9,28 +9,20 @@
       "value": "将你确认勾选的个人事项或关键里程碑写入系统日历并设置日程提醒"
     },
     {
-      "name": "inbox_form_name",
-      "value": "Pi Go 智能工作台"
+      "name": "tasks_form_name",
+      "value": "事项清单"
     },
     {
-      "name": "inbox_form_description",
-      "value": "查看待处理确认、运行中任务与最新结果，一键直达会话或新建任务。"
+      "name": "tasks_form_description",
+      "value": "在桌面查看待跟进事项与截止时间，轻点圆圈直接勾选闭环或一键新建。"
     },
     {
-      "name": "quick_form_name",
-      "value": "Pi Go 快捷指令"
+      "name": "quadrant_form_name",
+      "value": "四象限矩阵"
     },
     {
-      "name": "quick_form_description",
-      "value": "电脑连接状态概览，一键新建会话、进入当前对话、打开收件箱或工作区。"
-    },
-    {
-      "name": "schedule_form_name",
-      "value": "Pi Go 定时与后台看板"
-    },
-    {
-      "name": "schedule_form_description",
-      "value": "监控后台运行中会话、下次定时任务执行时间及最新定时运行结果。"
+      "name": "quadrant_form_description",
+      "value": "按重要紧急四象限纵览全部事项，轻重缓急一目了然。"
     }
   ]
 }

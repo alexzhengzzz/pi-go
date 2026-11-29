@@ -36,10 +36,13 @@ export interface ScheduleHost {
   openComputers: () => void;
   openNotifiedSession: (target: Companion, id: string, pendingId: string, eventId: string) => Promise<boolean>;
   markRunRead: (id: string) => void;
+  alertRows: () => InboxRun[];
   showScheduleInbox: () => void;
   selectRootTab: (tab: string) => boolean;
   openWorkspaceFiles: () => boolean;
   openNewSession: () => void;
+  openActionTask?: (taskId: string) => void;
+  openNewActionTask?: () => void;
 }
 
 interface PendingManualRun {
@@ -126,6 +129,23 @@ export class ScheduleController {
     appState.formPendingId = '';
     appState.formEventId = '';
     this.host.closeReviewOverlays();
+    if (destination === 'actions') {
+      this.state.schedulePage = '';
+      this.host.selectRootTab('actions');
+      return;
+    }
+    if (destination === 'new_action_task') {
+      this.state.schedulePage = '';
+      this.host.selectRootTab('actions');
+      this.host.openNewActionTask?.();
+      return;
+    }
+    if (destination === 'action_task') {
+      this.state.schedulePage = '';
+      this.host.selectRootTab('actions');
+      if (eventId) this.host.openActionTask?.(eventId);
+      return;
+    }
     if (destination === 'computers' || (!this.host.isPaired() && destination !== 'inbox')) {
       this.state.schedulePage = '';
       this.host.openComputers();
@@ -142,6 +162,16 @@ export class ScheduleController {
         });
         return;
       }
+    }
+    if (destination === 'alert' && eventId) {
+      const row = this.host.alertRows().find((item: InboxRun): boolean =>
+        item.run.id === eventId && item.run.status === 'alert' && (!address || item.address === address));
+      this.host.showScheduleInbox();
+      if (row) {
+        this.host.markRunRead(eventId);
+        this.showAlertDetail(row);
+      }
+      return;
     }
     if (destination === 'new_task') {
       this.state.schedulePage = '';

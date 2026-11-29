@@ -241,6 +241,8 @@ export struct ChatContent {
       .fontColor($r('app.color.pigo_text'))
       .lineHeight(heading ? (headingLevel === 1 ? 29 : headingLevel === 2 ? 27 : 25) : 27)
       .wordBreak(tableCell ? WordBreak.BREAK_ALL : WordBreak.BREAK_WORD).copyOption(CopyOptions.LocalDevice).width('100%')
+      // Text 的选中文字拖拽由系统管理；自定义 onDragStart 会与选区手势冲突。
+      .draggable(true)
   }
 
   @Builder
@@ -303,7 +305,7 @@ export struct ChatContent {
                 .border({ width: { bottom: 0.5 }, color: this.codeBorder || $r('app.color.pigo_line') })
             }
             Text(block.text).fontSize(14).fontFamily('monospace').lineHeight(22).fontColor($r('app.color.pigo_text'))
-              .wordBreak(WordBreak.BREAK_ALL).copyOption(CopyOptions.LocalDevice).width('100%')
+              .wordBreak(WordBreak.BREAK_ALL).copyOption(CopyOptions.LocalDevice).width('100%').draggable(true)
               .padding({ left: 12, right: 12, top: 10, bottom: 12 })
           }.alignItems(HorizontalAlign.Start).width('100%').clip(true)
             .backgroundColor(this.codeBg || $r('app.color.pigo_panel')).borderRadius(this.codeRadius)
@@ -329,8 +331,9 @@ export struct ChatContent {
         }
       }, (block: ContentBlock, index: number) =>
         `${index}-${block.kind}-${block.level ?? 0}-${block.text}-${block.language ?? ''}-${block.target ?? ''}`)
-    }.width('100%').alignItems(HorizontalAlign.Start).onAreaChange((_: Area, area: Area) => {
-      this.contentWidth = Number(area.width);
-    })
+    }.width('100%').alignItems(HorizontalAlign.Start)
+      .onAreaChange((_: Area, area: Area) => {
+        this.contentWidth = Number(area.width);
+      })
   }
 }

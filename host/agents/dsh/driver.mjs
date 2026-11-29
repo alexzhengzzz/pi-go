@@ -147,6 +147,16 @@ export class DshDriver extends AgyDriver {
       : await this.rpc.request('session/new', { cwd: this.cwd, mcpServers: [] });
     this.sessionId = sessionReply?.sessionId || this.initialSessionId;
     this.applySessionConfig(sessionReply);
+    // Some OpenAI-compatible routes reject an omitted/provider-default thinking
+    // flag. Preserve an explicit saved choice; otherwise select the driver's
+    // normal high default before the first model request.
+    if (!this.thinkingLevel && this.reasoningValues.includes('high')) {
+      await this.setModel({
+        provider: this.currentProvider,
+        modelId: this.currentModelId,
+        thinkingLevel: 'high',
+      });
+    }
     invalidateDshCatalog();
   }
 
