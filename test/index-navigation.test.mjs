@@ -42,7 +42,7 @@ const methods = ['setDrawer', 'swipeDrawer', 'loadSessions', 'loadRecentCatalog'
   'onWindowWidthChange', 'chatTitle', 'updateCachedSessionTitle', 'observeSessionRun', 'restoreSettings', 'saveSetting',
   'isComputerSectionExpanded', 'toggleComputerSection',
   'setLiveViewsEnabled', 'canSwitchNetwork', 'tryPublicConnection', 'refreshVisibleCatalog', 'sessionDeleted',
-  'streamSyncHost', 'sessionActionsHost', 'rootTabs', 'selectRootTab', 'openMine', 'openAutomation', 'openComputers', 'mineBack', 'isAutomationVisible', 'showRootBottomTabs'];
+  'streamSyncHost', 'sessionActionsHost', 'rootTabs', 'tabSymbol', 'selectRootTab', 'openMine', 'openAutomation', 'openComputers', 'mineBack', 'isAutomationVisible', 'showRootBottomTabs'];
 const liveViewCalls = [];
 const liveActivity = { sync: snapshot => liveViewCalls.push(snapshot) };
 const Page = new Function('Curve', 'BridgeFailure', 'validUsb', 'Edge', '$r', 'DialogAlignment',
@@ -1022,6 +1022,12 @@ test('bottom tabs collapse to three items and Mine with Automation opens and ste
   state.mineBack();
   assert.equal(state.showMine, false);
   assert.equal(state.showRootBottomTabs(), true);
+});
+
+test('the activity tab switches bell glyphs with its selection state', () => {
+  const state = new Page();
+  assert.equal(state.tabSymbol('inbox', false), 'sys.symbol.bell');
+  assert.equal(state.tabSymbol('inbox', true), 'sys.symbol.bell_fill');
 });
 
 test('the user-chosen sidebar width fits the window and is restored when there is room', () => {

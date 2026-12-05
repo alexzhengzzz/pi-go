@@ -87,6 +87,13 @@ test('message text uses native selected-text dragging without conflicting handle
   assert.doesNotMatch(content, /textSelectionStart|textSelectionEnd|clearTextSelection|setTextDragData/);
 });
 
+test('transcript clears focus on a tap without changing layout at the start of a drag', () => {
+  const transcript = harmonyFile('components/ChatTranscript.ets');
+  const scroll = transcript.slice(transcript.indexOf('Scroll(this.transcript)'), transcript.indexOf('.onWillScroll('));
+  assert.doesNotMatch(scroll, /\.onTouch\(/);
+  assert.match(scroll, /\.parallelGesture\(\s*TapGesture\(\{ distanceThreshold: 5 \}\)\.onAction\(\(\) => \{ this\.dismissKeyboard\(\); \}\)\s*\)/);
+});
+
 test('UDMF drag sources expose standard plain text, image URI and PixelMap records', () => {
   const text = dragEvent();
   const image = dragEvent();

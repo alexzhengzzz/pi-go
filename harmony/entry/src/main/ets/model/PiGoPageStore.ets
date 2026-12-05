@@ -2980,7 +2980,7 @@ export class PiGoPageStore {
   }
 
   tabSymbol(tab: string, selected: boolean): Resource {
-    if (tab === 'inbox') return $r('sys.symbol.bell');
+    if (tab === 'inbox') return selected ? $r('sys.symbol.bell_fill') : $r('sys.symbol.bell');
     if (tab === 'actions') return selected ? $r('sys.symbol.checkmark_circle_fill') : $r('sys.symbol.checkmark_circle');
     return selected ? $r('sys.symbol.message_fill') : $r('sys.symbol.message');
   }

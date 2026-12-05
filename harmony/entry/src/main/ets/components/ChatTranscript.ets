@@ -50,7 +50,6 @@ export struct ChatTranscript {
   @Event dismissKeyboard: () => void = unboundAction;
   @Param @Require historyCursor?: string;
   @Param @Require idle: boolean;
-  @Param @Require keyboardHeight: number;
   @Param @Require liveText: string;
   @Param @Require liveThinking: string;
   @Param @Require liveThinkingOpen: boolean;
@@ -314,10 +313,10 @@ export struct ChatTranscript {
             })
         }.width('100%').height('100%').align(Alignment.TopStart)
           .scrollBar(BarState.Off)
-          .onTouch((event: TouchEvent) => {
-            // 点击手势会被带 copyOption 的消息文本夺走，改用触摸广播：手指一按下就收键盘。
-            if (event.type === TouchType.Down && this.keyboardHeight > 0) this.dismissKeyboard();
-          })
+          // 等单击确认后再清除焦点，避免滑动起手时收起键盘导致消息区重新布局。
+          .parallelGesture(
+            TapGesture({ distanceThreshold: 5 }).onAction(() => { this.dismissKeyboard(); })
+          )
           .onWillScroll((_xOffset: number, yOffset: number, _state: ScrollState, source: ScrollSource) => {
             if (yOffset < -2 && source !== ScrollSource.SCROLLER && source !== ScrollSource.SCROLLER_ANIMATION) {
               this.$transcriptFollow(false);

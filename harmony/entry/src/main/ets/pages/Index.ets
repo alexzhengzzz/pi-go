@@ -452,7 +452,6 @@ struct Index {
       dismissKeyboard: (): void => this.store.dismissKeyboard(),
       historyCursor: state.historyCursor,
       idle: state.idle,
-      keyboardHeight: this.store.keyboardHeight,
       $liveThinkingOpen: (open: boolean): void => { state.liveThinkingOpen = open; },
       liveText: state.liveText || (!state.liveThinking ? state.pendingFinal?.text ?? '' : ''),
       liveThinking: state.liveThinking || (!state.liveText ? state.pendingFinal?.thinking ?? '' : ''),

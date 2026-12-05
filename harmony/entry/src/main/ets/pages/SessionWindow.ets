@@ -157,7 +157,6 @@ struct SessionWindow {
       dismissKeyboard: (): void => {},
       historyCursor: this.session.historyCursor,
       idle: this.session.idle,
-      keyboardHeight: 0,
       liveText: this.session.liveText || (!this.session.liveThinking ? this.session.pendingFinal?.text ?? '' : ''),
       liveThinking: this.session.liveThinking || (!this.session.liveText ? this.session.pendingFinal?.thinking ?? '' : ''),
       liveThinkingOpen: this.session.liveThinkingOpen!!,
