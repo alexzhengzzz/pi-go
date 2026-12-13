@@ -279,7 +279,75 @@ export interface TaskPatch {
   status?: string;
 }
 
+export interface FeedCardAction {
+  id: string;
+  label: string;
+  action_key: string;
+  params?: Record<string, Object>;
+}
+
+export interface FeedSessionRef {
+  provider: string;
+  session_id: string;
+  workspace?: string;
+}
+
+export interface FeedCard {
+  id: string;
+  channel: string;
+  priority: string;
+  card_type: string;
+  title: string;
+  summary: string;
+  markdown?: string;
+  markdown_preview?: string;
+  has_markdown?: boolean;
+  images?: string[];
+  image_urls?: string[];
+  tags?: string[];
+  dedup_key?: string;
+  cooldown_sec?: number;
+  actions?: FeedCardAction[];
+  session_ref?: FeedSessionRef;
+  created_at: number;
+  updated_at?: number;
+  read_at?: number | null;
+  starred?: boolean;
+  suppressed_count?: number;
+}
+
+export interface FeedUnreadCounts {
+  all: number;
+  stock: number;
+  daily: number;
+  agent: number;
+  system: number;
+  starred: number;
+}
+
+export interface ActiveLiveCard {
+  id: string;
+  channel: string;
+  card_type: string;
+  title: string;
+  summary: string;
+  tags?: string[];
+  created_at: number;
+  updated_at: number;
+}
+
 export interface BridgeReply {
+  cards?: FeedCard[];
+  card?: FeedCard;
+  next_cursor?: string | null;
+  unread_counts?: FeedUnreadCounts;
+  active_live_card?: ActiveLiveCard | null;
+  updated?: number;
+  accepted?: boolean;
+  completed?: boolean;
+  run_id?: string;
+  action_id?: string;
+  label?: string;
   name?: string;
   closed?: boolean;
   actions?: WorkspaceAction[];
@@ -399,6 +467,11 @@ export interface Payload {
   messageId?: string;
   requestId?: string;
   text?: string;
+  channel?: string;
+  read?: boolean;
+  starred?: boolean;
+  action_id?: string;
+  action_key?: string;
 }
 
 export interface PendingSend {

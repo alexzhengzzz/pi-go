@@ -72,11 +72,12 @@ function scheduleFields(input, now) {
 }
 
 export class ScheduleService {
-  constructor(file, { registry, runtimes, now = Date.now }) {
+  constructor(file, { registry, runtimes, now = Date.now, onFinish }) {
     this.file = file;
     this.registry = registry;
     this.runtimes = runtimes;
     this.now = now;
+    this.onFinish = onFinish;
     try { this.state = JSON.parse(readFileSync(file, 'utf8')); }
     catch (error) {
       if (error.code !== 'ENOENT') throw error;
@@ -265,9 +266,19 @@ export class ScheduleService {
 
   finish(id, status, reason, output) {
     const summary = output ? messageTextSlice(output.trim(), 0, 500) : undefined;
-    const runs = this.state.runs.map((row) => row.id === id && row.status === 'running'
-      ? { ...row, finishedAt: this.now(), status, reason, summary, output } : row);
+    let finishedRun;
+    const runs = this.state.runs.map((row) => {
+      if (row.id === id && row.status === 'running') {
+        finishedRun = { ...row, finishedAt: this.now(), status, reason, summary, output };
+        return finishedRun;
+      }
+      return row;
+    });
     this.save({ ...this.state, runs });
+    if (finishedRun && this.onFinish && ['succeeded', 'failed', 'interrupted'].includes(status)) {
+      const job = this.state.jobs.find((entry) => entry.id === finishedRun.jobId);
+      try { this.onFinish(finishedRun, job); } catch {}
+    }
   }
 
   async execute(job, run) {

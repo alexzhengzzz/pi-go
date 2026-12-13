@@ -390,6 +390,13 @@ export class RunCenterController {
     }
   }
 
+  async ensurePushRegistered(): Promise<void> {
+    if (!this.state.pushEnabled || !this.host.isPaired() || !this.host.visible()) return;
+    const active = this.host.computers().find((item: Companion): boolean => item.address === this.host.base());
+    if (!active) return;
+    await this.syncPushRegistration(active, true).catch((): void => {});
+  }
+
   private async syncPushRegistration(computer: Companion, available: boolean, pushError?: string): Promise<void> {
     const endpoint = this.host.scheduleEndpoint(computer);
     if (!available) {

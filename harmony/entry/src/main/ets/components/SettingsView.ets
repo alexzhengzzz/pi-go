@@ -105,6 +105,14 @@ export struct SettingsView {
             .padding({ left: 16, right: 16, top: this.store.topContentClearance(), bottom: this.store.bottomContentClearance() })
         }.width('100%').height('100%').align(Alignment.TopStart).scrollBar(BarState.Off)
           .edgeEffect(EdgeEffect.Spring).transition(subPageTransition())
+      } else if (this.store.minePage === 'advanced') {
+        Scroll() {
+          Column({ space: 12 }) {
+            this.advancedSettings()
+          }.width('100%').alignItems(HorizontalAlign.Start)
+            .padding({ left: 16, right: 16, top: this.store.topContentClearance(), bottom: this.store.bottomContentClearance() })
+        }.width('100%').height('100%').align(Alignment.TopStart).scrollBar(BarState.Off)
+          .edgeEffect(EdgeEffect.Spring).transition(subPageTransition())
       } else {
         Scroll() {
           Column({ space: 12 }) {
@@ -115,6 +123,7 @@ export struct SettingsView {
             this.mineEntry('automation', '自动化设置', this.store.isPaired ? '定时任务、提醒源' : '请先配对电脑')
             this.mineEntry('theme', '系统主题', `${themeStyle(this.store.themeId).label} · ${appearanceMode(this.store.modeId).label}`)
             this.mineEntry('notifications', '通知', '系统推送、任务实况窗')
+            this.mineEntry('advanced', '高级', '会话接管控制台与连接策略')
           }.width('100%').alignItems(HorizontalAlign.Start)
             .padding({ left: 16, right: 16, top: this.store.topContentClearance(), bottom: this.store.bottomContentClearance() })
         }.width('100%').height('100%').align(Alignment.TopStart).scrollBar(BarState.Off)
@@ -122,6 +131,22 @@ export struct SettingsView {
       }
     }.layoutWeight(1).width('100%')
   }
+  @Builder
+  advancedSettings() {
+    Column({ space: 14 }) {
+      Column({ space: 4 }) {
+        Text('会话接管控制台').fontSize(16).fontWeight(FontWeight.Bold).fontColor($r('app.color.pigo_text'))
+        Text('按需唤醒完整的多工作区侧边栏与任意 CLI（pi / codex / agy）双向接管界面。退出后自动释放会话长连接。')
+          .fontSize(13).fontColor($r('app.color.pigo_muted')).lineHeight(20)
+      }.width('100%').alignItems(HorizontalAlign.Start)
+      Button('打开会话接管控制台').chatAction().id('open-takeover-console').width('100%').height(46)
+        .backgroundColor(this.store.accent()).fontColor(this.store.accentForeground())
+        .onClick(() => { this.store.enterTakeoverConsole(); })
+      Text('提示：也可在首页顶部标题长按 1 秒快速进入，或在带会话引用的卡片详情右上角菜单中「接管此会话」。')
+        .fontSize(12).fontColor($r('app.color.pigo_muted')).lineHeight(18)
+    }.width('100%').padding(16).attributeModifier(themedCardSurface(this.store.darkMode, this.store.themeId))
+  }
+
   @Builder
   computerConnection(record: Companion, group: ComputerGroup) {
     Column({ space: 6 }) {

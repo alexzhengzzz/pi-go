@@ -162,14 +162,14 @@ test('ActionTaskController.followUp uses decision-card prompt for pending decisi
 test('system decision card wiring is workspace-independent across quick actions, chat, and board', () => {
   const quickActions = harmonyFile('model/QuickActionController.ets');
   const chat = harmonyFile('ChatContent.ets');
-  const index = harmonyFile('pages/Index.ets');
+  const consolePage = harmonyFile('components/TakeoverConsolePage.ets');
   const board = harmonyFile('components/ActionBoardView.ets');
 
   assert.match(quickActions, /DECISION_CARD_FORMAT_GUIDE/);
   assert.match(chat, /isDecisionCardLanguage/);
   assert.match(chat, /inlineDecisionCard/);
   assert.match(chat, /decisionSummaryCard/);
-  assert.match(index, /DecisionOverlay/);
+  assert.match(consolePage, /DecisionOverlay/);
   assert.match(board, /isPendingDecisionPlan/);
 });
 

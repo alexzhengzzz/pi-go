@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { lstatSync, realpathSync, unlinkSync } from 'node:fs';
+import { createReadStream, lstatSync, realpathSync, unlinkSync } from 'node:fs';
 import { createServer, request as ipcRequest } from 'node:http';
 import { createServer as createSecureServer } from 'node:https';
 import { homedir } from 'node:os';
@@ -14,8 +14,9 @@ import { SessionMetadata, stateDirectory } from './session-metadata.mjs';
 import { readColdSnapshot } from './session-snapshot.mjs';
 import { computerSessions, findComputerSessions } from './computer-sessions.mjs';
 import { agentProviders } from '../agents/registry.mjs';
-import { readRuns, readRunPatch, readRunTextPage } from './run-results.mjs';
+import { readRuns, readRunFullText, readRunPatch, readRunTextPage } from './run-results.mjs';
 import { RunPush } from './run-push.mjs';
+import { bridgeAgentRunToCard } from '../daemon/feed.mjs';
 import { maxFileBytes, maxHistoryImageBase64, maxImageBytes, maxPromptBody, safeAttachmentName } from './attachments.mjs';
 import { body, createRemoteLimiter, digest, error, matches, rawBody, reply, workerPath as buildWorkerPath } from './broker-http.mjs';
 import { createTicketManager, loadPairingState, savePairingState } from './broker-pairing.mjs';
@@ -63,6 +64,7 @@ const clearTicket = () => tickets.clear();
 const issueTicket = () => tickets.issue();
 
 const runPush = new RunPush(pairingFile);
+const bridgedAgentRuns = new Set();
 let pushTimer;
 let pollingPush = false;
 
@@ -294,6 +296,7 @@ async function hostContext() {
     schedules: health.schedules === true,
     alerts: health.alerts === true,
     tasks: health.tasks === true,
+    feed: health.feed === true,
     agents: Array.isArray(health.agents) ? health.agents : [{ id: 'pi', label: 'Pi', installed: true }] };
 }
 
@@ -405,6 +408,26 @@ async function daemonAlerts(context) {
   }));
 }
 
+async function syncAgentRunsToFeed(context, rows) {
+  if (!context.socket || !context.feed || !Array.isArray(rows) || rows.length === 0) return;
+  const now = Date.now();
+  const recentPushCutoff = now - 60 * 60 * 1000;
+  const backfillCutoff = now - 14 * 24 * 60 * 60 * 1000;
+  for (const row of rows.slice(0, 30)) {
+    if (!row.id || bridgedAgentRuns.has(row.id) || (row.finishedAt ?? 0) < backfillCutoff) continue;
+    if (typeof row.cwd === 'string' && row.cwd.includes('/pigo-contract-')) continue;
+    bridgedAgentRuns.add(row.id);
+    if (bridgedAgentRuns.size > 400) {
+      const oldest = bridgedAgentRuns.values().next().value;
+      bridgedAgentRuns.delete(oldest);
+    }
+    const fullText = readRunFullText(pairingProfile, row);
+    const card = bridgeAgentRunToCard(fullText ? { ...row, output: fullText } : row);
+    if ((row.finishedAt ?? 0) < recentPushCutoff) card.silent_backfill = true;
+    await localRequest(context.socket, 'POST', '/feed/push', card, 2000).catch(() => {});
+  }
+}
+
 async function pollRunPush() {
   const paired = bearer;
   const identity = paired?.toString('hex');
@@ -413,6 +436,20 @@ async function pollRunPush() {
   try {
     const context = await hostContext();
     const rows = await runInbox(registry.workers(), context);
+    if (context.socket && context.feed) {
+      await syncAgentRunsToFeed(context, rows);
+      const feedReply = await localRequest(context.socket, 'POST', '/feed/pending-push', {
+        since: Date.now() - 60 * 60 * 1000
+      }, 2000).catch(() => undefined);
+      const feedEvents = feedReply?.status === 200 && Array.isArray(feedReply.data?.events)
+        ? feedReply.data.events : [];
+      const stillPaired = () => bearer === paired && !closing;
+      void runPush.deliverFeishu(feedEvents, identity, stillPaired).catch(() => {
+        console.warn('[PiGoPush] Feishu delivery state unavailable');
+      });
+      await runPush.deliver(feedEvents, identity, stillPaired);
+      return;
+    }
     const alerts = await daemonAlerts(context);
     rows.push(...alerts);
     if (context.schedules && context.granted.length) {
@@ -617,6 +654,85 @@ const publicHandler = async (request, response) => {
       if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
       const [status, result] = runPush.register(bearer.toString('hex'), input);
       return reply(response, status, result);
+    }
+    if (path === '/api/feed' || path.startsWith('/api/feed/')) {
+      const context = await hostContext();
+      if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
+      if (!context.socket) return error(response, 409, 'desktop_handoff_required');
+      if (!context.feed) return error(response, 404, 'feed_unsupported');
+      if (route === 'GET /api/feed') {
+        const params = new URL(request.url ?? '/', 'http://pi-go').searchParams;
+        const channelParam = params.get('channel') ?? 'all';
+        if (channelParam === 'all' || channelParam === 'agent' || channelParam === 'daily') {
+          const rows = await runInbox(registry.workers(), context).catch(() => []);
+          await syncAgentRunsToFeed(context, rows);
+        }
+        const result = await localRequest(context.socket, 'POST', '/feed/list', {
+          channel: channelParam,
+          unread_only: params.get('unread_only') ?? '',
+          starred: params.get('starred') ?? '',
+          cursor: params.get('cursor') ?? '',
+          limit: params.get('limit') ?? '20',
+          include_markdown: params.get('include_markdown') ?? '',
+        }, 4000).catch(() => undefined);
+        if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
+        return result ? reply(response, result.status, result.data) : error(response, 409, 'desktop_handoff_unconfirmed');
+      }
+      if (route === 'POST /api/feed/push') {
+        const input = await body(request, 256 * 1024);
+        if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
+        const result = await localRequest(context.socket, 'POST', '/feed/push', input, 4000).catch(() => undefined);
+        if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
+        if (!result) return error(response, 409, 'desktop_handoff_unconfirmed');
+        if (result.status === 200 && result.data?.pushed === true) void pollRunPush();
+        return reply(response, result.status, result.data);
+      }
+      if (route === 'POST /api/feed/read-all') {
+        const input = request.headers['content-type'] === 'application/json' ? await body(request, 2048) : {};
+        if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
+        const result = await localRequest(context.socket, 'POST', '/feed/read-all', {
+          channel: input?.channel ?? 'all',
+        }, 3000).catch(() => undefined);
+        if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
+        return result ? reply(response, result.status, result.data) : error(response, 409, 'desktop_handoff_unconfirmed');
+      }
+      const imageMatch = request.method === 'GET' ? /^\/api\/feed\/(card_[a-f0-9]{16,48})\/image\/(\d+)$/.exec(path) : null;
+      if (imageMatch) {
+        const [, id, index] = imageMatch;
+        const result = await localRequest(context.socket, 'POST', '/feed/image', { id, index: Number(index) }, 3000).catch(() => undefined);
+        if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
+        if (!result) return error(response, 409, 'desktop_handoff_unconfirmed');
+        if (result.status !== 200) return reply(response, result.status, result.data);
+        response.writeHead(200, {
+          'Content-Type': result.data.contentType,
+          'Content-Length': result.data.size,
+          'Cache-Control': 'private, max-age=300',
+        });
+        await pipeline(createReadStream(result.data.path), response);
+        return;
+      }
+      const detailMatch = request.method === 'GET' ? /^\/api\/feed\/(card_[a-f0-9]{16,48})$/.exec(path) : null;
+      if (detailMatch) {
+        const result = await localRequest(context.socket, 'POST', '/feed/detail', { id: detailMatch[1] }, 3000).catch(() => undefined);
+        if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
+        return result ? reply(response, result.status, result.data) : error(response, 409, 'desktop_handoff_unconfirmed');
+      }
+      const deleteMatch = request.method === 'DELETE' ? /^\/api\/feed\/(card_[a-f0-9]{16,48})$/.exec(path) : null;
+      if (deleteMatch) {
+        const result = await localRequest(context.socket, 'POST', '/feed/delete', { id: deleteMatch[1] }, 3000).catch(() => undefined);
+        if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
+        return result ? reply(response, result.status, result.data) : error(response, 409, 'desktop_handoff_unconfirmed');
+      }
+      const actionMatch = request.method === 'POST' ? /^\/api\/feed\/(card_[a-f0-9]{16,48})\/(read|star|action|delete)$/.exec(path) : null;
+      if (actionMatch) {
+        const [, id, op] = actionMatch;
+        const input = request.headers['content-type'] === 'application/json' ? await body(request, 16384) : {};
+        if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
+        const result = await localRequest(context.socket, 'POST', `/feed/${op}`, { ...input, id }, 4000).catch(() => undefined);
+        if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
+        return result ? reply(response, result.status, result.data) : error(response, 409, 'desktop_handoff_unconfirmed');
+      }
+      return error(response, 404, 'not_found');
     }
     if (route === 'GET /runs/inbox' || route === 'GET /runs/results' || route === 'GET /runs/diff' || route === 'GET /runs/text') {
       const params = new URL(request.url ?? '/', 'http://pi-go').searchParams;

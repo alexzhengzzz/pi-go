@@ -36,9 +36,10 @@ function resolveCwd(value) {
 }
 
 export class AlertService {
-  constructor(file, { now = Date.now } = {}) {
+  constructor(file, { now = Date.now, onEmit } = {}) {
     this.file = file;
     this.now = now;
+    this.onEmit = onEmit;
     try {
       this.state = JSON.parse(readFileSync(file, 'utf8'));
     } catch (error) {
@@ -100,6 +101,9 @@ export class AlertService {
     };
     const alerts = [alert, ...this.state.alerts].slice(0, alertLimit);
     this.save({ ...this.state, alerts });
+    if (this.onEmit) {
+      try { this.onEmit(alert); } catch {}
+    }
     return [200, { alert, deduplicated: false }];
   }
 

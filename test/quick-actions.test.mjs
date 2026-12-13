@@ -172,8 +172,9 @@ test('plus menu opens the quick-action picker without hitting the workspace acti
 
 test('composer and chips use presets plus the current-workspace binding list', () => {
   const page = harmonyFile('pages/Index.ets');
+  const consolePage = harmonyFile('components/TakeoverConsolePage.ets');
   const composer = harmonyFile('components/ChatComposer.ets');
-  assert.match(page, /quickActions\.state\.items/);
+  assert.match(consolePage, /quickActions\.state\.items/);
   assert.match(page, /quickActions\.setWorkspace/);
   assert.match(composer, /quickActions\.candidates\(\)/);
   assert.match(composer, /id\('composer-quick-actions'\)/);
@@ -186,10 +187,10 @@ test('composer and chips use presets plus the current-workspace binding list', (
 });
 
 test('visible capsules reserve conversation space and keep a followed transcript at the bottom', () => {
-  const page = harmonyFile('pages/Index.ets');
+  const consolePage = harmonyFile('components/TakeoverConsolePage.ets');
   const store = harmonyFile('model/PiGoPageStore.ets');
   const transcript = harmonyFile('components/ChatTranscript.ets');
-  assert.match(page, /if \(this\.store\.showQuickActionsBar\(\)\)/);
+  assert.match(consolePage, /if \(this\.store\.showQuickActionsBar\(\)\)/);
   assert.match(store, /showQuickActionsBar\(\): boolean/);
   assert.match(store, /return this\.showQuickActionsBar\(\) \? 44 : 0/);
   assert.match(store, /chatScrollBottomOffset\(\)[\s\S]*?\+ this\.quickActionsClearance\(\)/);

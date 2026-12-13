@@ -11,6 +11,7 @@
     "host/daemon/registry.mjs",
     "host/daemon/schedules.mjs",
     "host/daemon/alerts.mjs",
+    "host/daemon/feed.mjs",
     "host/daemon/tasks.mjs",
     "host/daemon/catalog.mjs",
     "host/agents/jsonrpc.mjs",
@@ -53,9 +54,13 @@
     "host/bridge/computer-sessions.mjs",
     "host/scripts/install-daemon-launchd.sh",
     "host/scripts/pigo-notify.mjs",
+    "host/scripts/pigo-push.mjs",
+    "host/scripts/pigo-cli.mjs",
     "host/scripts/pigo-task.mjs"
   ],
   "bin": {
+    "pi-go": "./host/scripts/pigo-cli.mjs",
+    "pigo-push": "./host/scripts/pigo-push.mjs",
     "pigo-notify": "./host/scripts/pigo-notify.mjs",
     "pigo-task": "./host/scripts/pigo-task.mjs"
   },

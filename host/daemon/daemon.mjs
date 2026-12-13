@@ -20,6 +20,7 @@ import { WorkspaceRegistry } from './registry.mjs';
 import { RuntimePool } from './runtimes.mjs';
 import { ScheduleService } from './schedules.mjs';
 import { AlertService } from './alerts.mjs';
+import { FeedService, bridgeAlertToCard, bridgeScheduleRunToCard } from './feed.mjs';
 import { TaskService } from './tasks.mjs';
 import { createDaemonHost } from './host.mjs';
 
@@ -33,22 +34,53 @@ async function main() {
     process.stderr.write('pi-go daemon: another host is already serving\n');
     process.exit(1);
   }
+  let feed;
+  try {
+    feed = new FeedService(join(directory, 'feed.json'));
+  } catch (error) {
+    process.stderr.write(`pi-go feed unavailable: ${error.message}\n`);
+    feed = undefined;
+  }
   let schedules;
   try {
-    schedules = new ScheduleService(join(directory, 'schedules.json'), { registry, runtimes });
+    schedules = new ScheduleService(join(directory, 'schedules.json'), {
+      registry,
+      runtimes,
+      onFinish: (run, job) => { feed?.push(bridgeScheduleRunToCard(run, job)); },
+    });
   } catch (error) {
     process.stderr.write(`pi-go scheduler unavailable: ${error.message}\n`);
     schedules = undefined;
   }
   let alerts;
   try {
-    alerts = new AlertService(join(directory, 'alerts.json'));
+    alerts = new AlertService(join(directory, 'alerts.json'), {
+      onEmit: (alert) => { feed?.push(bridgeAlertToCard(alert)); },
+    });
   } catch (error) {
     process.stderr.write(`pi-go alerts unavailable: ${error.message}\n`);
     alerts = undefined;
   }
+  // Backfill historical alerts and completed schedule runs silently on startup.
+  if (feed) {
+    try {
+      const history = [];
+      for (const alert of alerts?.state?.alerts ?? []) {
+        history.push(bridgeAlertToCard(alert));
+      }
+      const jobsById = new Map((schedules?.state?.jobs ?? []).map((job) => [job.id, job]));
+      for (const run of schedules?.state?.runs ?? []) {
+        if (['succeeded', 'failed', 'interrupted'].includes(run.status)) {
+          history.push(bridgeScheduleRunToCard(run, jobsById.get(run.jobId)));
+        }
+      }
+      feed.backfill(history);
+    } catch (error) {
+      process.stderr.write(`pi-go feed backfill skipped: ${error.message}\n`);
+    }
+  }
   const tasks = new TaskService();
-  const host = createDaemonHost({ registry, runtimes, schedules, alerts, tasks });
+  const host = createDaemonHost({ registry, runtimes, schedules, alerts, tasks, feed });
 
   await host.resumeWorkspaceClosures();
   await new Promise((resolve, reject) => {

@@ -80,6 +80,7 @@ function expose(target, owner, keys = Object.keys(owner)) {
 
 function fixture() {
   const state = new Page();
+  state.takeoverConsoleOpen = true;
   state.session = new SessionViewState();
   state.appState = {};
   state.streamSync = new StreamSyncController(state.streamSyncHost());
@@ -970,7 +971,12 @@ test('the sidebar can be swiped open and docked across all root tabs including f
   state.swipeDrawer(swipeRight);
   assert.equal(state.showSessions, false);
 
-  // On wide screens the sidebar stays docked across all root tabs.
+  // Feed-first mode disables docked sidebar even on wide screens.
+  state.takeoverConsoleOpen = false;
+  assert.equal(state.dockedSessions(), false);
+  state.takeoverConsoleOpen = true;
+
+  // On wide screens inside TakeoverConsole, the sidebar stays docked across all root tabs.
   state.windowWidth = 711;
   for (const tab of ['inbox', 'actions', 'tasks', 'files']) {
     state.activeTab = tab === 'files' ? 'tasks' : tab;

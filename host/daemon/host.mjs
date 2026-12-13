@@ -32,7 +32,8 @@ const workspaceWriteRoutes = new Set(['/schedules/update', '/tasks/commit', '/ta
 const routes = new Set(['/open', '/new', '/catalog', '/projects', '/authorize', '/pending', '/answer',
   '/create-workspace', '/recall-workspace', '/close-workspace', '/rename-workspace', '/remove-workspace', '/delete-session', '/workspaces', '/workspace-candidates', '/workspace-library', '/session-deleted',
   '/schedules/sync', '/schedules/update', '/schedules/result', '/alerts/emit', '/alerts/sync', '/alerts/delete',
-  '/tasks/sync', '/tasks/commit', '/tasks/commit-v2', '/tasks/update', '/tasks/delete', '/tasks/local-update']);
+  '/tasks/sync', '/tasks/commit', '/tasks/commit-v2', '/tasks/update', '/tasks/delete', '/tasks/local-update',
+  '/feed/push', '/feed/list', '/feed/detail', '/feed/read', '/feed/read-all', '/feed/star', '/feed/delete', '/feed/action', '/feed/image', '/feed/pending-push']);
 const bodyLimit = 8192;
 const taskCommand = [process.execPath, fileURLToPath(new URL('../scripts/pigo-task.mjs', import.meta.url))]
   .map((argument) => "'" + argument.replaceAll("'", "'\"'\"'") + "'").join(' ');
@@ -92,7 +93,7 @@ async function trashSession(path) {
   await run('/usr/bin/osascript', ['-l', 'JavaScript', '-e', script, path], { timeout: 8000 });
 }
 
-export function createDaemonHost({ registry, runtimes, schedules, alerts, tasks, profile = daemonProfile(), trash = trashSession, hasExternalPi = externalPiRunning }) {
+export function createDaemonHost({ registry, runtimes, schedules, alerts, tasks, feed, profile = daemonProfile(), trash = trashSession, hasExternalPi = externalPiRunning }) {
   let revision = randomUUID();
   const deletedSessions = new Set();
   const busyWorkspaces = new Set();
@@ -107,7 +108,7 @@ export function createDaemonHost({ registry, runtimes, schedules, alerts, tasks,
 
   const health = () => ({
     protocol: 'pi-go-desktop-host/1', profile, canCreateWorkspace: true, canRecallWorkspace: true, workspaceLibrary: true, workspacePages: true,
-    schedules: schedules?.closing === false, alerts: Boolean(alerts), tasks: Boolean(tasks), agents: currentAgents(),
+    schedules: schedules?.closing === false, alerts: Boolean(alerts), tasks: Boolean(tasks), feed: Boolean(feed), agents: currentAgents(),
   });
   const registration = registerSocket(server, health);
 
@@ -121,7 +122,7 @@ export function createDaemonHost({ registry, runtimes, schedules, alerts, tasks,
     let length = 0;
     for await (const chunk of request) {
       length += chunk.length;
-      if (length > (request.url === '/schedules/sync' || request.url.startsWith('/tasks/') ? 256 * 1024 : bodyLimit)) throw new Error('invalid_target');
+      if (length > (request.url === '/schedules/sync' || request.url.startsWith('/tasks/') || request.url === '/feed/push' ? 256 * 1024 : bodyLimit)) throw new Error('invalid_target');
       chunks.push(chunk);
     }
     return JSON.parse(Buffer.concat(chunks).toString('utf8'));
@@ -280,6 +281,48 @@ export function createDaemonHost({ registry, runtimes, schedules, alerts, tasks,
         const paths = Array.isArray(input.paths) ? input.paths.filter((p) => typeof p === 'string') : [];
         const [status, data] = alerts.remove(input.id, paths);
         return reply(response, status, data);
+      }
+      if (request.url.startsWith('/feed/')) {
+        if (!feed) return reply(response, 404, { error: 'feed_unsupported' });
+        if (request.url === '/feed/push') {
+          const [status, data] = feed.push(input);
+          return reply(response, status, data);
+        }
+        if (request.url === '/feed/list') {
+          const [status, data] = feed.list(input);
+          return reply(response, status, data);
+        }
+        if (request.url === '/feed/detail') {
+          const [status, data] = feed.detail(input?.id);
+          return reply(response, status, data);
+        }
+        if (request.url === '/feed/read') {
+          const [status, data] = feed.markRead(input?.id, input?.read !== false);
+          return reply(response, status, data);
+        }
+        if (request.url === '/feed/read-all') {
+          const [status, data] = feed.markAllRead(input?.channel ?? 'all');
+          return reply(response, status, data);
+        }
+        if (request.url === '/feed/star') {
+          const [status, data] = feed.toggleStar(input?.id, input?.starred);
+          return reply(response, status, data);
+        }
+        if (request.url === '/feed/delete') {
+          const [status, data] = feed.remove(input?.id);
+          return reply(response, status, data);
+        }
+        if (request.url === '/feed/action') {
+          const [status, data] = feed.triggerAction(input?.id, input);
+          return reply(response, status, data);
+        }
+        if (request.url === '/feed/image') {
+          const [status, data] = feed.resolveImage(input?.id, input?.index);
+          return reply(response, status, data);
+        }
+        if (request.url === '/feed/pending-push') {
+          return reply(response, 200, { events: feed.pushableEvents(input?.since ?? 0) });
+        }
       }
       if (request.url.startsWith('/tasks/')) {
         if (!tasks) return reply(response, 404, { error: 'tasks_unsupported' });

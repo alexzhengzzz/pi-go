@@ -10,10 +10,12 @@ export class AppUiState {
   @Trace meetingAction: string = '';
   @Trace liveLaunchSession: string = '';
   @Trace liveLaunchAddress: string = '';
+  @Trace liveLaunchCard: string = '';
   @Trace pushLaunchEvent: string = '';
   @Trace pushLaunchDevice: string = '';
   @Trace pushLaunchSession: string = '';
   @Trace pushLaunchPending: string = '';
+  @Trace pushLaunchCard: string = '';
   @Trace incomingShare: IncomingShare = { text: '', attachments: [], skipped: false };
   @Trace inboxFormLaunch: boolean = false;
   @Trace formDestination: string = '';

@@ -324,6 +324,17 @@ export function readRunPatch(profile, event, path) {
   return patches && Object.hasOwn(patches, path) && typeof patches[path] === 'string' ? patches[path] : undefined;
 }
 
+export function readRunFullText(profile, event) {
+  if (!event?.hasFullResult || !event.id || !Number.isSafeInteger(event.finishedAt)) return undefined;
+  try {
+    const stem = `${String(event.finishedAt).padStart(13, '0')}-${key(profile, event.id)}`;
+    const text = readRecord(join(storeDirectory(), stem + '.text'), resultRecordLimit);
+    return typeof text === 'string' && text.trim() ? text : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function readRunTextPage(profile, event, rawOffset) {
   const stem = `${String(event.finishedAt).padStart(13, '0')}-${key(profile, event.id)}`;
   const text = event.hasFullResult && readRecord(join(storeDirectory(), stem + '.text'), resultRecordLimit);

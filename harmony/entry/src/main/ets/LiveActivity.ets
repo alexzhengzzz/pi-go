@@ -7,6 +7,7 @@ export interface LiveActivitySnapshot {
   address: string;
   state: string;
   foreground: boolean;
+  cardId?: string;
   title?: string;
   summary?: string;
   badge?: string;
@@ -102,9 +103,9 @@ export class LiveActivityController {
       return;
     }
     if (!this.context || Date.now() < this.retryAfter) return;
-    const key = `${snapshot.address}|${snapshot.sessionId}`;
+    const key = snapshot.cardId ? `card|${snapshot.address}|${snapshot.cardId}` : `${snapshot.address}|${snapshot.sessionId}`;
     if (this.dismissedKey === key) return;
-    const signature = `${snapshot.state}|${snapshot.title ?? ''}|${snapshot.summary ?? ''}|${snapshot.badge ?? ''}|${snapshot.progress ?? 0}|${snapshot.meetingId ?? ''}|${snapshot.meetingVoice ?? false}`;
+    const signature = `${snapshot.state}|${snapshot.cardId ?? ''}|${snapshot.title ?? ''}|${snapshot.summary ?? ''}|${snapshot.badge ?? ''}|${snapshot.progress ?? 0}|${snapshot.meetingId ?? ''}|${snapshot.meetingVoice ?? false}`;
     if (this.started && this.activeKey === key && this.lastSignature === signature) return;
     if (this.started && this.activeKey !== key) await this.stopCurrent();
     if (this.started && this.activeKey !== key) return;
@@ -320,16 +321,19 @@ export class LiveActivityController {
   }
 
   private async getClickAction(snapshot: LiveActivitySnapshot): Promise<WantAgent | undefined> {
-    const key = `${snapshot.address}|${snapshot.sessionId}`;
+    const key = snapshot.cardId ? `card|${snapshot.address}|${snapshot.cardId}` : `${snapshot.address}|${snapshot.sessionId}`;
     if (this.clickAction && this.clickKey === key) return this.clickAction;
     const context = this.context;
     if (!context) return undefined;
     try {
+      const wantParams: Record<string, Object> = snapshot.cardId
+        ? { 'pigoLiveCard': snapshot.cardId, 'pigoLiveAddress': snapshot.address }
+        : { 'pigoLiveSession': snapshot.sessionId, 'pigoLiveAddress': snapshot.address };
       const info: wantAgent.WantAgentInfo = {
         wants: [{
           bundleName: context.applicationInfo.name,
           abilityName: 'EntryAbility',
-          parameters: { pigoLiveSession: snapshot.sessionId, pigoLiveAddress: snapshot.address }
+          parameters: wantParams
         } as Want],
         actionType: wantAgent.OperationType.START_ABILITIES,
         requestCode: this.requestCode,

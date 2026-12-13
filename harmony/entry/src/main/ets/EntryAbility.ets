@@ -206,7 +206,11 @@ export default class EntryAbility extends UIAbility {
     const pushEvent = want.parameters?.['pigoPushEvent'];
     const pushSession = want.parameters?.['pigoPushSession'];
     const pushPending = want.parameters?.['pigoPushPending'];
-    if (typeof pushDevice === 'string' && /^[a-f0-9]{64}$/.test(pushDevice) &&
+    const pushCard = want.parameters?.['pigoPushCard'];
+    if (typeof pushCard === 'string' && /^card_[a-f0-9]{16,48}$/.test(pushCard)) {
+      this.appState.pushLaunchDevice = typeof pushDevice === 'string' && /^[a-f0-9]{64}$/.test(pushDevice) ? pushDevice : '';
+      this.appState.pushLaunchCard = pushCard;
+    } else if (typeof pushDevice === 'string' && /^[a-f0-9]{64}$/.test(pushDevice) &&
       typeof pushEvent === 'string' && /^[a-f0-9]{32,64}$/.test(pushEvent)) {
       this.appState.pushLaunchDevice = pushDevice;
       this.appState.pushLaunchSession = typeof pushSession === 'string' &&
@@ -219,9 +223,13 @@ export default class EntryAbility extends UIAbility {
     if (typeof meetingAction === 'string' && /^[a-f0-9-]{36}:(voice-on|voice-off|end)$/.test(meetingAction)) {
       this.appState.meetingAction = meetingAction;
     }
+    const liveCard = want.parameters?.['pigoLiveCard'];
     const liveSession = want.parameters?.['pigoLiveSession'];
     const liveAddress = want.parameters?.['pigoLiveAddress'];
-    if (typeof liveSession === 'string' && /^[a-zA-Z0-9._-]{1,200}$/.test(liveSession) &&
+    if (typeof liveCard === 'string' && /^card_[a-f0-9]{16,48}$/.test(liveCard)) {
+      this.appState.liveLaunchAddress = typeof liveAddress === 'string' && liveAddress.length <= 2048 ? liveAddress : '';
+      this.appState.liveLaunchCard = liveCard;
+    } else if (typeof liveSession === 'string' && /^[a-zA-Z0-9._-]{1,200}$/.test(liveSession) &&
       typeof liveAddress === 'string' && liveAddress.length <= 2048) {
       this.appState.liveLaunchAddress = liveAddress;
       this.appState.liveLaunchSession = liveSession;

@@ -136,6 +136,58 @@ export class PiGoClient {
     }
   }
 
+  async downloadFeedImage(endpoint: BridgeEndpoint, urlPath: string, temporary: string, limit: number = MAX_DOWNLOAD_BYTES): Promise<void> {
+    const req = http.createHttp();
+    let file: fileIo.File | undefined;
+    try {
+      const output = fileIo.openSync(temporary, fileIo.OpenMode.WRITE_ONLY | fileIo.OpenMode.CREATE | fileIo.OpenMode.TRUNC);
+      file = output;
+      const headers: Record<string, string> = { 'Authorization': `Bearer ${endpoint.token}` };
+      const opts: http.HttpRequestOptions = {
+        method: http.RequestMethod.GET,
+        header: headers,
+        usingCache: false,
+        usingProxy: false,
+        maxRedirects: 0,
+        connectTimeout: 4000,
+        readTimeout: 30000,
+        maxLimit: limit
+      };
+      if (endpoint.ca && endpoint.pin) {
+        opts.caData = endpoint.ca;
+        opts.certificatePinning = { hashAlgorithm: 'SHA-256', publicKeyHash: endpoint.pin };
+      }
+      let received = 0;
+      let writeError = '';
+      req.on('dataReceive', (chunk: ArrayBuffer) => {
+        if (writeError) return;
+        if (received + chunk.byteLength > limit) {
+          writeError = 'file_too_large';
+          return;
+        }
+        try {
+          let offset = 0;
+          while (offset < chunk.byteLength) {
+            const written = fileIo.writeSync(output.fd, offset === 0 ? chunk : chunk.slice(offset));
+            if (written <= 0) throw new Error('write_failed');
+            offset += written;
+          }
+          received += chunk.byteLength;
+        } catch {
+          writeError = 'write_failed';
+        }
+      });
+      const status = await req.requestInStream(`${endpoint.address}${urlPath}`, opts);
+      if (status !== 200) {
+        throw new BridgeFailure(status, status === 404 ? 'not_found' : 'download_failed');
+      }
+      if (writeError) throw new Error(writeError);
+    } finally {
+      req.destroy();
+      if (file) fileIo.closeSync(file);
+    }
+  }
+
   async uploadAttachment(endpoint: BridgeEndpoint, kind: string, name: string, bytes: Uint8Array, pane: string = ''): Promise<UploadedAttachment> {
     const req = http.createHttp();
     const headers: Record<string, string> = { 'Authorization': `Bearer ${endpoint.token}`, 'Content-Type': 'application/octet-stream' };

@@ -16,7 +16,7 @@ cp "$host_root"/agents/codex/*.mjs "$resources/agents/codex/"
 cp "$host_root"/agents/agy/*.mjs "$resources/agents/agy/"
 cp "$host_root"/agents/dsh/*.mjs "$resources/agents/dsh/"
 cp "$host_root/scripts/run-remote-tunnel.py" "$resources/scripts/"
-cp "$host_root/scripts/"pigo-{notify,task}.mjs "$resources/scripts/"
+cp "$host_root/scripts/"pigo-{notify,task,push,cli}.mjs "$resources/scripts/"
 # Existing LaunchAgents use Resources/desktop, while daemon imports use ../bridge.
 ln -sfn desktop "$resources/bridge"
 print -r -- "$node_path" > "$resources/node-path"

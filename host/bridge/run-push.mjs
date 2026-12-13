@@ -99,6 +99,14 @@ function clipPushText(value, limit) {
 }
 
 function pushText(event) {
+  if (event.feedCard === true) {
+    const rawTitle = clipPushText(event.title, 36) || 'Pi Go 动态';
+    const title = event.priority === 'urgent' && !rawTitle.startsWith('【紧急】')
+      ? clipPushText(`【紧急】${rawTitle}`, 40)
+      : rawTitle;
+    const body = clipPushText(event.summary || event.body, 100) || rawTitle;
+    return { title, body };
+  }
   const status = { completed: '任务已完成', failed: '任务运行失败', stopped: '任务已停止', waiting: '任务等待你的处理', alert: '收到一条工作区提醒' };
   const isAlert = event.status === 'alert';
   const title = isAlert ? (clipPushText(event.title, 40) || 'Pi Go 提醒') : 'Pi Go';
@@ -110,6 +118,35 @@ function pushText(event) {
 
 export function pushMessage(event, subscription, test) {
   const { title, body } = pushText(event);
+  if (event.feedCard === true) {
+    const category = event.priority === 'urgent' ? 'IM' : 'WORK';
+    const ttl = event.priority === 'live_view' ? 1800 : 3600;
+    return {
+      payload: {
+        notification: {
+          category,
+          title,
+          body,
+          foregroundShow: true,
+          appMessageId: hash(event.id).slice(0, 32),
+          clickAction: {
+            actionType: 0,
+            data: {
+              pigoPushDevice: subscription.device,
+              pigoPushEvent: event.id,
+              pigoPushCard: event.cardId || event.id,
+              pigoPushChannel: event.channel || 'system',
+              pigoPushPriority: event.priority || 'normal',
+              pigoPushSession: event.sessionId || '',
+              pigoPushPending: ''
+            }
+          }
+        }
+      },
+      target: { token: [subscription.token] },
+      pushOptions: { ttl, ...(test ? { testMessage: true } : {}) }
+    };
+  }
   return {
     payload: { notification: { category: 'WORK', title, body, foregroundShow: true,
       appMessageId: hash(event.id).slice(0, 32),
@@ -121,6 +158,13 @@ export function pushMessage(event, subscription, test) {
 }
 
 function feishuText(event) {
+  if (event.feedCard === true) {
+    const title = event.priority === 'urgent' && !String(event.title || '').startsWith('【紧急】')
+      ? `【紧急】${event.title}` : (event.title || 'Pi Go 动态');
+    const body = typeof event.summary === 'string' && event.summary.trim()
+      ? event.summary.trim() : (typeof event.body === 'string' ? event.body.trim() : '');
+    return { title, body };
+  }
   if (event.scheduled) {
     const title = typeof event.name === 'string' && event.name.trim() ? event.name.trim() : '定时任务';
     const summary = typeof event.summary === 'string' ? event.summary.trim() : '';
@@ -195,10 +239,11 @@ export class RunPush {
       if (!mode.isDirectory() || mode.uid !== process.getuid() || mode.mode & 0o077) return;
       this.prune();
       const now = this.now();
-      for (const event of events.filter((row) => row.finishedAt >= Math.max(subscription.since, now - recent))) {
+      for (const event of events.filter((row) => row.priority !== 'silent' && row.finishedAt >= Math.max(subscription.since, now - recent))) {
         const current = this.subscription(bearer);
         if (!stillPaired() || current?.device !== subscription.device || current.token !== subscription.token) break;
         if (event.status === 'alert' && current.mutedSources?.includes(event.source?.trim() || 'local')) continue;
+        if (event.feedCard === true && current.mutedSources?.some((muted) => muted === event.channel || event.tags?.includes(muted))) continue;
         await this.deliverOne(event, subscription);
       }
     } finally { this.sending = false; }
@@ -249,12 +294,20 @@ export class RunPush {
       this.prune();
       const now = this.now();
       const since = Math.max(this.relay.since, now - recent);
-      for (const event of events.filter((row) => row.finishedAt >= since)) {
+      for (const event of events.filter((row) => row.priority !== 'silent' && row.finishedAt >= since)) {
         if (!stillPaired()) break;
         const source = event.source?.trim() || 'local';
-        if (this.relay.sources && (event.status !== 'alert' || !this.relay.sources.includes(source))) continue;
+        if (this.relay.sources) {
+          const matchesLegacyAlert = event.status === 'alert' && this.relay.sources.includes(source);
+          const matchesFeedCard = event.feedCard === true && (
+            this.relay.sources.includes(event.channel) ||
+            (Array.isArray(event.tags) && event.tags.some((tag) => this.relay.sources.includes(tag)))
+          );
+          if (!matchesLegacyAlert && !matchesFeedCard) continue;
+        }
         const subscription = this.subscription(bearer);
         if (event.status === 'alert' && subscription?.mutedSources?.includes(source)) continue;
+        if (event.feedCard === true && subscription?.mutedSources?.some((muted) => muted === event.channel || event.tags?.includes(muted))) continue;
         const path = join(this.marks, hash(JSON.stringify(['feishu', this.relay.sshTarget, this.relay.profile, this.relay.target, event.id])) + '.json');
         const lock = path + '.lock';
         if (readPrivate(path, 128)?.delivered === true) continue;

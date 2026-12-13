@@ -1,3 +1,5 @@
+import { vibrator } from '@kit.SensorServiceKit';
+import { FeedController, FeedHost } from './FeedController';
 import { ScreenShare } from '../ScreenShare';
 import { ScreenVoice } from '../ScreenVoice';
 import { SessionActions, SessionActionsHost } from './SessionActions';
@@ -47,7 +49,7 @@ import { ScheduleJob, RunMessage, scheduleTime, parseScheduleTime, isCurrentSche
 import { ModelOption, BridgeEndpoint, SessionState, SessionRow, ChatMessage, DraftAttachment,
   UploadedAttachment, LiveTool, ToolDetails, CommandRow, ReceivedFilePreview,
   PendingInteraction, RunningRow, WorkspaceRow, BridgeReply,
-  AgentInfo, OptimisticMessage, Payload, QueuedSteering, BridgeFailure, sessionScopeKey, WorkspaceAction, WorkspaceActionFile } from './PiGoTypes';
+  AgentInfo, OptimisticMessage, Payload, QueuedSteering, BridgeFailure, sessionScopeKey, WorkspaceAction, WorkspaceActionFile, FeedSessionRef } from './PiGoTypes';
 import { USB_ADDRESS, SPLIT_WINDOW_WIDTH, SHORT_WINDOW_HEIGHT, LIVE_VIEW_SETTING } from './PiGoConstants';
 import { SidebarRows } from './SidebarRows';
 import { buildWidgetSnapshot, drainWidgetTaskToggles, InboxWidget } from '../InboxWidget';
@@ -78,6 +80,7 @@ export class PiGoPageStore {
   @Trace appState: AppUiState;
   private uiContextGetter?: () => UIContext = undefined;
   readonly runCenter: RunCenterController;
+  readonly feed: FeedController;
   readonly scheduleController: ScheduleController;
   readonly actionTasks: ActionTaskController;
   readonly quickActions: QuickActionController;
@@ -104,6 +107,7 @@ export class PiGoPageStore {
   readonly library: Scroller = new Scroller();
   @Trace residentComputerId: string = '';
   @Trace primaryComputerId: string = '';
+  @Trace takeoverConsoleOpen: boolean = false;
   @Trace activeDecisionCard?: DecisionCard = undefined;
   @Trace computerWorkspacePages: ComputerWorkspacePage[] = [];
   @Trace computerSnapshots: ComputerSnapshot[] = [];
@@ -124,6 +128,7 @@ export class PiGoPageStore {
       void this.meetingView.dispose();
     };
     this.runCenter = new RunCenterController(this.runCenterHost());
+    this.feed = new FeedController(this.feedHost());
     this.scheduleController = new ScheduleController(this.scheduleHost());
     this.actionTasks = new ActionTaskController(this.actionTaskHost());
     this.quickActions = new QuickActionController(this.quickActionHost());
@@ -153,6 +158,10 @@ export class PiGoPageStore {
   set liveLaunchSession(value: string) { this.appState.liveLaunchSession = value; }
   get liveLaunchAddress(): string { return this.appState.liveLaunchAddress; }
   set liveLaunchAddress(value: string) { this.appState.liveLaunchAddress = value; }
+  get liveLaunchCard(): string { return this.appState.liveLaunchCard; }
+  set liveLaunchCard(value: string) { this.appState.liveLaunchCard = value; }
+  get pushLaunchCard(): string { return this.appState.pushLaunchCard; }
+  set pushLaunchCard(value: string) { this.appState.pushLaunchCard = value; }
   networkTimer: number = -1;
   switchingNetwork: boolean = false;
   lastNetworkFailover: number = 0;
@@ -268,14 +277,25 @@ export class PiGoPageStore {
   }
 
   onBackPress(): boolean {
-    if (this.activeDecisionCard) { this.closeDecisionCard(); return true; }
-    if (this.actionTasks.state.draftVisible) { this.actionTasks.closeDraft(); return true; }
     if (this.fileController.state.markdownTableReader) { this.fileController.closeMarkdownTableReader(); return true; }
-    if (this.runCenter.state.reviewedRun) { this.runCenter.backFromRunResult(); return true; }
     if (this.fileController.state.textFilePreview) {
       if (!this.fileController.state.savingPreview) this.fileController.state.textFilePreview = undefined;
       return true;
     }
+    if (!this.takeoverConsoleOpen) {
+      if (this.feed.state.activeCard) {
+        this.feed.closeDetail();
+        return true;
+      }
+      if (this.showMine) {
+        if (!this.session.busy) this.mineBack();
+        return true;
+      }
+      return false;
+    }
+    if (this.activeDecisionCard) { this.closeDecisionCard(); return true; }
+    if (this.actionTasks.state.draftVisible) { this.actionTasks.closeDraft(); return true; }
+    if (this.runCenter.state.reviewedRun) { this.runCenter.backFromRunResult(); return true; }
     if (this.fileController.state.editingPath) {
       this.fileController.returnToFilePreview();
       return true;
@@ -302,7 +322,8 @@ export class PiGoPageStore {
       if (!this.session.busy) this.mineBack();
       return true;
     }
-    return false;
+    this.exitTakeoverConsole();
+    return true;
   }
 
   aboutToAppear(): void {
@@ -325,7 +346,10 @@ export class PiGoPageStore {
     this.actionTasks.restorePending();
     this.restoreChain = this.restore();
     void this.restoreChain.then(() => {
-      if (!this.isPaired && (this.activeTab === 'inbox' || this.activeTab === 'tasks')) this.openComputers();
+      if (this.isPaired) {
+        this.feed.restoreCache(this.base);
+        if (!this.takeoverConsoleOpen) void this.feed.refresh(false);
+      }
       void this.consumeLaunchTicket();
     });
   }
@@ -340,17 +364,28 @@ export class PiGoPageStore {
     }
     this.connection.watchNetwork((): void => { this.onNetworkChange(); });
     void this.restoreChain.then(() => {
-      this.queueComputerRefresh();
-      this.scheduleController.queueScheduleSync(true);
-      if (this.session.workspaceCwd) void this.loadWorkspaceActions(this.session.workspaceCwd, true);
-      this.runCenter.queueRunSync(450);
+      if (this.takeoverConsoleOpen) {
+        this.queueComputerRefresh();
+        this.scheduleController.queueScheduleSync(true);
+        if (this.session.workspaceCwd) void this.loadWorkspaceActions(this.session.workspaceCwd, true);
+        this.runCenter.queueRunSync(450);
+      } else if (this.isPaired) {
+        void this.feed.refresh(true);
+        void this.runCenter.ensurePushRegistered();
+      }
+      void this.consumePushCardLaunch();
+      void this.consumeLiveCardLaunch();
       void this.runCenter.consumePushLaunch();
       this.onInboxFormLaunch();
     });
-    this.streamSync.schedule(0);
-    this.streamSync.startStream();
-    this.streamSync.syncLiveActivity();
-    this.split.resumeOtherPane();
+    if (this.takeoverConsoleOpen) {
+      this.streamSync.schedule(0);
+      this.streamSync.startStream();
+      this.streamSync.syncLiveActivity();
+      this.split.resumeOtherPane();
+    } else {
+      this.feed.syncFeedLiveActivity();
+    }
     this.reconcileWidgetToggles();
     this.publishWidgets();
     void this.consumeLiveActivityLaunch();
@@ -359,13 +394,15 @@ export class PiGoPageStore {
   onPageHide(): void {
     this.screenShare.setBackground(true);
     this.visible = false;
+    this.feed.stopSpeech();
+    this.feed.flushPendingUndo();
     this.split.suspendOtherPane();
     this.voiceComposer.stopReplySpeech();
     this.stopNetworkMonitor();
     this.stopComputerRefresh();
     this.runCenter.stopRunSync();
     this.scheduleController.stopScheduleSync();
-    if (this.streamSync.backgroundLiveActivity()) {
+    if (this.takeoverConsoleOpen && this.streamSync.backgroundLiveActivity()) {
       // Best effort only: HarmonyOS may still freeze the process without a continuous-task grant.
       this.streamSync.schedule(0);
       this.streamSync.startStream();
@@ -381,6 +418,7 @@ export class PiGoPageStore {
     this.unsubscribeVault?.();
     this.unsubscribeVault = undefined;
     this.accountSync.dispose();
+    this.feed.dispose();
     this.voiceComposer.disposeReplySpeech();
     if (this.fileController.state.markdownTableReader) this.fileController.closeMarkdownTableReader();
     this.visible = false;
@@ -485,12 +523,15 @@ export class PiGoPageStore {
         if (!this.isPaired) return;
         this.liveLaunchSession = '';
         this.liveLaunchAddress = '';
+        this.takeoverConsoleOpen = true;
+        this.feed.closeDetail();
         this.activeTab = 'tasks';
         this.showMine = false;
         this.minePage = '';
         this.showFiles = false;
         this.session.showSettings = false;
         this.showSessions = false;
+        this.streamSync.startStream();
         if (id !== this.session.currentId) await this.sessionActions.requestAction('/open', { id: id });
         else {
           this.streamSync.schedule(0);
@@ -530,11 +571,18 @@ export class PiGoPageStore {
     this.resetCatalog();
     this.session.reachable = false;
     this.isPaired = true;
-    this.queueComputerRefresh();
-    this.scheduleController.queueScheduleSync(true);
-    if (initialRestore) this.runCenter.queueRunSync(0);
-    this.streamSync.schedule(0);
+    this.feed.resetForComputerSwitch(record.address);
+    this.streamSync.cancelSchedule();
     this.streamSync.stopStream();
+    if (this.takeoverConsoleOpen) {
+      this.queueComputerRefresh();
+      this.scheduleController.queueScheduleSync(true);
+      if (initialRestore) this.runCenter.queueRunSync(0);
+      this.streamSync.schedule(0);
+    } else {
+      void this.feed.refresh(false);
+      void this.runCenter.ensurePushRegistered();
+    }
   }
 
   chooseComputer(record: Companion, fromWorkbench: boolean = false): void {
@@ -893,6 +941,8 @@ export class PiGoPageStore {
     if (!this.isPaired || this.base !== computer.address) return false;
     if (!await this.sessionActions.requestAction('/new', { cwd: cwd })) return false;
     if (this.base !== computer.address) return false;
+    this.takeoverConsoleOpen = true;
+    this.feed.closeDetail();
     this.activeTab = 'tasks';
     this.showMine = false;
     this.minePage = '';
@@ -900,6 +950,7 @@ export class PiGoPageStore {
     this.session.showSettings = false;
     this.inboxSelecting = false;
     this.showSessions = false;
+    this.streamSync.startStream();
     this.scheduleController.state.schedulePage = '';
     this.session.draft = prompt;
     this.streamSync.rememberDraft(this.session.currentId);
@@ -913,6 +964,141 @@ export class PiGoPageStore {
 
   onPushLaunch(): void { void this.runCenter.consumePushLaunch(); }
 
+  onPushCardLaunch(): void { void this.consumePushCardLaunch(); }
+
+  onLiveCardLaunch(): void { void this.consumeLiveCardLaunch(); }
+
+  feedHost(): FeedHost {
+    return {
+      isPaired: (): boolean => this.isPaired,
+      visible: (): boolean => this.visible,
+      base: (): string => this.base,
+      endpoint: (): BridgeEndpoint => this.connection.endpoint(),
+      computers: (): Companion[] => this.computers,
+      scheduleEndpoint: (computer: Companion): BridgeEndpoint => this.scheduleEndpoint(computer),
+      scheduleComputerName: (computer: Companion): string => this.scheduleComputerName(computer),
+      switchToComputer: (computer: Companion): void => {
+        if (computer.address !== this.base) this.chooseComputer(computer, true);
+      },
+      client: (): PiGoClient => this.client,
+      liveViewsEnabled: (): boolean => this.liveViewsEnabled,
+      takeoverConsoleOpen: (): boolean => this.takeoverConsoleOpen,
+      themeMotionEnabled: (): boolean => this.themeMotionEnabled,
+      settings: (): preferences.Preferences | undefined => this.settings,
+      saveSetting: (key: string, value: string | boolean): Promise<void> => this.saveSetting(key, value),
+      request: (path: string, input?: Payload, endpoint?: BridgeEndpoint): Promise<BridgeReply> => this.request(path, input, endpoint),
+      getUIContext: (): UIContext => this.getUIContext(),
+      onUnauthorized: (): void => this.leaveComputer(true)
+    };
+  }
+
+  triggerBackdoorHaptic(): void {
+    try {
+      vibrator.startVibration(
+        { type: 'preset', effectId: 'haptic.effect.soft', count: 1 },
+        { id: 0, usage: 'touch' }
+      ).catch(() => {});
+    } catch { /* Ignore devices without haptic feedback. */ }
+  }
+
+  enterTakeoverConsole(sessionRef?: FeedSessionRef, withHaptic: boolean = false, ownerComputer?: Companion): void {
+    if (withHaptic) this.triggerBackdoorHaptic();
+    this.dismissKeyboard();
+    this.feed.closeDetail();
+    this.showMine = false;
+    this.minePage = '';
+    this.takeoverConsoleOpen = true;
+    if (ownerComputer && ownerComputer.address !== this.base) {
+      this.chooseComputer(ownerComputer, true);
+    }
+    this.activeTab = 'tasks';
+    this.showSessions = !sessionRef?.session_id && !this.dockedSessions() && this.isPaired;
+    if (this.isPaired) {
+      this.streamSync.schedule(0);
+      this.streamSync.startStream();
+      this.streamSync.syncLiveActivity();
+      this.queueComputerRefresh();
+      this.scheduleController.queueScheduleSync(true);
+      this.runCenter.queueRunSync(200);
+      if (sessionRef?.session_id) {
+        void this.openFeedSessionRef(sessionRef);
+      } else {
+        void this.loadSessions();
+      }
+    }
+    if (withHaptic) {
+      try {
+        this.getUIContext().getPromptAction().showToast({ message: '已进入会话接管控制台' });
+      } catch {}
+    }
+  }
+
+  private async openFeedSessionRef(sessionRef: FeedSessionRef): Promise<void> {
+    if (!sessionRef.session_id || !this.isPaired) return;
+    const payload: Payload = {
+      id: sessionRef.session_id,
+      history: true
+    };
+    if (sessionRef.workspace) payload.cwd = sessionRef.workspace;
+    if (sessionRef.provider) payload.agent = sessionRef.provider;
+    await this.sessionActions.requestAction('/open', payload);
+  }
+
+  exitTakeoverConsole(): void {
+    this.dismissKeyboard();
+    this.showSessions = false;
+    this.showFiles = false;
+    this.session.showSettings = false;
+    this.showMine = false;
+    this.minePage = '';
+    this.inboxSelecting = false;
+    this.split.clearSplit();
+    this.takeoverConsoleOpen = false;
+    this.stopComputerRefresh();
+    this.runCenter.stopRunSync();
+    this.scheduleController.stopScheduleSync();
+    if (!this.streamSync.backgroundLiveActivity()) {
+      this.streamSync.cancelSchedule();
+      this.streamSync.stopStream();
+    }
+    if (this.isPaired) {
+      void this.feed.refresh(true);
+    }
+  }
+
+  async consumePushCardLaunch(): Promise<void> {
+    const cardId = this.pushLaunchCard;
+    if (!cardId) return;
+    await this.restoreChain;
+    if (this.disposed || this.pushLaunchCard !== cardId) return;
+    this.pushLaunchCard = '';
+    if (!this.isPaired) return;
+    if (this.takeoverConsoleOpen) this.exitTakeoverConsole();
+    this.showMine = false;
+    this.minePage = '';
+    await this.feed.openCardById(cardId);
+  }
+
+  async consumeLiveCardLaunch(): Promise<void> {
+    const cardId = this.liveLaunchCard;
+    if (!cardId) return;
+    await this.restoreChain;
+    if (this.disposed || this.liveLaunchCard !== cardId) return;
+    const address = this.liveLaunchAddress;
+    this.liveLaunchCard = '';
+    this.liveLaunchAddress = '';
+    if (address && address !== this.base) {
+      const target = this.computers.find((record: Companion): boolean =>
+        validCompanion(record) && record.address === address);
+      if (target) this.leaveComputer(false, target);
+    }
+    if (!this.isPaired) return;
+    if (this.takeoverConsoleOpen) this.exitTakeoverConsole();
+    this.showMine = false;
+    this.minePage = '';
+    await this.feed.openCardById(cardId);
+  }
+
   async openNotifiedSession(target: Companion, id: string, pendingId: string, eventId: string): Promise<boolean> {
     if (this.session.busy || this.session.openingSession) return false;
     if (target.address !== this.base) this.chooseComputer(target, true);
@@ -923,6 +1109,8 @@ export class PiGoPageStore {
         return false;
       }
     }
+    this.takeoverConsoleOpen = true;
+    this.feed.closeDetail();
     this.activeTab = 'tasks';
     this.showMine = false;
     this.minePage = '';
@@ -930,6 +1118,7 @@ export class PiGoPageStore {
     this.session.showSettings = false;
     this.inboxSelecting = false;
     this.showSessions = false;
+    this.streamSync.startStream();
     const key = this.streamSync.draftKey(id);
     if (pendingId) {
       this.scheduleController.state.schedulePage = '';
@@ -975,6 +1164,8 @@ export class PiGoPageStore {
       this.scheduleController.state.scheduleError = this.session.status || '暂时无法在该工作区创建会话，请检查来源电脑。';
       return false;
     }
+    this.takeoverConsoleOpen = true;
+    this.feed.closeDetail();
     this.activeTab = 'tasks';
     this.showMine = false;
     this.minePage = '';
@@ -982,6 +1173,7 @@ export class PiGoPageStore {
     this.session.showSettings = false;
     this.inboxSelecting = false;
     this.showSessions = false;
+    this.streamSync.startStream();
     this.scheduleController.state.schedulePage = '';
     const prompt = run.suggestedPrompt?.trim() ||
       `请结合当前工作区，分析这条提醒：\n${run.title ?? '工作区提醒'}${run.body ? '\n' + run.body : ''}`;
@@ -1061,6 +1253,10 @@ export class PiGoPageStore {
     this.networkTimer = setTimeout((): void => {
       this.networkTimer = -1;
       this.lastNetworkFailover = 0;
+      if (!this.takeoverConsoleOpen) {
+        if (this.isPaired) void this.feed.refresh(true);
+        return;
+      }
       if (this.isPaired && !validUsb(this.base)) {
         this.streamSync.stopStream();
         this.streamSync.startStream();
@@ -2823,6 +3019,7 @@ export class PiGoPageStore {
   }
 
   dockedSessions(): boolean {
+    if (!this.takeoverConsoleOpen) return false;
     return this.isPaired && this.windowWidth >= SPLIT_WINDOW_WIDTH &&
       (!this.split.state.splitOpen || this.split.mainPaneWidth(this.sessionPaneWidth()) >= 640);
   }
