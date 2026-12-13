@@ -76,7 +76,7 @@ export function createAppServices(root) {
     TMPDIR: tmpdir(),
     PIGO_PI_BIN: process.env.PIGO_PI_BIN || 'pi',
   };
-  for (const name of ['PI_CODING_AGENT_DIR', 'PIGO_IPC_DIR', 'PIGO_STATE_DIR', 'PIGO_PI_ARGS', 'PIGO_PUSH_ACCOUNT_FILE', 'PIGO_CODEX_BIN', 'PIGO_CODEX_ARGS', 'PIGO_CODEX_PERMISSION', 'CODEX_HOME', 'PIGO_AGY_BIN', 'PIGO_AGY_ARGS', 'PIGO_AGY_PERMISSION', 'AGY_HOME', 'PIGO_AGY_GEMINI_DIR', 'PIGO_AGY_APP_DATA_DIR', 'PIGO_DSH_BIN', 'PIGO_DSH_ARGS', 'PIGO_DSH_PROFILE', 'PIGO_DSH_PERMISSION', 'DSH_HOME', 'HDC_BIN']) {
+  for (const name of ['PI_CODING_AGENT_DIR', 'PIGO_IPC_DIR', 'PIGO_STATE_DIR', 'PIGO_PI_ARGS', 'PIGO_PUSH_ACCOUNT_FILE', 'PIGO_FEISHU_RELAY_FILE', 'PIGO_CODEX_BIN', 'PIGO_CODEX_ARGS', 'PIGO_CODEX_PERMISSION', 'CODEX_HOME', 'PIGO_AGY_BIN', 'PIGO_AGY_ARGS', 'PIGO_AGY_PERMISSION', 'AGY_HOME', 'PIGO_AGY_GEMINI_DIR', 'PIGO_AGY_APP_DATA_DIR', 'PIGO_DSH_BIN', 'PIGO_DSH_ARGS', 'PIGO_DSH_PROFILE', 'PIGO_DSH_PERMISSION', 'DSH_HOME', 'HDC_BIN']) {
     if (process.env[name] !== undefined) env[name] = process.env[name];
   }
 
@@ -174,11 +174,12 @@ export function createAppServices(root) {
 
   async function startBridge(mode, port, host, endpoint) {
     const current = await bridgeStatus(port);
-    if (current && (current.transport !== mode || (mode === 'lan' && current.host !== host) ||
+    if (current && (current.transport !== mode || ((mode === 'lan' || mode === 'tailscale') && current.host !== host) ||
       (mode === 'remote' && current.address !== endpoint))) {
       throw new Error('该端口已使用其他连接配置，请先停用现有连接。');
     }
-    const options = mode === 'lan' ? [host] : mode === 'remote' ? ['--remote', ...endpoint.split(':')] : [];
+    const options = mode === 'lan' ? [host] : mode === 'tailscale' ? ['--tailscale', host] :
+      mode === 'remote' ? ['--remote', ...endpoint.split(':')] : [];
     const label = labelFor(mode, port);
     const mayStopLegacy = Boolean(current);
     await replace(label, [process.execPath, join(root, 'desktop', 'broker.mjs'), String(port), ...options],

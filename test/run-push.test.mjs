@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { RunPush } from '../host/bridge/run-push.mjs';
+import { pushMessage, RunPush } from '../host/bridge/run-push.mjs';
 
 test('Push Kit signs requests and deduplicates a retried event across paired transports', async (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'pigo-push-test-'));
@@ -67,4 +67,62 @@ test('Push Kit signs requests and deduplicates a retried event across paired tra
   assert.equal(failing.register('bearer-e', register)[0], 200);
   await failing.deliver([{ ...event, id: 'f'.repeat(32), finishedAt: Date.now() }], 'bearer-e', () => true);
   assert.equal(failing.lastError, '80200001: Authentication Error');
+});
+
+test('Feishu relay uses the selected Hermes profile and retries without duplicating delivery', async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'pigo-feishu-test-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  process.env.PIGO_STATE_DIR = directory;
+  const relay = { sshTarget: 'home-local', profile: 'assistant', target: 'feishu:oc_dm', since: Date.now() - 1000 };
+  const messages = [];
+  let attempts = 0;
+  const bridge = new RunPush(join(directory, 'pair.json'), {
+    relay,
+    feishuSend: async (config, text) => {
+      attempts++;
+      assert.deepEqual(config, relay);
+      if (attempts === 1) throw new Error('ssh unavailable');
+      messages.push(text);
+    }
+  });
+  const event = { id: 'event-1', status: 'alert', title: '任务完成', body: '报告已生成',
+    cwd: '/private/repo', finishedAt: Date.now() };
+  await bridge.deliverFeishu([event], '', () => true);
+  assert.equal(bridge.feishuLastError, 'relay_error');
+  await bridge.deliverFeishu([event], '', () => true);
+  await bridge.deliverFeishu([event], '', () => true);
+  assert.equal(attempts, 2);
+  assert.deepEqual(messages, ['任务完成\n报告已生成']);
+  assert.equal(bridge.feishuLastError, '');
+
+  const scheduled = { id: 'scheduled-1', status: 'completed', scheduled: true,
+    name: 'AIHOT 每日早报', summary: '# 今日早报\n\n第一条摘要', finishedAt: Date.now() };
+  await bridge.deliverFeishu([scheduled], '', () => true);
+  assert.equal(messages[1], 'AIHOT 每日早报\n# 今日早报\n\n第一条摘要');
+  const harmony = pushMessage(scheduled, { device: 'a'.repeat(64) }, false).payload.notification;
+  assert.equal(harmony.title, 'Pi Go');
+  assert.equal(harmony.body, '任务已完成');
+});
+
+test('Feishu can relay only stock signals and reviews with their full text', async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'pigo-stock-relay-test-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  process.env.PIGO_STATE_DIR = directory;
+  const messages = [];
+  const bridge = new RunPush(join(directory, 'pair.json'), {
+    relay: { sshTarget: 'local', profile: 'assistant', target: 'feishu:oc_dm',
+      since: 0, sources: ['stock-alert', 'stock-alert-review', 'tdx-scan'] },
+    feishuSend: async (_, text) => messages.push(text)
+  });
+  const body = '今日信号\n\n' + '复盘内容'.repeat(40);
+  const row = { id: 'review', status: 'alert', source: 'stock-alert-review',
+    title: '买卖点日复盘', body, finishedAt: Date.now() };
+  await bridge.deliverFeishu([
+    { ...row, id: 'unrelated', source: 'decisions-tasks' },
+    { ...row, id: 'schedule', status: 'completed', scheduled: true },
+    { ...row, id: 'signal', source: 'stock-alert', title: '15 分钟 KDJ', body: '信号详情' },
+    { ...row, id: 'opening', source: 'tdx-scan', title: '开盘八法', body: '10:30 确认' },
+    row
+  ], '', () => true);
+  assert.deepEqual(messages, ['15 分钟 KDJ\n信号详情', '开盘八法\n10:30 确认', `买卖点日复盘\n${body}`]);
 });

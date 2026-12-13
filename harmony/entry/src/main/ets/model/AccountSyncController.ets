@@ -3,10 +3,9 @@ import { preferences, relationalStore } from '@kit.ArkData';
 import { BusinessError } from '@kit.BasicServicesKit';
 import { AccountSync, CloudComputer, SyncRow, SyncSnapshot, SYNC_MODE, SYNC_THEME, computerSyncRow } from '../AccountSync';
 import { appearanceMode, themeStyle } from '../Appearance';
-import { connectionLabel } from '../CompanionCheck';
+import { connectionMode } from '../CompanionCheck';
 import { Companion } from '../CredentialVault';
 import { HuaweiProfile, authorizeHuaweiProfile, isHuaweiProfileCurrent } from '../HuaweiProfile';
-import { validUsb } from '../PairingCode';
 
 export interface AccountSyncHost {
   context: () => common.UIAbilityContext | undefined;
@@ -185,8 +184,7 @@ export class AccountSyncController {
     if (!settings) return [];
     if (settings.getSync('cloud_migration_owner', '') !== profile.openId) return [];
     const rows = this.host.computers().map((computer: Companion): SyncRow =>
-      computerSyncRow(computer.address, validUsb(computer.address) ? 'usb' :
-        connectionLabel(computer) === '公网' ? 'remote' : 'lan'));
+      computerSyncRow(computer.address, connectionMode(computer.address)));
     const theme = settings.getSync(SYNC_THEME, '') as string;
     const mode = settings.getSync(SYNC_MODE, '') as string;
     if (theme && themeStyle(theme).id === theme) rows.push({ key: SYNC_THEME, payload: theme });

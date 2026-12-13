@@ -19,4 +19,23 @@ Diff 使用运行前后的工作区快照。此前已有且本轮期间保持不
 
 Push Kit 通知包含事件状态、用于跳转的设备和记录标识，以及工作区提醒的标题与摘要。会话正文、项目路径、命令、Diff 和文件通过已配对连接读取。提醒来源的静音设置会在手机连到对应的桥后同步。关闭系统推送后，手机会在连接到对应桥时撤销登记。电脑撤销配对后，该连接的推送登记立即失效。
 
+### 同时转发到飞书私聊
+
+可在 `~/.pi-go/feishu-relay.json` 写入以下配置（文件权限为 `0600`），通过 SSH 使用远端 Hermes 的 `assistant` profile（青枫浦上Q）发送。`target` 必须使用 `hermes send --list feishu` 中明确标记为 `dm` 的会话 ID，避免默认 home channel 指向群聊。
+
+```json
+{
+  "enabled": true,
+  "sshTarget": "home-local",
+  "profile": "assistant",
+  "target": "feishu:oc_DM_CHAT_ID",
+  "sources": ["stock-alert", "stock-alert-review", "tdx-scan"],
+  "since": 0
+}
+```
+
+`sources` 指定要转发的提醒来源。上例涵盖股票信号、开盘八法、日复盘和周复盘。飞书保留工作区提醒正文和换行。省略 `sources` 时，也会转发已配对桥可见的其他提醒及任务状态。
+
+`since` 是可选的 Unix 毫秒时间戳。设为当前时间可避免启用时补发最近一小时的旧事件。保存后重启 Mac 桥。飞书转发与 Push Kit 分别去重和记录错误。无界面启动时可通过 `PIGO_FEISHU_RELAY_FILE` 指定其他配置路径。若 Hermes 与 Pi Go 位于同一台 Mac，将 `sshTarget` 设为 `local`，直接调用本机对应 profile。
+
 华为手表可通过华为运动健康镜像手机通知。在华为运动健康的「消息通知」中允许 Pi Go，即可同步手机收到的系统推送。手表是否弹出和振动由佩戴状态、勿扰及系统通知设置决定。

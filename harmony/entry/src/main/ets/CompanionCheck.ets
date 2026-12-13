@@ -1,16 +1,25 @@
 // 电脑条目校验与标签:从 pages/Index.ets 外移的无状态纯函数。
 
 import type { Companion } from './CredentialVault';
-import { validSecureAddress, validUsb } from './PairingCode';
+import { validSecureAddress, validSecureHostUrl, validUsb } from './PairingCode';
 
 export function validCompanion(record: Companion): boolean {
   return !!record && typeof record.address === 'string' && typeof record.token === 'string' && /^[a-f0-9]{64}$/.test(record.token) &&
     (validUsb(record.address) || (typeof record.ca === 'string' && typeof record.pin === 'string' &&
-      (validSecureAddress(record.address, record.ca, record.pin, false) ||
-        validSecureAddress(record.address, record.ca, record.pin, true))));
+      validSecureAddress(record.address, record.ca, record.pin, connectionMode(record.address))));
+}
+
+export function connectionMode(address: string): string {
+  if (validUsb(address)) return 'usb';
+  if (validSecureHostUrl(address, 'tailscale')) return 'tailscale';
+  return validSecureHostUrl(address, 'remote') ? 'remote' : 'lan';
 }
 
 export function connectionLabel(record: Companion): string {
-  if (validUsb(record.address)) return 'USB';
-  return record.ca && record.pin && validSecureAddress(record.address, record.ca, record.pin, true) ? '公网' : 'Wi-Fi';
+  switch (connectionMode(record.address)) {
+    case 'usb': return 'USB';
+    case 'tailscale': return 'Tailscale';
+    case 'remote': return '公网';
+    default: return 'Wi-Fi';
+  }
 }

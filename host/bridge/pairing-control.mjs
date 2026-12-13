@@ -5,7 +5,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { desktopHosts, ipcDirectory, localRequest } from './local-ipc.mjs';
-import { localLanAddress, publicAddress } from './lan-tls.mjs';
+import { localLanAddress, localTailscaleAddress, publicAddress } from './lan-tls.mjs';
 import { createAppServices } from './app-services.mjs';
 const run = promisify(execFile);
 const root = dirname(fileURLToPath(import.meta.url));
@@ -116,8 +116,10 @@ export async function control(input) {
   const workspaceRoute = workspaceActions.get(input.action);
   if (workspaceRoute) return workspaceControl(input, workspaceRoute);
   const mode = input.mode ?? 'usb';
-  if (!['usb', 'lan', 'remote'].includes(mode)) throw new Error('invalid_transport');
-  const port = input.port ?? (mode === 'remote' ? 18982 : mode === 'lan' ? 18981 : 18977);
+  if (!['usb', 'lan', 'remote', 'tailscale'].includes(mode)) throw new Error('invalid_transport');
+  const port = input.port ?? (mode === 'tailscale' ? 18983 : mode === 'remote' ? 18982 : mode === 'lan' ? 18981 : 18977);
+  const direct = mode === 'lan' || mode === 'tailscale';
+  const localAddress = mode === 'tailscale' ? localTailscaleAddress : localLanAddress;
   if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('invalid_port');
   const socket = join(ipcDirectory(), `bridge-${port}.sock`);
   if (input.action === 'usb-auto' && mode === 'usb' && appServices) {
@@ -132,7 +134,7 @@ export async function control(input) {
     return { usbTarget: target, usbForwarded: target === input.target && await usbForwarded(target, port) };
   }
   if (input.action === 'refresh') return {
-    sessions: await sessions(), addresses: [...new Set(Object.values(networkInterfaces()).flat().filter((e) => e && localLanAddress(e.address)).map((e) => e.address))],
+    sessions: await sessions(), addresses: [...new Set(Object.values(networkInterfaces()).flat().filter((e) => e && localAddress(e.address)).map((e) => e.address))],
     bridge: await status(port), services: await appServices?.status(mode, port),
   };
   if (input.action === 'share' || input.action === 'unshare') {
@@ -144,6 +146,7 @@ export async function control(input) {
   }
   if (['pair', 'connect', 'takeover'].includes(input.action)) {
     if (mode === 'lan' && !localLanAddress(input.host)) throw new Error('请选择当前电脑的局域网地址。');
+    if (mode === 'tailscale' && !localTailscaleAddress(input.host)) throw new Error('请先连接 Tailscale，再选择当前电脑的 Tailscale 地址。');
     let endpoint;
     if (mode === 'remote') {
       try { endpoint = publicAddress(input.publicIP, Number(input.publicPort)); }
@@ -172,7 +175,7 @@ export async function control(input) {
     }
     if (!current.running) {
       const args = mode === 'remote' ? ['--remote', input.publicIP, String(input.publicPort)] :
-        mode === 'lan' ? [input.host] : [];
+        mode === 'tailscale' ? ['--tailscale', input.host] : mode === 'lan' ? [input.host] : [];
       const child = spawn(process.execPath, [join(root, 'broker.mjs'), String(port), ...args], { detached: true, stdio: ['ignore', 'ignore', 'pipe'] });
       let failure = '';
       child.stderr.on('data', (chunk) => { failure = (failure + chunk).slice(-2000); });
@@ -186,7 +189,7 @@ export async function control(input) {
       child.stderr.destroy(); child.unref();
       if (!current.running) { if (!exited) child.kill(); throw new Error(`桥接启动失败，请检查端口或 OpenSSL。${failure ? '\n' + failure : ''}`); }
     }
-    if (current.transport !== mode || (mode === 'lan' && current.host !== input.host) ||
+    if (current.transport !== mode || (direct && current.host !== input.host) ||
         (mode === 'remote' && current.address !== endpoint)) {
       throw new Error('此端口正在使用其他配置，请先停止服务再连接。');
     }
@@ -198,8 +201,8 @@ export async function control(input) {
       const warning = usb ? await usbLaunch(usb.args, port) : undefined;
       return { warning, usbTarget: usb?.target, bridge: await status(port) };
     }
-    const route = mode === 'remote' ? '/ticket-remote' : mode === 'lan' ? '/ticket-lan' : '/ticket';
-    const r = await localRequest(socket, 'POST', route, mode === 'lan' ? { host: input.host } : undefined);
+    const route = mode === 'usb' ? '/ticket' : `/ticket-${mode}`;
+    const r = await localRequest(socket, 'POST', route, direct ? { host: input.host } : undefined);
     if (r.status !== 200) throw new Error('生成配对码失败。');
     const config = JSON.parse(await readFile(r.data.file, 'utf8'));
     // Deliver the one-time ticket through the same USB debugging channel that
@@ -215,6 +218,7 @@ export async function control(input) {
   }
   if (input.action === 'stop' || input.action === 'revoke') {
     if (mode === 'remote' && (await status(port)).transport !== mode) throw new Error('公网服务未运行。');
+    if (mode === 'tailscale' && (await status(port)).transport !== mode) throw new Error('Tailscale 服务未运行。');
     const r = await localRequest(socket, 'POST', input.action === 'stop' ? '/stop' : '/revoke-device');
     if (r.status !== 200) throw new Error('操作失败，请刷新状态后重试。');
     return r.data;

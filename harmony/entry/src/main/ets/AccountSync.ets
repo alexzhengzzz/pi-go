@@ -2,6 +2,7 @@ import { common } from '@kit.AbilityKit';
 import { relationalStore } from '@kit.ArkData';
 import { util } from '@kit.ArkTS';
 import { cryptoFramework } from '@kit.CryptoArchitectureKit';
+import { validSecureHostUrl } from './PairingCode';
 
 const TABLE = 'accountsettings';
 // Cloud Space rejects empty encrypted payloads.
@@ -44,6 +45,8 @@ function decodeComputer(row: SyncRow): CloudComputer | undefined {
     if (computer.mode === 'usb') {
       if (!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(computer.address) ||
         Number(computer.address.split(':').pop()) > 65535) return undefined;
+    } else if (computer.mode === 'tailscale') {
+      if (!validSecureHostUrl(computer.address, computer.mode)) return undefined;
     } else if ((computer.mode !== 'lan' && computer.mode !== 'remote') ||
       !/^https:\/\/\d{1,3}(\.\d{1,3}){3}(:[1-9]\d{0,4})?$/.test(computer.address)) return undefined;
     if (computerSyncRow(computer.address, computer.mode).key !== row.key) return undefined;

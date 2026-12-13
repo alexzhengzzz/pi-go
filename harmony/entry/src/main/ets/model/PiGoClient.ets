@@ -1,7 +1,7 @@
 import { http } from '@kit.NetworkKit';
 import { util } from '@kit.ArkTS';
 import { fileIo } from '@kit.CoreFileKit';
-import { validSecureAddress } from '../PairingCode';
+import { validSecureAddress, validSecureHostUrl } from '../PairingCode';
 import { BridgeFailure } from './PiGoTypes';
 import type { BridgeEndpoint, BridgeReply, Payload, UploadedAttachment } from './PiGoTypes';
 import { MAX_DOWNLOAD_BYTES, MAX_DOWNLOAD_ERROR_BYTES } from './PiGoConstants';
@@ -21,7 +21,8 @@ export class PiGoClient {
     const token = endpoint.token;
     const ca = endpoint.ca;
     const pin = endpoint.pin;
-    const remoteEndpoint = ca !== undefined && pin !== undefined && validSecureAddress(address, ca, pin, true);
+    const remoteEndpoint = ca !== undefined && pin !== undefined && validSecureAddress(address, ca, pin, 'remote');
+    const tailscaleEndpoint = validSecureHostUrl(address, 'tailscale');
     const remoteCatalog = path.startsWith('/sessions?') && remoteEndpoint;
     const slowRequest = path === '/open' || path === '/session/open' || path === '/new' || path === '/fork' ||
       path === '/create-workspace' || path === '/close-workspace' || path === '/workspace-candidates' || path === '/recall-workspace';
@@ -36,7 +37,7 @@ export class PiGoClient {
         usingCache: false,
         usingProxy: false,
         maxRedirects: 0,
-        connectTimeout: remoteCatalog ? 6000 : (remoteEndpoint ? 4500 : 2000),
+        connectTimeout: remoteCatalog ? 6000 : (remoteEndpoint || tailscaleEndpoint ? 4500 : 2000),
         readTimeout: remoteCatalog || path === '/fork' ? 20000 : (slowRequest ? 16000 : 6500)
       };
       if (ca && pin) {
@@ -174,7 +175,8 @@ export class PiGoClient {
   openEvents(endpoint: BridgeEndpoint, path: string, events: BridgeEvents): http.HttpRequest {
     const req = http.createHttp();
     const remoteEndpoint = endpoint.ca !== undefined && endpoint.pin !== undefined &&
-      validSecureAddress(endpoint.address, endpoint.ca, endpoint.pin, true);
+      (validSecureAddress(endpoint.address, endpoint.ca, endpoint.pin, 'remote') ||
+        validSecureAddress(endpoint.address, endpoint.ca, endpoint.pin, 'tailscale'));
     const headers: Record<string, string> = { 'Authorization': `Bearer ${endpoint.token}`, 'Accept': 'text/event-stream' };
     const opts: http.HttpRequestOptions = {
       method: http.RequestMethod.GET,

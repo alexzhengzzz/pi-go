@@ -257,7 +257,7 @@ export struct SettingsView {
       Text('从账号恢复的连接').fontSize(16).fontWeight(FontWeight.Bold).fontColor($r('app.color.pigo_text')).width('100%')
       ForEach(this.cloudOnlyComputers(), (computer: CloudComputer) => {
         Column({ space: 8 }) {
-          Text(`${computer.mode === 'usb' ? 'USB' : computer.mode === 'lan' ? '局域网' : '公网'} · ${computer.address.split('://')[1]}`)
+          Text(`${computer.mode === 'tailscale' ? 'Tailscale' : computer.mode === 'usb' ? 'USB' : computer.mode === 'lan' ? '局域网' : '公网'} · ${computer.address.split('://')[1]}`)
             .fontSize(15).fontColor($r('app.color.pigo_text')).width('100%')
           Row({ space: 8 }) {
             if (this.store.removeTarget === computer.address) {
@@ -299,6 +299,11 @@ export struct SettingsView {
           .backgroundColor(this.store.pairingMode === 'lan' ? this.store.accent() : Color.Transparent)
           .fontColor(this.store.pairingMode === 'lan' ? this.store.accentForeground() : $r('app.color.pigo_muted'))
           .onClick(() => { this.store.selectPairingMode('lan'); })
+        Button('Tailscale', { type: ButtonType.Normal }).chatAction().id('tailscale-transport').layoutWeight(1.5).height(38).borderRadius(10)
+          .accessibilitySelected(this.store.pairingMode === 'tailscale')
+          .backgroundColor(this.store.pairingMode === 'tailscale' ? this.store.accent() : Color.Transparent)
+          .fontColor(this.store.pairingMode === 'tailscale' ? this.store.accentForeground() : $r('app.color.pigo_muted'))
+          .onClick(() => { this.store.selectPairingMode('tailscale'); })
         Button('公网', { type: ButtonType.Normal }).chatAction().id('remote-transport').layoutWeight(1).height(38).borderRadius(10)
           .accessibilitySelected(this.store.pairingMode === 'remote')
           .backgroundColor(this.store.pairingMode === 'remote' ? this.store.accent() : Color.Transparent)
@@ -307,10 +312,11 @@ export struct SettingsView {
       }.width('100%').padding(4).borderRadius(14).backgroundColor($r('app.color.pigo_control'))
         .enabled(!this.store.session.busy && !this.store.removeTarget)
       if (this.store.pairingMode !== 'usb') {
-        Text(this.store.pairingMode === 'remote' ? '扫描 Pi Go.app「公网」二维码，或输入公网地址与 6 位配对码。' :
+        Text(this.store.pairingMode === 'tailscale' ? '连接 MeshArc 后，输入电脑的 Tailscale 地址和 6 位配对码，也可以扫码。' :
+          this.store.pairingMode === 'remote' ? '扫描 Pi Go.app「公网」二维码，或输入公网地址与 6 位配对码。' :
           '扫描 Pi Go.app「局域网」二维码，或直接输入 6 位配对码。').fontSize(14).fontColor($r('app.color.pigo_muted')).width('100%')
         Row({ space: 8 }) {
-          Button('扫码配对').chatAction().id(this.store.pairingMode === 'remote' ? 'remote-scan' : 'lan-scan')
+          Button('扫码配对').chatAction().id(`${this.store.pairingMode}-scan`)
             .layoutWeight(1).height(42)
             .enabled(!this.store.session.busy && !this.store.removeTarget).onClick(() => { void this.store.scanPairingBundle(); })
           if (this.store.pairingMode === 'lan') {
@@ -342,10 +348,11 @@ export struct SettingsView {
           }.constraintSize({ maxHeight: 120 }).width('100%').scrollBar(BarState.Off)
         }
         TextInput({
-          placeholder: this.store.pairingMode === 'remote' ? '公网地址（如 IP:端口）' : '电脑地址（如 192.168.1.50:18981）',
+          placeholder: this.store.pairingMode === 'tailscale' ? 'Tailscale 地址（如 100.64.0.1:18983）' :
+            this.store.pairingMode === 'remote' ? '公网地址（如 IP:端口）' : '电脑地址（如 192.168.1.50:18981）',
           text: this.store.appState.address
         })
-          .id(this.store.pairingMode === 'remote' ? 'remote-address' : 'lan-address')
+          .id(`${this.store.pairingMode}-address`)
           .backgroundColor($r('app.color.pigo_control')).fontColor($r('app.color.pigo_text'))
           .placeholderColor($r('app.color.pigo_muted'))
           .onChange((value: string) => {
@@ -353,7 +360,7 @@ export struct SettingsView {
             this.store.pairingBundle = '';
           }).width('100%')
         TextInput({ placeholder: '输入 6 位数字配对码', text: this.store.ticket })
-          .id(this.store.pairingMode === 'remote' ? 'remote-code' : 'lan-code')
+          .id(`${this.store.pairingMode}-code`)
           .type(InputType.Number).maxLength(6)
           .backgroundColor($r('app.color.pigo_control')).fontColor($r('app.color.pigo_text'))
           .placeholderColor($r('app.color.pigo_muted'))

@@ -14,7 +14,7 @@ import { request as secureRequest } from 'node:https';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { localRequest } from '../host/bridge/local-ipc.mjs';
-import { localLanAddress } from '../host/bridge/lan-tls.mjs';
+import { localLanAddress, localTailscaleAddress } from '../host/bridge/lan-tls.mjs';
 const project = fileURLToPath(new URL('../', import.meta.url));
 const helper = fileURLToPath(new URL('../host/bridge/pairing-control.mjs', import.meta.url));
 
@@ -40,23 +40,33 @@ test('phone accepts pairing bundles and compact QR codes only in the matching ne
   })).toString('base64url');
   const lan = encode({ url: 'https://192.168.1.99:18981' });
   const remote = encode({ url: 'https://93.184.216.34:8443', transport: 'remote' });
-  assert.equal(decode(lan, false).url, 'https://192.168.1.99:18981');
-  assert.equal(decode(remote, true).url, 'https://93.184.216.34:8443');
-  assert.throws(() => decode(lan, true), /invalid_bundle/);
-  assert.throws(() => decode(remote, false), /invalid_bundle/);
+  const tailscale = encode({ url: 'https://100.110.68.16:18983', transport: 'tailscale' });
+  assert.equal(decode(lan, 'lan').url, 'https://192.168.1.99:18981');
+  assert.equal(decode(remote, 'remote').url, 'https://93.184.216.34:8443');
+  assert.equal(decode(tailscale, 'tailscale').url, 'https://100.110.68.16:18983');
+  assert.throws(() => decode(lan, 'remote'), /invalid_bundle/);
+  assert.throws(() => decode(remote, 'lan'), /invalid_bundle/);
+  assert.throws(() => decode(tailscale, 'lan'), /invalid_bundle/);
+  assert.throws(() => decode(tailscale, 'remote'), /invalid_bundle/);
 
   const compactLan = 'pigo://l/192.168.1.99:18981/482915/AAAAAAAAAAAAAAAA';
   const compactRemote = 'pigo://r/93.184.216.34:8443/654321/BBBBBBBBBBBBBBBB';
-  assert.deepEqual(decode(compactLan, false), {
+  const compactTailscale = 'pigo://t/100.110.68.16:18983/123456/CCCCCCCCCCCCCCCC';
+  assert.deepEqual(decode(compactLan, 'lan'), {
     url: 'https://192.168.1.99:18981', ticket: '482915', pinPrefix: 'AAAAAAAAAAAAAAAA', transport: undefined,
   });
-  assert.deepEqual(decode(compactRemote, true), {
+  assert.deepEqual(decode(compactRemote, 'remote'), {
     url: 'https://93.184.216.34:8443', ticket: '654321', pinPrefix: 'BBBBBBBBBBBBBBBB', transport: 'remote',
   });
-  assert.throws(() => decode(compactLan, true), /invalid_bundle/);
-  assert.throws(() => decode(compactRemote, false), /invalid_bundle/);
-  assert.equal(normalize('192.168.1.99', false), 'https://192.168.1.99:18981');
-  assert.equal(normalize('93.184.216.34:8443', true), 'https://93.184.216.34:8443');
+  assert.deepEqual(decode(compactTailscale, 'tailscale'), {
+    url: 'https://100.110.68.16:18983', ticket: '123456', pinPrefix: 'CCCCCCCCCCCCCCCC', transport: 'tailscale',
+  });
+  assert.throws(() => decode(compactLan, 'remote'), /invalid_bundle/);
+  assert.throws(() => decode(compactRemote, 'lan'), /invalid_bundle/);
+  assert.throws(() => decode(compactTailscale.replace('100.110', '100.128'), 'tailscale'), /invalid_bundle/);
+  assert.equal(normalize('192.168.1.99', 'lan'), 'https://192.168.1.99:18981');
+  assert.equal(normalize('93.184.216.34:8443', 'remote'), 'https://93.184.216.34:8443');
+  assert.equal(normalize('100.110.68.16', 'tailscale'), 'https://100.110.68.16:18983');
   assert.equal(pinMatchesPrefix('A'.repeat(43) + '=', 'AAAAAAAAAAAAAAAA'), true);
   assert.equal(pinMatchesPrefix('B'.repeat(43) + '=', 'AAAAAAAAAAAAAAAA'), false);
 });
@@ -472,4 +482,36 @@ test('desktop GUI starts LAN pairing, exposes no ticket over HTTP, and revokes t
   const afterRevoke = await gui({ action: 'connect', mode: 'lan', port, host }, env);
   assert.equal(afterRevoke.bridge.paired, false);
   assert.equal((await tlsRequest(config, '/chat', undefined, result.token)).status, 401);
+});
+
+const tailscaleHost = Object.values(networkInterfaces()).flat().find(({ address }) => localTailscaleAddress(address))?.address;
+
+test('Tailscale listener accepts manual pairing and restores its credentials on restart', { skip: !tailscaleHost, timeout: 15000 }, async (context) => {
+  const root = await mkdtemp(join(tmpdir(), 'pigo-gui-tailscale-'));
+  const env = { PIGO_IPC_DIR: join(root, 'ipc'), PIGO_STATE_DIR: join(root, 'state'), PI_CODING_AGENT_DIR: join(root, 'agent') };
+  const reservation = createServer().listen(0, tailscaleHost);
+  await once(reservation, 'listening');
+  const { port } = reservation.address();
+  await promisify(reservation.close.bind(reservation))();
+  const setup = { mode: 'tailscale', port, host: tailscaleHost };
+  context.after(async () => {
+    await gui({ ...setup, action: 'stop' }, env).catch(() => {});
+    await rm(root, { recursive: true, force: true });
+  });
+  assert.ok((await gui({ ...setup, action: 'refresh' }, env)).addresses.includes(tailscaleHost));
+  await assert.rejects(gui({ ...setup, action: 'pair', host: '127.0.0.1' }, env), /Tailscale/);
+  const issued = await gui({ ...setup, action: 'pair' }, env);
+  assert.equal(issued.bridge.transport, 'tailscale');
+  assert.match(issued.code, /^\d{6}$/);
+  assert.match(issued.qr, /^pigo:\/\/t\//);
+  const endpoint = { url: `https://${tailscaleHost}:${port}` };
+  const paired = await tlsRequest(endpoint, '/pair', { ticket: issued.code }, undefined, { rejectUnauthorized: false });
+  assert.equal(paired.status, 200);
+  assert.match(paired.data.pin, /^[A-Za-z0-9+/]{43}=$/);
+  endpoint.ca = paired.data.ca;
+  assert.equal((await tlsRequest(endpoint, '/pair', { ticket: issued.code })).status, 401);
+  assert.equal((await tlsRequest(endpoint, '/session', undefined, paired.data.token)).status, 200);
+  await gui({ ...setup, action: 'stop' }, env);
+  assert.equal((await gui({ ...setup, action: 'connect' }, env)).bridge.paired, true);
+  assert.equal((await tlsRequest(endpoint, '/session', undefined, paired.data.token)).status, 200);
 });

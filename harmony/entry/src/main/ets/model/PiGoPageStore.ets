@@ -39,7 +39,7 @@ import { HuaweiProfile } from '../HuaweiProfile';
 import { CloudComputer, SYNC_MODE, SYNC_THEME } from '../AccountSync';
 import { markdownWorkspacePath, normalizeWorkspacePath } from '../ChatPaths';
 import { decodePairingBundle, validUsb } from '../PairingCode';
-import { connectionLabel, validCompanion } from '../CompanionCheck';
+import { connectionLabel, connectionMode, validCompanion } from '../CompanionCheck';
 import { ComputerSnapshot, ComputerWorkspace, workbenchComputers } from './ComputerWorkspace';
 import { ComputerGroup, computerGroupId, computerGroups, computerGroupTitle, moveComputerConnection, renameComputerGroup } from '../ComputerGroups';
 import { LiveActivityController, LiveActivitySnapshot, liveActivity } from '../LiveActivity';
@@ -512,7 +512,7 @@ export class PiGoPageStore {
     this.session.historyLeaf = undefined;
     this.base = record.address;
     this.connection.activate(record);
-    this.pairingMode = usb ? 'usb' : connectionLabel(record) === '公网' ? 'remote' : 'lan';
+    this.pairingMode = connectionMode(record.address);
     if (usb) this.address = record.address;
     this.ticket = '';
     this.pairingBundle = '';
@@ -1306,7 +1306,7 @@ export class PiGoPageStore {
         catch { this.session.status = '已连接；凭证未能保存。'; }
       }
       if (profile && this.accountSync.state.huaweiProfile === profile) {
-        this.accountSync.updateCloudComputer(base, validUsb(base) ? 'usb' : connectionLabel(record) === '公网' ? 'remote' : 'lan');
+        this.accountSync.updateCloudComputer(base, pairing.mode);
       }
     } catch (error) {
       this.session.status = error instanceof BridgeFailure && error.status === 401 ? '配对码已经失效，请在电脑上重新生成。' :
@@ -1339,13 +1339,14 @@ export class PiGoPageStore {
       const result = await scanBarcode.startScanForResult(context, {
         scanTypes: [scanCore.ScanType.QR_CODE], enableMultiMode: false, enableAlbum: true
       });
-      const bundle = decodePairingBundle(result.originalValue, this.pairingMode === 'remote');
+      const bundle = decodePairingBundle(result.originalValue, this.pairingMode);
       this.pairingBundle = result.originalValue;
       this.address = bundle.url;
       this.ticket = /^\d{6}$/.test(bundle.ticket) ? bundle.ticket : '';
       scanned = true;
     } catch {
-      this.session.status = this.pairingMode === 'remote' ? '未识别公网配对码，请扫描 Pi Go.app「公网」二维码。' :
+      this.session.status = this.pairingMode === 'tailscale' ? '未识别 Tailscale 配对码，请扫描 Pi Go.app「Tailscale」二维码。' :
+        this.pairingMode === 'remote' ? '未识别公网配对码，请扫描 Pi Go.app「公网」二维码。' :
         '未识别局域网配对码，请扫描 Pi Go.app「局域网」二维码。';
     }
     finally { this.session.busy = false; }
@@ -2569,7 +2570,7 @@ export class PiGoPageStore {
   restoreCloudComputer(computer: CloudComputer): void {
     this.pairingComputerId = '';
     this.selectPairingMode(computer.mode);
-    if (computer.mode === 'usb') this.address = computer.address;
+    if (computer.mode === 'usb' || computer.mode === 'tailscale') this.address = computer.address;
     this.ticket = '';
     this.pairingBundle = '';
     this.lanCandidates = [];

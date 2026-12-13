@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { ipcDirectory, localRequest, localUpload } from './local-ipc.mjs';
 import { createSocketRegistry } from './socket-registry.mjs';
-import { newLanIdentity, newPublicIdentity, privateIPv4, publicAddress } from './lan-tls.mjs';
+import { newLanIdentity, newPublicIdentity, newTailscaleIdentity, privateIPv4, publicAddress, tailscaleIPv4 } from './lan-tls.mjs';
 import { startDiscovery } from './lan-discovery.mjs';
 import { listFiles, previewFile, readWorkspaceActions, saveFile, openWorkspaceDownload, findWorkspaceFileByName } from './workspace-files.mjs';
 import { SessionMetadata, stateDirectory } from './session-metadata.mjs';
@@ -21,18 +21,20 @@ import { body, createRemoteLimiter, digest, error, matches, rawBody, reply, work
 import { createTicketManager, loadPairingState, savePairingState } from './broker-pairing.mjs';
 
 const remote = process.argv[3] === '--remote';
-const lan = !remote && Boolean(process.argv[3]);
-const transport = remote ? 'remote' : lan ? 'lan' : 'usb';
-const host = lan ? process.argv[3] : '127.0.0.1';
+const tailscale = process.argv[3] === '--tailscale';
+const lan = !remote && !tailscale && Boolean(process.argv[3]);
+const transport = remote ? 'remote' : tailscale ? 'tailscale' : lan ? 'lan' : 'usb';
+const host = tailscale ? process.argv[4] : lan ? process.argv[3] : '127.0.0.1';
 const port = Number(process.argv[2] ?? '18977');
 if (!Number.isInteger(port) || port < 1024 || port > 65535) throw new Error('invalid_port');
 const address = remote ? publicAddress(process.argv[4], Number(process.argv[5])) : `${host}:${port}`;
-const ticketRoute = remote ? '/ticket-remote' : lan ? '/ticket-lan' : '/ticket';
-const metadata = new SessionMetadata(remote ? 18981 : port);
+const ticketRoute = transport === 'usb' ? '/ticket' : `/ticket-${transport}`;
+const metadata = new SessionMetadata(remote || tailscale ? 18981 : port);
 const pairingFile = join(stateDirectory(), `pairing-${transport}-${port}.json`);
 const pairingProfile = resolve(process.env.PI_CODING_AGENT_DIR || join(homedir(), '.pi', 'agent'));
-const saved = loadPairingState({ pairingFile, host, pairingProfile, address, lan, remote });
-const tls = remote ? newPublicIdentity(process.argv[4], saved?.identity) : lan ? newLanIdentity(host, saved?.identity) : undefined;
+const saved = loadPairingState({ pairingFile, host, pairingProfile, address, lan, remote, tailscale });
+const tls = remote ? newPublicIdentity(process.argv[4], saved?.identity) :
+  tailscale ? newTailscaleIdentity(host, saved?.identity) : lan ? newLanIdentity(host, saved?.identity) : undefined;
 const sameIdentity = !tls || tls.cert === saved?.identity?.cert;
 const adminPath = join(ipcDirectory(), `bridge-${port}.sock`);
 const options = { requestTimeout: 5000, headersTimeout: 5000, connectionsCheckingInterval: 1000 };
@@ -406,7 +408,7 @@ async function daemonAlerts(context) {
 async function pollRunPush() {
   const paired = bearer;
   const identity = paired?.toString('hex');
-  if (!identity || !runPush.subscription(identity) || pollingPush) return;
+  if (!identity || (!runPush.subscription(identity) && !runPush.relay) || pollingPush) return;
   pollingPush = true;
   try {
     const context = await hostContext();
@@ -420,11 +422,16 @@ async function pollRunPush() {
       for (const run of reply?.data?.runs ?? []) {
         if (['succeeded', 'failed', 'interrupted'].includes(run.status)) {
           rows.push({ id: digest(run.id).toString('hex'), sessionId: run.sessionId, finishedAt: run.finishedAt,
-            status: run.status === 'succeeded' ? 'completed' : 'failed' });
+            status: run.status === 'succeeded' ? 'completed' : 'failed', scheduled: true,
+            name: run.name, summary: run.summary });
         }
       }
     }
-    await runPush.deliver(rows, identity, () => bearer === paired && !closing);
+    const stillPaired = () => bearer === paired && !closing;
+    void runPush.deliverFeishu(rows, identity, stillPaired).catch(() => {
+      console.warn('[PiGoPush] Feishu delivery state unavailable');
+    });
+    await runPush.deliver(rows, identity, stillPaired);
   } catch { /* The application can still recover its inbox over the bridge. */ }
   finally { pollingPush = false; }
 }
@@ -570,7 +577,8 @@ const publicHandler = async (request, response) => {
     const authenticated = matches(request.headers.authorization, bearer);
     if (remote && !authenticated) response.setHeader('Connection', 'close');
     if (request.headers.host !== address || request.headers.origin !== undefined ||
-      (lan && !privateIPv4(request.socket.remoteAddress))) return error(response, 403, 'invalid_source');
+      (lan && !privateIPv4(request.socket.remoteAddress)) ||
+      (tailscale && !tailscaleIPv4(request.socket.remoteAddress))) return error(response, 403, 'invalid_source');
     const path = (request.url ?? '').split('?')[0];
     const route = `${request.method} ${path}`;
     if (!remote && route === 'GET /health') return reply(response, 200, { protocol: 'pi-go-bridge/1' });
@@ -1129,9 +1137,9 @@ const admin = createServer(options, async (request, response) => {
       await registry.enableSharing();
       return reply(response, 200, { enabled: true });
     }
-    if (['/ticket', '/ticket-lan', '/ticket-remote'].includes(request.url)) {
+    if (['/ticket', '/ticket-lan', '/ticket-remote', '/ticket-tailscale'].includes(request.url)) {
       if (request.url !== ticketRoute) return error(response, 409, 'wrong_transport');
-      if (lan) {
+      if (lan || tailscale) {
         const input = await body(request);
         if (input.host !== host) return error(response, 409, 'wrong_address');
       }
@@ -1200,7 +1208,7 @@ process.once('SIGINT', stop);
 process.once('SIGTERM', stop);
 try {
   await registry.start();
-  if (runPush.account) pushTimer = setInterval(() => void pollRunPush(), 6000).unref();
+  if (runPush.account || runPush.relay) pushTimer = setInterval(() => void pollRunPush(), 6000).unref();
   await listen(publicServer, port, host);
   try {
     const previous = lstatSync(adminPath);

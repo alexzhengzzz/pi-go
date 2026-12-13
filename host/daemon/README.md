@@ -50,6 +50,7 @@ Pi Go 是个人电脑 AI Agent 与后台任务的常驻宿主及移动指挥台�
 | `PIGO_DSH_PERMISSION` | `bypass` | DSH 权限策略（`bypass` 自动允许，或 `ask` 在手机确认） |
 | `DSH_HOME` | `~/.dsh` | DSH 配置、凭据和原生会话目录 |
 | `PIGO_PUSH_ACCOUNT_FILE` | — | 华为后台推送服务账号 JSON 路径 |
+| `PIGO_FEISHU_RELAY_FILE` | `~/.pi-go/feishu-relay.json` | 经 SSH 和远端 Hermes 转发到飞书私聊的配置路径 |
 
 ## Pi CLI 配置与共享会话
 

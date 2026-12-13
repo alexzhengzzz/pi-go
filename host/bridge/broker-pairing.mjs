@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { digest } from './broker-http.mjs';
 
-export function loadPairingState({ pairingFile, host, pairingProfile, address, lan, remote }) {
+export function loadPairingState({ pairingFile, host, pairingProfile, address, lan, remote, tailscale }) {
   let info;
   try { info = lstatSync(pairingFile); }
   catch (cause) { if (cause.code === 'ENOENT') return; throw cause; }
@@ -15,7 +15,7 @@ export function loadPairingState({ pairingFile, host, pairingProfile, address, l
   const value = JSON.parse(readFileSync(pairingFile, 'utf8'));
   if (value?.version !== 1 || typeof value.computerAccess !== 'boolean' || typeof value.profile !== 'string' ||
     (value.bearer !== undefined && (typeof value.bearer !== 'string' || !/^[a-f0-9]{64}$/.test(value.bearer))) ||
-    ((lan || remote) && (typeof value.identity?.cert !== 'string' || typeof value.identity?.key !== 'string'))) {
+    ((lan || remote || tailscale) && (typeof value.identity?.cert !== 'string' || typeof value.identity?.key !== 'string'))) {
     throw new Error('invalid_pairing_state');
   }
   if (value.host === host && value.profile === pairingProfile && (!remote || value.address === address)) return value;
@@ -61,13 +61,14 @@ export function createTicketManager({ tls, address, remote, transport }) {
     pairing = { directory, ticket: digest(ticket), code: digest(code), attempts: 0, expiresAt: Date.now() + 120000 };
     const url = `${tls ? 'https' : 'http'}://${address}`;
     const pinPrefix = tls ? tls.pin.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '').slice(0, 16) : undefined;
-    const qr = tls ? `pigo://${remote ? 'r' : 'l'}/${address}/${code}/${pinPrefix}` : undefined;
+    const qrMode = remote ? 'r' : transport === 'tailscale' ? 't' : 'l';
+    const qr = tls ? `pigo://${qrMode}/${address}/${code}/${pinPrefix}` : undefined;
     const config = tls ? {
       url,
       code,
       qr,
       bundle: Buffer.from(JSON.stringify({ url, ticket, ca: tls.cert, pin: tls.pin,
-        ...(remote ? { transport } : {}) })).toString('base64url'),
+        ...(transport === 'lan' ? {} : { transport }) })).toString('base64url'),
     } : { url, ticket, code };
     writeFileSync(file, JSON.stringify(config), { mode: 0o600, flag: 'wx' });
     ticketTimer = setTimeout(clear, 120000).unref();

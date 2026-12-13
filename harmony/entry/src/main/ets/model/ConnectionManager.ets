@@ -11,7 +11,7 @@ import type { BridgeEndpoint, BridgeReply, Payload } from './PiGoTypes';
 export interface PairingRequest {
   endpoint: BridgeEndpoint;
   ticket: string;
-  remote: boolean;
+  mode: string;
   pinPrefix?: string;
 }
 
@@ -59,20 +59,22 @@ export class ConnectionManager {
     if (mode !== 'usb') {
       if (rawBundle.trim()) {
         try {
-          const bundle = decodePairingBundle(rawBundle, remote);
+          const bundle = decodePairingBundle(rawBundle, mode);
           endpoint = bundle.ca && bundle.pin
             ? { address: bundle.url, token: '', ca: bundle.ca, pin: bundle.pin }
             : { address: bundle.url, token: '', skipTlsVerify: true };
           code = bundle.ticket;
           pinPrefix = bundle.pinPrefix;
         } catch {
-          throw new Error(remote ? '请扫描 Pi Go.app「公网」二维码，或输入地址和 6 位配对码。' :
+          throw new Error(mode === 'tailscale' ? '请扫描 Pi Go.app「Tailscale」二维码，或输入地址和 6 位配对码。' :
+            remote ? '请扫描 Pi Go.app「公网」二维码，或输入地址和 6 位配对码。' :
             '请扫描 Pi Go.app「局域网」二维码，或输入地址和 6 位配对码。');
         }
       } else {
-        const url = normalizeSecureUrl(address, remote);
-        if (!validSecureHostUrl(url, remote)) {
-          throw new Error(remote ? '请输入有效的公网地址（如 IP:端口）。' : '请先发现或输入电脑局域网地址（如 192.168.1.50:18981）。');
+        const url = normalizeSecureUrl(address, mode);
+        if (!validSecureHostUrl(url, mode)) {
+          throw new Error(mode === 'tailscale' ? '请输入电脑的 Tailscale IPv4 地址（如 100.64.0.1:18983）。' :
+            remote ? '请输入有效的公网地址（如 IP:端口）。' : '请先发现或输入电脑局域网地址（如 192.168.1.50:18981）。');
         }
         if (!/^\d{6}$/.test(code)) {
           throw new Error('请输入 6 位数字配对码。');
@@ -86,7 +88,7 @@ export class ConnectionManager {
         !computers.some((record: Companion): boolean => record.address === endpoint.address)) {
       throw new Error('已保存 12 条连接。请先移除不再使用的连接。');
     }
-    return { endpoint: endpoint, ticket: code, remote: remote, pinPrefix: pinPrefix };
+    return { endpoint: endpoint, ticket: code, mode: mode, pinPrefix: pinPrefix };
   }
 
   async pair(
@@ -100,7 +102,7 @@ export class ConnectionManager {
     }
     const ca = pairing.endpoint.ca ?? result.ca;
     const pin = pairing.endpoint.pin ?? result.pin;
-    if (!ca || !pin || !validSecureAddress(pairing.endpoint.address, ca, pin, pairing.remote) ||
+    if (!ca || !pin || !validSecureAddress(pairing.endpoint.address, ca, pin, pairing.mode) ||
         !pinMatchesPrefix(pin, pairing.pinPrefix)) {
       throw new Error('invalid_tls_identity');
     }

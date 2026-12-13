@@ -79,6 +79,7 @@ struct Result: Decodable { var ok: Bool; var data: Payload?; var error: String? 
         }
     }
     @Published var host = UserDefaults.standard.string(forKey: "lanHost") ?? ""
+    @Published var tailscaleHost = ""
     @Published var publicIP = UserDefaults.standard.string(forKey: "publicIP") ?? ""
     @Published var publicPort = UserDefaults.standard.string(forKey: "publicPort") ?? "8443"
     @Published var sessions: [Session] = []
@@ -131,8 +132,12 @@ struct Result: Decodable { var ok: Bool; var data: Payload?; var error: String? 
             sessions = payload.sessions ?? []; addresses = payload.addresses ?? []
             bridge = payload.bridge ?? Bridge(running: false)
             services = payload.services
-            if selectedMode == "lan" && !addresses.contains(host) {
-                host = bridge.host.flatMap { addresses.contains($0) ? $0 : nil } ?? addresses.first ?? ""
+            if selectedMode == "lan" || selectedMode == "tailscale" {
+                let current = selectedMode == "tailscale" ? tailscaleHost : host
+                let available = bridge.host.flatMap { addresses.contains($0) ? $0 : nil } ??
+                    (addresses.contains(current) ? current : addresses.first ?? "")
+                if selectedMode == "tailscale" { tailscaleHost = available }
+                else { host = available }
             }
             if selectedMode == "remote", let address = bridge.address {
                 let endpoint = address.split(separator: ":", maxSplits: 1)
@@ -147,7 +152,7 @@ struct Result: Decodable { var ok: Bool; var data: Payload?; var error: String? 
     func perform(_ action: String, session: Session? = nil, usbEnabled: Bool? = nil) async {
         guard !busy else { return }
         busy = true; error = ""
-        var input = ["action": action, "mode": mode, "host": host]
+        var input = ["action": action, "mode": mode, "host": mode == "tailscale" ? tailscaleHost : host]
         if mode == "remote" {
             input["publicIP"] = publicIP.trimmingCharacters(in: .whitespacesAndNewlines)
             input["publicPort"] = publicPort.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -185,7 +190,16 @@ struct Result: Decodable { var ok: Bool; var data: Payload?; var error: String? 
     var connectLabel: String {
         if mode == "usb" { return bridge.paired == true ? "重新连接" : "连接手机" }
         if bridge.running { return "生成新配对码" }
+        if mode == "tailscale" { return "启动 Tailscale 配对" }
         return mode == "remote" ? "启动公网配对" : "启动局域网服务"
+    }
+    var canConfigureConnection: Bool {
+        switch mode {
+        case "lan": return !host.isEmpty
+        case "tailscale": return !tailscaleHost.isEmpty
+        case "remote": return !publicIP.isEmpty && !publicPort.isEmpty
+        default: return true
+        }
     }
     var formattedCode: String {
         guard code.count == 6 else { return code }
@@ -228,6 +242,7 @@ struct PairingView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     Picker("连接方式", selection: $model.mode) {
                         Text("局域网").tag("lan")
+                        Text("Tailscale").tag("tailscale")
                         Text("公网").tag("remote")
                         Text("USB").tag("usb")
                     }.pickerStyle(.segmented).disabled(model.busy)
@@ -237,6 +252,12 @@ struct PairingView: View {
                             if model.addresses.isEmpty { Text("未找到局域网地址").tag("") }
                             ForEach(model.addresses, id: \.self) { Text($0).tag($0) }
                         }.disabled(model.busy)
+                    } else if model.mode == "tailscale" {
+                        Picker("电脑地址", selection: $model.tailscaleHost) {
+                            if model.addresses.isEmpty { Text("请先连接 Tailscale").tag("") }
+                            ForEach(model.addresses, id: \.self) { Text("\($0):18983").tag($0) }
+                        }.disabled(model.busy || model.bridge.running)
+                        Text("手机连接 MeshArc 后，输入上方地址和 6 位配对码，也可以扫码。").foregroundStyle(.secondary)
                     } else if model.mode == "remote" {
                         HStack {
                             TextField("VPS 公网 IPv4", text: $model.publicIP)
@@ -255,12 +276,10 @@ struct PairingView: View {
                         Task { await model.perform(model.mode != "usb" && model.bridge.running ? "pair" : "connect") }
                     }
                         .buttonStyle(.borderedProminent).controlSize(.large)
-                        .disabled(model.busy || (model.mode == "lan" && model.host.isEmpty) ||
-                            (model.mode == "remote" && (model.publicIP.isEmpty || model.publicPort.isEmpty)))
+                        .disabled(model.busy || !model.canConfigureConnection)
                     if model.services?.managed != true {
                         Button("接管连接服务") { Task { await model.perform("takeover") } }
-                            .disabled(model.busy || (model.mode == "lan" && model.host.isEmpty) ||
-                                (model.mode == "remote" && (model.publicIP.isEmpty || model.publicPort.isEmpty)))
+                            .disabled(model.busy || !model.canConfigureConnection)
                     }
                     if model.bridge.running {
                         HStack {

@@ -12,14 +12,28 @@ export function privateIPv4(host) {
 }
 
 export function localLanAddress(host) {
-  return privateIPv4(host) && Object.values(networkInterfaces()).flat().some((entry) => entry?.address === host && !entry.internal);
+  return privateIPv4(host) && localInterfaceAddress(host);
+}
+
+export function tailscaleIPv4(host) {
+  if (!isIPv4(host)) return false;
+  const [first, second] = host.split('.').map(Number);
+  return first === 100 && second >= 64 && second <= 127;
+}
+
+export function localTailscaleAddress(host) {
+  return tailscaleIPv4(host) && localInterfaceAddress(host);
+}
+
+function localInterfaceAddress(host) {
+  return Object.values(networkInterfaces()).flat().some((entry) => entry?.address === host && !entry.internal);
 }
 
 export function publicIPv4(host) {
   if (typeof host !== 'string' || !isIPv4(host) || privateIPv4(host)) return false;
   const [first, second, third] = host.split('.').map(Number);
   return first > 0 && first < 224 && first !== 127 &&
-    !(first === 100 && second >= 64 && second <= 127) &&
+    !tailscaleIPv4(host) &&
     !(first === 169 && second === 254) &&
     !(first === 192 && ((second === 0 && (third === 0 || third === 2)) || (second === 88 && third === 99))) &&
     !(first === 198 && (second === 18 || second === 19 || (second === 51 && third === 100))) &&
@@ -36,6 +50,11 @@ export function publicAddress(ip, port) {
 export function newLanIdentity(host, saved) {
   if (!localLanAddress(host)) throw new Error('invalid_lan_address');
   return newIPIdentity(host, 'Pi Go LAN', saved);
+}
+
+export function newTailscaleIdentity(host, saved) {
+  if (!localTailscaleAddress(host)) throw new Error('invalid_tailscale_address');
+  return newIPIdentity(host, 'Pi Go Tailscale', saved);
 }
 
 export function newPublicIdentity(ip, saved) {

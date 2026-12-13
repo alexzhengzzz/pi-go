@@ -13,6 +13,13 @@ Pi Go 退出后，启用的后台服务由 macOS 继续运行，用户重新登�
 
 后台服务从已安装的 App 内读取代码，请将 `Pi Go.app` 保持在安装位置。切换时保留 `~/.pi-go` 及 Pi 会话目录。日志位于 `~/Library/Logs`，文件名以 `dev.pi.go` 或 `com.alex.pigo.remote` 开头。
 
+## 通过 Tailscale 连接
+
+1. 更新两台 Mac 的 Pi Go.app 和手机上的 Pi Go。Mac 开启 Tailscale，手机开启 MeshArc，设备加入同一个 tailnet，并允许手机访问各台 Mac 的 TCP `18983`。
+2. 在每台 Mac 的 Pi Go.app 选择「Tailscale」，点击「启动 Tailscale 配对」。窗口会显示该 Mac 自己的 Tailscale 地址和 6 位配对码。
+3. 手机在「电脑管理」打开配对界面，选择「Tailscale」，输入 Mac 的地址和 6 位码，点「配对并连接」。地址只填 IPv4 时使用 `18983`，也可以填完整的 `IP:端口` 或直接扫码。
+4. 已经配过同一台电脑的 Wi-Fi 或公网入口时，可以从该电脑卡片添加连接。以后直接点选保存的地址即可。Wi-Fi、Tailscale 和已有的 FRP 或其他公网转发可以同时使用。
+
 ## 截取 Mac 屏幕
 
 1. 构建新版 `Pi Go.app` 并放到「应用程序」。已打开的 Pi 会话需要重新加载扩展或重开。
