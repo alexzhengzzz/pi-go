@@ -158,7 +158,10 @@ export function createWorkerServer(driver, {
         summary: '正在运行…',
         tags: ['run', driver.agent],
         dedup_key: `run-live:${driver.agent}:${session?.id}`,
-        cooldown_sec: 0,
+        // A non-zero cooldown makes a re-push of the same dedup key update the
+        // existing card instead of stacking a duplicate (which would never be
+        // retracted, since only the last card id is remembered).
+        cooldown_sec: 3600,
         ...(session?.id ? {
           session_ref: { provider: driver.agent, session_id: session.id, workspace: session.cwd ?? '' },
         } : {}),
@@ -276,7 +279,8 @@ export function createWorkerServer(driver, {
     const current = driver.state();
     if ((worker.listening || scheduled) && current?.cwd) {
       try { baseline = captureWorkspace(current.cwd); } catch {}
-      void publishLiveRunCard(current);
+      // Orca sessions publish run cards through the daemon's OrcaLiveMonitor.
+      if (!driver.externalRunCards) void publishLiveRunCard(current);
     }
     liveText = '';
     liveSeq = 0;

@@ -197,9 +197,17 @@ function cardMatchesChannel(card: FeedCard, channel: string): boolean {
   return card.channel === channel;
 }
 
+// Stale live_view cards (a worker that died before retracting its run card)
+// must not linger in 运行中 on the phone either.
+const LIVE_RUN_TTL_MS = 30 * 60 * 1000;
+
+function isFreshLiveRun(card: FeedCard): boolean {
+  return (card.updated_at ?? card.created_at ?? 0) > Date.now() - LIVE_RUN_TTL_MS;
+}
+
 function cardMatchesViewTab(card: FeedCard, viewTab: FeedViewTabId, channel: string): boolean {
   if (channel === 'ai') {
-    if (viewTab === 'running') return card.priority === 'live_view';
+    if (viewTab === 'running') return card.priority === 'live_view' && isFreshLiveRun(card);
     if (viewTab === 'done') return card.priority !== 'live_view';
     // Legacy ids (unread/all/starred) keep their old semantics on the AI tab.
   }

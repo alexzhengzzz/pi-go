@@ -22,6 +22,7 @@ import { ScheduleService } from './schedules.mjs';
 import { AlertService } from './alerts.mjs';
 import { FeedService, bridgeAlertToCard, bridgeScheduleRunToCard } from './feed.mjs';
 import { TaskService } from './tasks.mjs';
+import { OrcaLiveMonitor } from './orca-live.mjs';
 import { createDaemonHost } from './host.mjs';
 
 async function main() {
@@ -80,6 +81,10 @@ async function main() {
     }
   }
   const tasks = new TaskService();
+  // Reconcile the phone's 运行中 feed with Orca's own run state (agents driven
+  // from the Orca desktop have no Pi Go worker to push live cards).
+  const orcaLive = feed ? new OrcaLiveMonitor({ feed }) : undefined;
+  orcaLive?.start();
   const host = createDaemonHost({ registry, runtimes, schedules, alerts, tasks, feed });
 
   await host.resumeWorkspaceClosures();
@@ -98,6 +103,7 @@ async function main() {
   const stop = async () => {
     if (stopping) return;
     stopping = true;
+    orcaLive?.stop();
     host.shutdown();
     try { schedules?.stop(); }
     catch (error) { process.stderr.write(`pi-go scheduler: ${error.message}\n`); }

@@ -288,10 +288,11 @@ test('AI home tab replaces 未读|全部|收藏 with 运行中|已完成 and fil
     settings: new Map(),
     requests: [],
     remoteCards: [
-      makeCard('live_1', { channel: 'agent', priority: 'live_view', read_at: null, created_at: 900 }),
-      makeCard('live_2', { channel: 'stock', priority: 'live_view', read_at: null, created_at: 800 }),
+      makeCard('live_1', { channel: 'agent', priority: 'live_view', read_at: null, created_at: Date.now(), updated_at: Date.now() }),
+      makeCard('live_2', { channel: 'stock', priority: 'live_view', read_at: null, created_at: Date.now() }),
       makeCard('done_1', { channel: 'agent', priority: 'normal', read_at: null, created_at: 700 }),
       makeCard('done_2', { channel: 'agent', priority: 'urgent', read_at: 500, created_at: 600 }),
+      makeCard('stale_live', { channel: 'agent', priority: 'live_view', read_at: null, created_at: 800 }),
       makeCard('sys_1', { channel: 'system', priority: 'normal', read_at: null, created_at: 500 }),
     ],
   };
@@ -308,7 +309,8 @@ test('AI home tab replaces 未读|全部|收藏 with 运行中|已完成 and fil
 
   controller.selectViewTab('done');
   await controller.refresh(false);
-  // 已完成 = everything else on the agent channel
+  // 已完成 = everything else on the agent channel; stale live cards are hidden
+  // from both tabs until a reconcile removes them.
   assert.deepEqual(controller.displayedCards().map((c) => c.id), ['done_1', 'done_2']);
 
   // The AI tab never asks the host for unread_only/starred filtering: both

@@ -74,6 +74,10 @@ export class OrcaDriver extends EventEmitter {
       approvals: false,
     };
     this.sessionTitle = sessionName && sessionName !== '未命名会话' ? sessionName : undefined;
+    // Live-view feed cards for Orca sessions come from the daemon's
+    // OrcaLiveMonitor (Orca's agent list is the source of truth), not from
+    // this worker's own turn events, which cannot see desktop-driven turns.
+    this.externalRunCards = true;
     this.kind = undefined;
     this.orcaAgent = undefined;
     this.entriesList = [];
