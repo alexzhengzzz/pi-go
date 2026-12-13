@@ -4,6 +4,7 @@ import { canvasFadeStops, themeStyle } from '../Appearance';
 import { ChatContent } from '../ChatContent';
 import { markdownWorkspacePath } from '../ChatPaths';
 import { immersiveSurface } from '../Immersive';
+import { ActionDraftOverlay } from '../components/ActionDraftOverlay';
 import { FeedDetailPage } from '../components/FeedDetailPage';
 import { FeedHomePage } from '../components/FeedHomePage';
 import { MarkdownTableReaderPage, TextFilePreviewPage } from '../components/FilePreviewPages';
@@ -174,8 +175,8 @@ struct Index {
           ThemeBackdrop({
             themeId: this.store.themeId,
             darkMode: this.store.darkMode,
-            dimmed: false,
-            visible: this.store.visible,
+            dimmed: true,
+            visible: this.store.visible && !this.store.feed.state.activeCard,
             motionEnabled: this.store.themeMotionEnabled,
             windowHeight: this.store.windowHeight,
             girlTapSeq: this.store.toolCmd.state.sakuraGirlTapSeq,
@@ -198,6 +199,10 @@ struct Index {
             FeedDetailPage({ store: this.store }).transition(pagePushTransition())
           } else {
             FeedHomePage({ store: this.store })
+          }
+
+          if (this.store.actionTasks.state.draftVisible) {
+            ActionDraftOverlay({ store: this.store })
           }
 
           if (this.store.fileController.state.textFilePreview) {

@@ -7,6 +7,7 @@ import { sessionTitlePreview } from './message-view.mjs';
 import { codexComputerSessions, findCodexSession } from '../agents/codex/catalog.mjs';
 import { agyComputerSessions, findAgySession } from '../agents/agy/catalog.mjs';
 import { dshComputerSessions, findDshSession } from '../agents/dsh/catalog.mjs';
+import { orcaComputerSessions, findOrcaSession } from '../agents/orca/catalog.mjs';
 
 const idPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
 const cache = new Map();
@@ -104,6 +105,7 @@ export async function findComputerSessions({ id, agent, cwd }) {
     !agent || agent === 'codex' ? findCodexSession(cwd, id).catch(() => undefined) : undefined,
     !agent || agent === 'agy' ? findAgySession(cwd, id).catch(() => undefined) : undefined,
     !agent || agent === 'dsh' ? findDshSession(cwd, id).catch(() => undefined) : undefined,
+    !agent || agent === 'orca' ? findOrcaSession(cwd, id).catch(() => undefined) : undefined,
   ]);
   return matches.flat().filter(Boolean);
 }
@@ -124,13 +126,14 @@ function refreshComputerSessions(revision, cwd, refresh) {
   if (inflight && inflight.revision === revision && (!refresh || inflight.refresh)) return inflight.promise;
   const scanGeneration = generation;
   const promise = (async () => {
-    const [piRows, codexRows, agyRows, dshRows] = await Promise.all([
+    const [piRows, codexRows, agyRows, dshRows, orcaRows] = await Promise.all([
       piComputerSessions(revision, cwd, refresh),
       codexComputerSessions(revision, cwd, refresh).catch(() => []),
       agyComputerSessions(revision, cwd, refresh).catch(() => []),
       dshComputerSessions(revision, cwd, refresh).catch(() => []),
+      orcaComputerSessions(revision, cwd, refresh).catch(() => []),
     ]);
-    const combined = [...piRows, ...codexRows, ...agyRows, ...dshRows];
+    const combined = [...piRows, ...codexRows, ...agyRows, ...dshRows, ...orcaRows];
     combined.sort((a, b) => (b.modified ?? '').localeCompare(a.modified ?? ''));
     return combined;
   })();

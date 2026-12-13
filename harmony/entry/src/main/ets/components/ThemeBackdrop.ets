@@ -38,9 +38,9 @@ export struct ThemeBackdrop {
     const raw = this.palette().canvas;
     const rgb = raw.startsWith('#') ? raw.slice(1) : raw;
     if (this.darkMode) {
-      return [[`#B8${rgb}`, 0], [`#8A${rgb}`, 0.62], [`#24${rgb}`, 1]];
+      return [[`#D8${rgb}`, 0], [`#BD${rgb}`, 0.58], [`#96${rgb}`, 1]];
     }
-    return [[`#C4${rgb}`, 0], [`#96${rgb}`, 0.62], [`#26${rgb}`, 1]];
+    return [[`#E0${rgb}`, 0], [`#C6${rgb}`, 0.58], [`#A0${rgb}`, 1]];
   }
 
   build() {

@@ -10,6 +10,7 @@ import { createWorkerServer } from './worker-core.mjs';
 import { CodexDriver } from './codex/driver.mjs';
 import { AgyDriver } from './agy/driver.mjs';
 import { DshDriver } from './dsh/driver.mjs';
+import { OrcaDriver } from './orca/driver.mjs';
 
 const argv = process.argv.slice(2);
 const option = (name) => {
@@ -34,6 +35,8 @@ async function main() {
     driver = new AgyDriver({ cwd, sessionId, sessionPath, appDataDir, sessionName, attach, scheduled });
   } else if (agent === 'dsh') {
     driver = new DshDriver({ cwd, sessionId, sessionPath, sessionName, attach, scheduled });
+  } else if (agent === 'orca') {
+    driver = new OrcaDriver({ cwd, sessionId, sessionName, scheduled });
   } else {
     throw new Error(`unsupported_agent:${agent}`);
   }

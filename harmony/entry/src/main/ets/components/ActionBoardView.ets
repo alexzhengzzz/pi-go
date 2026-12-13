@@ -12,6 +12,7 @@ import {
   quadrantTitle,
   quadrantTintHex,
 } from '../ActionTasks';
+import { unifiedDataChannel, uniformTypeDescriptor } from '@kit.ArkData';
 import { PiGoPageStore } from '../model/PiGoPageStore';
 import { themedCardSurface } from '../Immersive';
 import { isPendingDecisionPlan } from '../DecisionCards';
@@ -21,6 +22,7 @@ interface TaskGroup {
   title: string;
   accentColor: string;
   items: ActionTaskItem[];
+  quadrant?: ActionQuadrant;
 }
 
 interface BoardRow {
@@ -31,14 +33,18 @@ interface BoardRow {
   count: number;
   showResetFilter: boolean;
   task?: ActionTaskItem;
+  quadrant?: ActionQuadrant;
 }
 
 @ComponentV2
 export struct ActionBoardView {
   @Param @Require store: PiGoPageStore;
+  @Param embedded: boolean = false;
   @Local private groupBy: string = 'quadrant';
   @Local private selectedQuadrant: string = '';
   @Local private refreshing: boolean = false;
+  @Local private dragTaskId: string = '';
+  @Local private dropQuadrant: string = '';
 
   aboutToAppear(): void {
     void this.store.actionTasks.syncAll();
@@ -74,6 +80,7 @@ export struct ActionBoardView {
             title: `${quadrantTitle(q)}`,
             accentColor: quadrantColorHex(q),
             items: subset,
+            quadrant: q,
           });
         }
       }
@@ -130,6 +137,7 @@ export struct ActionBoardView {
         accentColor: group.accentColor,
         count: group.items.length,
         showResetFilter: showReset,
+        quadrant: group.quadrant,
       });
       for (const item of group.items) {
         rows.push({
@@ -151,6 +159,72 @@ export struct ActionBoardView {
     this.store.actionTasks.clearRecentlyDone();
     await this.store.actionTasks.syncAll();
     this.refreshing = false;
+  }
+
+  private beginTaskDrag(item: ActionTaskItem, event: DragEvent): void {
+    const record = new unifiedDataChannel.PlainText();
+    record.textContent = item.id;
+    event.setData(new unifiedDataChannel.UnifiedData(record));
+    this.dragTaskId = item.id;
+    this.dropQuadrant = '';
+  }
+
+  private taskDragInfo(item: ActionTaskItem, event: DragEvent): DragItemInfo {
+    this.beginTaskDrag(item, event);
+    const info: DragItemInfo = { builder: (): void => { this.taskDragPreview(item) } };
+    return info;
+  }
+
+  private endTaskDrag(): void {
+    this.dragTaskId = '';
+    this.dropQuadrant = '';
+  }
+
+  private dropTaskOnQuadrant(q: ActionQuadrant, event: DragEvent): void {
+    this.dropQuadrant = '';
+    let id = '';
+    try {
+      const records = event.getData().getRecords();
+      if (records.length > 0) id = (records[0] as unifiedDataChannel.PlainText).textContent;
+    } catch {
+      return;
+    }
+    if (!id) return;
+    const task = this.store.actionTasks.state.tasks.find((t: ActionTaskItem): boolean => t.id === id);
+    if (!task || task.quadrant === q) return;
+    void this.store.actionTasks.updateQuadrant(task, q);
+    this.store.actionTasks.state.notice = `已移入「${quadrantTitle(q)}」`;
+  }
+
+  private headerDragEnter(row: BoardRow): void {
+    const q = row.quadrant;
+    if (q && this.dragTaskId) this.dropQuadrant = q;
+  }
+
+  private headerDragLeave(row: BoardRow): void {
+    const q = row.quadrant;
+    if (q && this.dropQuadrant === q) this.dropQuadrant = '';
+  }
+
+  private headerDrop(row: BoardRow, event: DragEvent): void {
+    const q = row.quadrant;
+    if (q) this.dropTaskOnQuadrant(q, event);
+  }
+
+  @Builder
+  taskDragPreview(item: ActionTaskItem) {
+    Row({ space: 8 }) {
+      Blank().width(8).height(8).borderRadius(4).backgroundColor(quadrantColorHex(item.quadrant))
+      Text(item.title)
+        .fontSize(13).fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.pigo_text'))
+        .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
+        .constraintSize({ maxWidth: 200 })
+    }
+    .padding({ left: 12, right: 12, top: 10, bottom: 10 })
+    .borderRadius(12)
+    .attributeModifier(themedCardSurface(this.store.darkMode, this.store.themeId))
+    .border({ width: 1, color: quadrantColorHex(item.quadrant) })
   }
 
   @Builder
@@ -187,22 +261,22 @@ export struct ActionBoardView {
           .backgroundColor(quadrantTintHex(q, this.store.darkMode))
       }.width('100%').alignItems(VerticalAlign.Center)
 
-      Text(quadrantHint(q))
+      Text(this.dragTaskId ? '松手即可移入该象限' : quadrantHint(q))
         .fontSize(11)
-        .fontColor($r('app.color.pigo_muted'))
+        .fontColor(this.dragTaskId ? quadrantColorHex(q) : $r('app.color.pigo_muted'))
         .opacity(0.85)
         .width('100%')
 
       if (this.tasksInQuadrant(q).length === 0) {
-        Text('空闲')
+        Text(this.dragTaskId ? '拖到这里' : '空闲')
           .fontSize(12)
-          .fontColor($r('app.color.pigo_muted'))
-          .opacity(0.45)
+          .fontColor(this.dragTaskId ? quadrantColorHex(q) : $r('app.color.pigo_muted'))
+          .opacity(this.dragTaskId ? 0.9 : 0.45)
           .padding({ top: 14, bottom: 10 })
           .width('100%')
       } else {
         Column({ space: 6 }) {
-          ForEach(this.tasksInQuadrant(q).slice(0, 3), (item: ActionTaskItem) => {
+          ForEach(this.tasksInQuadrant(q).slice(0, 4), (item: ActionTaskItem) => {
             Row({ space: 6 }) {
               Blank().width(4).height(4).borderRadius(2)
                 .backgroundColor(item.status === 'done' ? $r('app.color.pigo_success') : quadrantColorHex(q))
@@ -218,11 +292,15 @@ export struct ActionBoardView {
                 .fontColor($r('app.color.pigo_muted'))
                 .maxLines(1)
             }.width('100%').alignItems(VerticalAlign.Center)
-              .padding({ top: 1, bottom: 1 })
+              .padding({ top: 3, bottom: 3 })
+              .opacity(this.dragTaskId === item.id ? 0.35 : 1)
+              .draggable(true)
+              .onDragStart((event: DragEvent) => this.taskDragInfo(item, event))
+              .onDragEnd(() => { this.endTaskDrag(); })
               .onClick(() => { this.store.actionTasks.openTaskEditor(item); })
           }, (item: ActionTaskItem) => `${item.id}:${item.updatedAt}:${item.status}:${item.title}:${item.owner}`)
-          if (this.tasksInQuadrant(q).length > 3) {
-            Text(`还有 ${this.tasksInQuadrant(q).length - 3} 项`)
+          if (this.tasksInQuadrant(q).length > 4) {
+            Text(`还有 ${this.tasksInQuadrant(q).length - 4} 项`)
               .fontSize(10).fontColor(quadrantColorHex(q)).fontWeight(FontWeight.Medium)
               .width('100%')
           }
@@ -230,15 +308,22 @@ export struct ActionBoardView {
       }
     }
     .layoutWeight(1)
-    .constraintSize({ minHeight: 138 })
+    .constraintSize({ minHeight: 160 })
     .padding(12)
     .borderRadius(16)
     .attributeModifier(themedCardSurface(this.store.darkMode, this.store.themeId))
     .border({
-      width: this.selectedQuadrant === q ? 1.5 : 0.5,
-      color: this.selectedQuadrant === q ? quadrantColorHex(q) : $r('app.color.pigo_line'),
+      width: this.dropQuadrant === q ? 2 : (this.selectedQuadrant === q ? 1.5 : (this.dragTaskId ? 1 : 0.5)),
+      color: this.dropQuadrant === q || this.selectedQuadrant === q || this.dragTaskId
+        ? quadrantColorHex(q)
+        : $r('app.color.pigo_line'),
+      style: this.dragTaskId && this.dropQuadrant !== q ? BorderStyle.Dashed : BorderStyle.Solid,
     })
     .alignItems(HorizontalAlign.Start)
+    .allowDrop([uniformTypeDescriptor.UniformDataType.PLAIN_TEXT])
+    .onDragEnter(() => { if (this.dragTaskId) this.dropQuadrant = q; })
+    .onDragLeave(() => { if (this.dropQuadrant === q) this.dropQuadrant = ''; })
+    .onDrop((event: DragEvent) => { this.dropTaskOnQuadrant(q, event); })
     .onClick(() => { this.toggleQuadrantFilter(q); })
   }
 
@@ -349,6 +434,10 @@ export struct ActionBoardView {
     }.width('100%').padding({ left: 14, right: 12, top: 13, bottom: 13 })
       .alignItems(VerticalAlign.Center)
       .attributeModifier(themedCardSurface(this.store.darkMode, this.store.themeId))
+      .opacity(this.dragTaskId === item.id ? 0.35 : 1)
+      .draggable(true)
+      .onDragStart((event: DragEvent) => this.taskDragInfo(item, event))
+      .onDragEnd(() => { this.endTaskDrag(); })
   }
 
   build() {
@@ -425,6 +514,14 @@ export struct ActionBoardView {
                       .onClick(() => { this.selectedQuadrant = ''; })
                   }
                 }.width('100%').padding({ top: 8, bottom: 2, left: 2, right: 2 })
+                  .borderRadius(8)
+                  .backgroundColor(row.quadrant && this.dropQuadrant === row.quadrant
+                    ? quadrantTintHex(row.quadrant, this.store.darkMode)
+                    : Color.Transparent)
+                  .allowDrop(row.quadrant ? [uniformTypeDescriptor.UniformDataType.PLAIN_TEXT] : null)
+                  .onDragEnter(() => { this.headerDragEnter(row); })
+                  .onDragLeave(() => { this.headerDragLeave(row); })
+                  .onDrop((event: DragEvent) => { this.headerDrop(row, event); })
               }
             } else if (row.task) {
               ListItem() {
@@ -434,8 +531,8 @@ export struct ActionBoardView {
           }, (row: BoardRow) => row.key)
         }
       }.width('100%').height('100%').scrollBar(BarState.Off).edgeEffect(EdgeEffect.Spring)
-        .contentStartOffset(this.store.topContentClearance() + 6)
-        .contentEndOffset(this.store.bottomContentClearance() + 24)
+        .contentStartOffset(this.embedded ? 6 : (this.store.topContentClearance() + 6))
+        .contentEndOffset(this.embedded ? (this.store.bottomPad() + 88) : (this.store.bottomContentClearance() + 24))
         .padding({ left: 16, right: 16 })
     }.width('100%').height('100%').onRefreshing(() => { void this.triggerRefresh(); })
   }

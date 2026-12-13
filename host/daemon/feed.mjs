@@ -5,6 +5,18 @@ import { extname, isAbsolute, join, resolve } from 'node:path';
 import { stateDirectory } from '../bridge/session-metadata.mjs';
 
 export const FEED_CHANNELS = new Set(['stock', 'daily', 'agent', 'system']);
+const FEED_CHANNEL_GROUPS = new Map([
+  ['info', new Set(['stock', 'daily'])],
+  ['ai', new Set(['agent'])],
+]);
+
+function matchesChannelFilter(card, channel) {
+  if (!channel || channel === 'all') return true;
+  if (channel === 'starred') return card.starred === true;
+  const group = FEED_CHANNEL_GROUPS.get(channel);
+  if (group) return group.has(card.channel);
+  return card.channel === channel;
+}
 export const FEED_PRIORITIES = new Set(['silent', 'normal', 'urgent', 'live_view']);
 export const FEED_CARD_TYPES = new Set(['signal', 'digest', 'status']);
 export const FEED_PROVIDERS = new Set(['pi', 'codex', 'agy', 'dsh']);
@@ -411,10 +423,11 @@ export class FeedService {
 
   list(query = {}) {
     const channel = typeof query.channel === 'string' ? query.channel.trim().toLowerCase() : 'all';
-    if (channel && channel !== 'all' && !FEED_CHANNELS.has(channel)) {
+    if (channel && channel !== 'all' && !FEED_CHANNELS.has(channel) && !FEED_CHANNEL_GROUPS.has(channel)) {
       return [400, { error: 'invalid_channel' }];
     }
     const unreadOnly = query.unread_only === true || query.unread_only === '1' || query.unread_only === 'true';
+    const readOnly = query.read_only === true || query.read_only === '1' || query.read_only === 'true';
     const starredOnly = query.starred === true || query.starred === '1' || query.starred === 'true';
     const includeMarkdown = query.include_markdown === true || query.include_markdown === '1';
     const limit = Math.min(Math.max(Math.floor(Number(query.limit ?? 20) || 20), 1), 100);
@@ -422,8 +435,9 @@ export class FeedService {
 
     const sorted = [...this.state.cards].sort((a, b) => (b.created_at - a.created_at) || b.id.localeCompare(a.id));
     const filtered = sorted.filter((card) => {
-      if (channel && channel !== 'all' && card.channel !== channel) return false;
+      if (!matchesChannelFilter(card, channel)) return false;
       if (unreadOnly && card.read_at !== null && card.read_at !== undefined) return false;
+      if (readOnly && (card.read_at === null || card.read_at === undefined)) return false;
       if (starredOnly && card.starred !== true) return false;
       return true;
     });
@@ -486,17 +500,13 @@ export class FeedService {
 
   markAllRead(channel = 'all') {
     const normalized = typeof channel === 'string' && channel.trim() ? channel.trim().toLowerCase() : 'all';
-    if (normalized !== 'all' && normalized !== 'starred' && !FEED_CHANNELS.has(normalized)) {
+    if (normalized !== 'all' && normalized !== 'starred' && !FEED_CHANNELS.has(normalized) && !FEED_CHANNEL_GROUPS.has(normalized)) {
       return [400, { error: 'invalid_channel' }];
     }
     const now = this.now();
     let updatedCount = 0;
     const cards = this.state.cards.map((card) => {
-      const matchesChannel = normalized === 'all'
-        ? true
-        : normalized === 'starred'
-          ? card.starred === true
-          : card.channel === normalized;
+      const matchesChannel = matchesChannelFilter(card, normalized);
       if (!matchesChannel || (card.read_at !== null && card.read_at !== undefined)) return card;
       updatedCount += 1;
       return { ...card, read_at: now };

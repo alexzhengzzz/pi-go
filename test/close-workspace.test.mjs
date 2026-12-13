@@ -225,7 +225,8 @@ test("desktop edits and removes registrations and deletes only unoccupied histor
   const trash = join(root, "trash");
   await Promise.all([cwd, empty, store, ipc, trash].map((path) => mkdir(path, { recursive: true, mode: 0o700 })));
   context.after(async () => rm(root, { recursive: true, force: true }));
-  for (const [key, value] of Object.entries({ PI_CODING_AGENT_DIR: agent, PIGO_IPC_DIR: ipc, PIGO_STATE_DIR: join(root, "state") })) {
+  for (const [key, value] of Object.entries({ PI_CODING_AGENT_DIR: agent, PIGO_IPC_DIR: ipc, PIGO_STATE_DIR: join(root, "state"),
+    PIGO_ORCA_BIN: join(root, "missing-orca") })) {
     const previous = process.env[key];
     process.env[key] = value;
     context.after(() => {
@@ -449,6 +450,7 @@ test('removed workspaces stay out after host restart and refresh until explicitl
   await Promise.all([cwd, historyCwd, unknown, sessions, ipc].map((path) => mkdir(path, { mode: 0o700, recursive: true })));
   for (const [key, value] of Object.entries({
     PI_CODING_AGENT_DIR: agent, CODEX_HOME: join(root, 'codex'), PIGO_IPC_DIR: ipc, PIGO_STATE_DIR: join(root, 'state'),
+    PIGO_ORCA_BIN: join(root, 'missing-orca'),
   })) {
     const oldValue = process.env[key];
     process.env[key] = value;

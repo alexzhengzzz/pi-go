@@ -281,6 +281,48 @@ export struct ActionDraftOverlay {
         .padding({ left: 16, right: 16, top: this.store.statusBarHeight + 12, bottom: 12 })
         .alignItems(VerticalAlign.Center)
 
+      if (!this.isEditMode()) {
+        Column({ space: 6 }) {
+          Row({ space: 8 }) {
+            TextInput({ text: this.store.actionTasks.state.aiSentence, placeholder: '一句话让 AI 拆成多条事项…' })
+              .layoutWeight(1)
+              .fontSize(13)
+              .fontColor($r('app.color.pigo_text'))
+              .placeholderColor($r('app.color.pigo_muted'))
+              .backgroundColor($r('app.color.pigo_control'))
+              .borderRadius(10)
+              .padding({ left: 10, right: 10, top: 9, bottom: 9 })
+              .enabled(!this.store.actionTasks.state.aiDecomposing && !this.store.actionTasks.state.saving)
+              .onChange((value: string) => {
+                this.store.actionTasks.state.aiSentence = value;
+                if (this.store.actionTasks.state.aiError) this.store.actionTasks.state.aiError = '';
+              })
+              .onSubmit(() => { void this.store.actionTasks.decomposeDraft(); })
+            Button({ type: ButtonType.Normal }) {
+              Row({ space: 5 }) {
+                SymbolGlyph($r('sys.symbol.wand_and_stars')).fontSize(14).fontColor([this.store.accent()])
+                Text(this.store.actionTasks.state.aiDecomposing ? '拆解中…' : 'AI 拆解')
+                  .fontSize(12).fontWeight(FontWeight.Medium)
+                  .fontColor(this.store.accent()).maxLines(1)
+              }
+            }.height(36).padding({ left: 11, right: 11 }).borderRadius(18)
+              .backgroundColor(this.store.accentTint())
+              .enabled(!this.store.actionTasks.state.aiDecomposing && !this.store.actionTasks.state.saving)
+              .accessibilityText('AI 一句话拆解')
+              .onClick(() => { void this.store.actionTasks.decomposeDraft(); })
+          }.width('100%').alignItems(VerticalAlign.Center)
+
+          if (this.store.actionTasks.state.aiError) {
+            Text(this.store.actionTasks.state.aiError)
+              .fontSize(12).fontColor($r('app.color.pigo_error')).width('100%')
+          }
+          if (this.store.actionTasks.state.aiNotice) {
+            Text(this.store.actionTasks.state.aiNotice)
+              .fontSize(12).fontColor(this.store.accent()).width('100%')
+          }
+        }.width('100%').padding({ left: 16, right: 16, bottom: 8 })
+      }
+
       if (this.store.actionTasks.state.draftError) {
         Text(this.store.actionTasks.state.draftError)
           .fontSize(13).fontColor($r('app.color.pigo_error'))
@@ -288,6 +330,18 @@ export struct ActionDraftOverlay {
       }
 
       List({ space: 10 }) {
+        if (!this.isEditMode() && this.store.actionTasks.state.draftItems.length === 0) {
+          ListItem() {
+            Column({ space: 8 }) {
+              SymbolGlyph($r('sys.symbol.wand_and_stars')).fontSize(28).fontColor([this.store.accent()])
+              Text('一句话让 AI 拆成多条事项').fontSize(14).fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.pigo_text'))
+              Text('或点右上角「+ 新增」手动填写').fontSize(12)
+                .fontColor($r('app.color.pigo_muted'))
+            }.width('100%').padding({ top: 48, bottom: 32 })
+              .alignItems(HorizontalAlign.Center)
+          }
+        }
         ForEach(this.store.actionTasks.state.draftItems, (item: ActionDraftItem, index: number) => {
           ListItem() {
             this.draftItemCard(item, index)

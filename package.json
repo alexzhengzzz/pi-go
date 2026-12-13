@@ -25,6 +25,8 @@
     "host/agents/agy/driver.mjs",
     "host/agents/dsh/catalog.mjs",
     "host/agents/dsh/driver.mjs",
+    "host/agents/orca/catalog.mjs",
+    "host/agents/orca/driver.mjs",
     "host/bridge/phase0.ts",
     "host/bridge/local-ipc.mjs",
     "host/bridge/socket-registry.mjs",

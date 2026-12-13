@@ -473,6 +473,8 @@ export function createDaemonHost({ registry, runtimes, schedules, alerts, tasks,
           }
         }
         if (!session) return reply(response, 404, { error: 'desktop_session_not_found' });
+        // Orca-backed sessions have no local file to trash; refuse deletion.
+        if (!session.path) return reply(response, 404, { error: 'desktop_session_not_found' });
         const before = await lstat(session.path);
         const managed = runtimes.list();
         const live = await liveSessions();

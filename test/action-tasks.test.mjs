@@ -57,6 +57,7 @@ test('a local draft retains its original computer and task ID across a switch an
     request: async () => { throw new Error('local commit must not call the daemon'); },
   }, settings);
   first.openManualDraft(cwd);
+  first.addBlankDraftItem();
   first.state.draftItems[0].title = 'New';
   first.state.draftItems[0].addToCalendar = false;
   foreground = resident.computerId;
@@ -101,6 +102,7 @@ test('distinct tasks in one local commit create distinct calendar events', async
   const calendar = mockCalendar(t);
   const action = controller();
   action.openManualDraft(cwd);
+  action.addBlankDraftItem();
   action.state.draftItems[0].title = '第一条';
   action.state.draftItems[0].dueAt = '2026-12-03 18:00';
   action.addBlankDraftItem();
@@ -150,6 +152,7 @@ test('a lost CalendarKit add reply never adds a second event on retry or restart
   const settings = new Map();
   const first = controller({}, settings);
   first.openManualDraft(cwd);
+  first.addBlankDraftItem();
   first.state.draftItems[0].title = '只写一次';
   await first.commitDraft();
   assert.equal(calendar.adds(), 1);
@@ -173,6 +176,7 @@ test('toggling a task done can be unchecked again or undone even with a stale it
   const settings = new Map();
   const action = controller({}, settings);
   action.openManualDraft(cwd);
+  action.addBlankDraftItem();
   action.state.draftItems[0].title = '误触测试事项';
   action.state.draftItems[0].addToCalendar = false;
   await action.commitDraft();

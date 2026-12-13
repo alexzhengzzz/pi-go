@@ -1,21 +1,40 @@
 import { curves } from '@kit.ArkUI';
 import { canvasFadeStops } from '../Appearance';
-import { glassCardSurface, immersiveSurface } from '../Immersive';
-import { FEED_CHANNEL_TABS, FEED_UNDO_WINDOW_MS, FeedChannelTab } from '../model/FeedController';
+import { glassCardSurface } from '../Immersive';
+import {
+  AI_VIEW_TABS,
+  FEED_CHANNEL_TABS,
+  FEED_HOME_TABS,
+  FEED_UNDO_WINDOW_MS,
+  FEED_VIEW_TABS,
+  FeedChannelTab,
+  FeedHomeTab,
+  FeedHomeTabId,
+  FeedViewTab,
+  FeedViewTabId
+} from '../model/FeedController';
 import { PiGoPageStore } from '../model/PiGoPageStore';
 import { ActiveLiveCard, FeedCard } from '../model/PiGoTypes';
+import { ActionBoardView } from './ActionBoardView';
 import { CardParticleDissolve } from './CardParticleDissolve';
-import { FeedCardItem, FeedSkeletonCard } from './FeedCardItem';
+import { FeedCardItem, FeedFocusCard, FeedSkeletonCard } from './FeedCardItem';
 import {
   feedCardAccentHex,
-  feedChannelPalette,
   feedColors,
   feedDayGroupKey,
   feedDayGroupLabel,
-  feedRadii,
   isFeedCardUnread
 } from './FeedTokens';
 import { headerSymbol } from './HeaderSymbol';
+
+interface FeedStreamEntry {
+  kind: 'header' | 'card';
+  key: string;
+  label: string;
+  card?: FeedCard;
+  groupFirst: boolean;
+  groupLast: boolean;
+}
 
 @ComponentV2
 struct FeedUndoToast {
@@ -110,15 +129,14 @@ struct FeedUndoToast {
     .backgroundColor(feedColors(this.darkMode).undoBg)
     .backdropBlur(28)
     .border({ width: 1, radius: 14, color: feedColors(this.darkMode).undoBorder })
-    .shadow({ radius: 20, offsetY: 6, color: '#44000000' })
+    .shadow({ radius: 18, offsetY: 5, color: '#38000000' })
   }
 }
 
 @ComponentV2
-struct FeedLiveSpotlight {
+struct FeedLiveFallbackBanner {
   @Param @Require live: ActiveLiveCard;
   @Param @Require darkMode: boolean;
-  @Param @Require themeId: string;
   @Param motionEnabled: boolean = true;
   @Event onOpen: () => void = () => {};
   @Local private pulse: boolean = false;
@@ -128,7 +146,7 @@ struct FeedLiveSpotlight {
     if (!this.motionEnabled) return;
     this.timerId = setInterval(() => {
       this.pulse = !this.pulse;
-    }, 900);
+    }, 1100);
   }
 
   aboutToDisappear(): void {
@@ -139,53 +157,50 @@ struct FeedLiveSpotlight {
   }
 
   build() {
-    Row({ space: 10 }) {
-      Row({ space: 4 }) {
+    Column({ space: 4 }) {
+      Row({ space: 6 }) {
         Blank()
           .width(6)
           .height(6)
           .borderRadius(3)
-          .backgroundColor('#FFFFFF')
+          .backgroundColor(feedColors(this.darkMode).up)
           .opacity(this.motionEnabled && this.pulse ? 0.35 : 1)
-          .animation(this.motionEnabled ? { duration: 800, curve: Curve.EaseInOut } : { duration: 0 })
-        Text('实况')
-          .fontSize(10.5)
+          .animation(this.motionEnabled ? { duration: 900, curve: Curve.EaseInOut } : { duration: 0 })
+        Text('实况跟踪')
+          .fontSize(11.5)
           .fontWeight(FontWeight.Bold)
-          .fontColor('#FFFFFF')
-      }
-      .padding({ left: 7, right: 7, top: 3, bottom: 3 })
-      .borderRadius(feedRadii(this.themeId).badge)
-      .backgroundColor(feedColors(this.darkMode).up)
+          .fontColor(feedColors(this.darkMode).up)
+          .layoutWeight(1)
+        SymbolGlyph($r('sys.symbol.chevron_right'))
+          .fontSize(12)
+          .fontColor([$r('app.color.pigo_muted')])
+          .accessibilityLevel('no')
+      }.width('100%')
 
-      Column({ space: 2 }) {
-        Text(this.live.title)
-          .fontSize(13.5)
-          .fontWeight(FontWeight.Bold)
-          .fontColor($r('app.color.pigo_text'))
+      Text(this.live.title)
+        .fontSize(15)
+        .fontWeight(FontWeight.Bold)
+        .fontColor($r('app.color.pigo_text'))
+        .maxLines(1)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+        .width('100%')
+
+      if (this.live.summary && this.live.summary !== this.live.title) {
+        Text(this.live.summary)
+          .fontSize(12.5)
+          .fontColor(feedColors(this.darkMode).unreadSummary)
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .width('100%')
-        if (this.live.summary && this.live.summary !== this.live.title) {
-          Text(this.live.summary)
-            .fontSize(11.5)
-            .fontColor(feedColors(this.darkMode).unreadSummary)
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-            .width('100%')
-        }
-      }.layoutWeight(1).alignItems(HorizontalAlign.Start)
-
-      SymbolGlyph($r('sys.symbol.chevron_right'))
-        .fontSize(13)
-        .fontColor([feedColors(this.darkMode).up])
-        .accessibilityLevel('no')
+      }
     }
     .id('feed-live-spotlight')
     .width('100%')
-    .padding({ left: 12, right: 12, top: 9, bottom: 9 })
-    .borderRadius(feedRadii(this.themeId).outer)
-    .backgroundColor(feedColors(this.darkMode).upSoft)
-    .border({ width: 1, radius: feedRadii(this.themeId).outer, color: feedColors(this.darkMode).upBorder })
+    .padding({ left: 15, right: 14, top: 11, bottom: 11 })
+    .borderRadius(16)
+    .backgroundColor(feedColors(this.darkMode).spotlightBg)
+    .border({ width: 1, radius: 16, color: feedColors(this.darkMode).spotlightBorder })
+    .shadow({ radius: 12, offsetY: 3, color: feedColors(this.darkMode).spotlightShadow })
     .accessibilityText(`实况推送 ${this.live.title}`)
     .onClick(() => { this.onOpen(); })
   }
@@ -204,11 +219,15 @@ export struct FeedHomePage {
       clearTimeout(this.scrollRestoreTimer);
       this.scrollRestoreTimer = -1;
     }
-    this.store.feed.saveScrollOffset(this.store.feed.state.activeChannel, this.currentScrollY);
+    this.store.feed.saveScrollOffset(
+      this.store.feed.state.activeChannel,
+      this.currentScrollY,
+      this.store.feed.state.activeViewTab
+    );
   }
 
   private isCompactMode(): boolean {
-    return this.store.feed.state.activeChannel === 'all';
+    return this.store.feed.state.activeHomeTab === 'info' && this.store.feed.state.activeChannel === 'info';
   }
 
   private displayedCards(): FeedCard[] {
@@ -223,16 +242,98 @@ export struct FeedHomePage {
     return feedCardAccentHex(card, this.store.darkMode);
   }
 
-  private activeAccentColor(): string {
-    return feedChannelPalette(this.store.feed.state.activeChannel, this.store.darkMode).main;
+  private primaryFocusColor(): string {
+    return feedColors(this.store.darkMode).unreadPip;
   }
 
-  private activeAccentOnMain(): string {
-    return feedChannelPalette(this.store.feed.state.activeChannel, this.store.darkMode).onMain;
+  private liveMatchesActiveChannel(live: ActiveLiveCard): boolean {
+    if (this.store.feed.state.activeHomeTab === 'todo') return false;
+    const ch = this.store.feed.state.activeChannel;
+    if (ch === 'info') return live.channel === 'stock' || live.channel === 'daily';
+    if (ch === 'ai') return live.channel === 'agent';
+    return ch === live.channel;
+  }
+
+  private focusCard(): FeedCard | undefined {
+    if (this.store.feed.state.activeHomeTab === 'todo') return undefined;
+    if (this.store.feed.state.activeViewTab === 'starred') return undefined;
+    const cards = this.displayedCards();
+    if (cards.length === 0) return undefined;
+    const live = this.store.feed.state.activeLiveCard;
+    if (live && this.liveMatchesActiveChannel(live)) {
+      const matched = cards.find((item: FeedCard): boolean => item.id === live.id && this.isUnread(item));
+      if (matched) return matched;
+    }
+    if (this.store.feed.state.activeChannel === 'info') {
+      return cards.find((item: FeedCard): boolean =>
+        this.isUnread(item) && (item.priority === 'live_view' || item.priority === 'urgent'));
+    }
+    return undefined;
+  }
+
+  private shouldShowFallbackLive(): boolean {
+    if (this.store.feed.state.activeHomeTab === 'todo') return false;
+    if (this.store.feed.state.activeViewTab === 'starred') return false;
+    const live = this.store.feed.state.activeLiveCard;
+    if (!live || !this.liveMatchesActiveChannel(live)) return false;
+    return this.focusCard() === undefined;
+  }
+
+  private streamEntries(): FeedStreamEntry[] {
+    const allCards = this.displayedCards();
+    const spotlight = this.focusCard();
+    const filtered = spotlight
+      ? allCards.filter((item: FeedCard): boolean => item.id !== spotlight.id)
+      : allCards;
+    const entries: FeedStreamEntry[] = [];
+    for (let i = 0; i < filtered.length; i++) {
+      const card = filtered[i];
+      const dayKey = feedDayGroupKey(card.created_at);
+      const prevKey = i > 0 ? feedDayGroupKey(filtered[i - 1].created_at) : '';
+      const nextKey = i + 1 < filtered.length ? feedDayGroupKey(filtered[i + 1].created_at) : '';
+      const isFirst = i === 0 || dayKey !== prevKey;
+      const isLast = i + 1 === filtered.length || dayKey !== nextKey;
+      if (isFirst) {
+        entries.push({
+          kind: 'header',
+          key: `hdr:${dayKey}:${card.id}`,
+          label: feedDayGroupLabel(dayKey),
+          groupFirst: false,
+          groupLast: false
+        });
+      }
+      entries.push({
+        kind: 'card',
+        key: `${card.id}:${card.updated_at ?? card.created_at}:${card.read_at ? 1 : 0}:${card.starred ? 1 : 0}:${isFirst ? 1 : 0}:${isLast ? 1 : 0}:${this.isCompactMode() ? 'c' : 'r'}`,
+        label: '',
+        card: card,
+        groupFirst: isFirst,
+        groupLast: isLast
+      });
+    }
+    return entries;
+  }
+
+  private restoreScrollOffset(targetOffset: number): void {
+    this.currentScrollY = targetOffset;
+    this.showScrollTop = targetOffset > 260;
+    this.store.feed.setScrolledDown(targetOffset > 140);
+    if (this.scrollRestoreTimer !== -1) clearTimeout(this.scrollRestoreTimer);
+    this.scrollRestoreTimer = setTimeout(() => {
+      this.scrollRestoreTimer = -1;
+      try {
+        if (targetOffset <= 0) {
+          this.listScroller.scrollToIndex(0, false, ScrollAlign.START);
+        } else {
+          this.listScroller.scrollTo({ xOffset: 0, yOffset: targetOffset, animation: false });
+        }
+      } catch {}
+    }, 32);
   }
 
   private selectChannelWithScroll(tabId: string): void {
     const prevChannel = this.store.feed.state.activeChannel;
+    const viewTab = this.store.feed.state.activeViewTab;
     if (prevChannel === tabId) {
       if (this.currentScrollY > 40) {
         this.scrollToTop();
@@ -244,19 +345,100 @@ export struct FeedHomePage {
     try {
       this.listScroller.closeAllSwipeActions();
     } catch {}
-    this.store.feed.saveScrollOffset(prevChannel, this.currentScrollY);
+    this.store.feed.saveScrollOffset(prevChannel, this.currentScrollY, viewTab);
     this.store.feed.selectChannel(tabId);
-    const targetOffset = this.store.feed.scrollOffsetFor(tabId);
-    this.currentScrollY = targetOffset;
-    this.showScrollTop = targetOffset > 260;
-    this.store.feed.setScrolledDown(targetOffset > 140);
-    if (this.scrollRestoreTimer !== -1) clearTimeout(this.scrollRestoreTimer);
-    this.scrollRestoreTimer = setTimeout(() => {
-      this.scrollRestoreTimer = -1;
+    this.restoreScrollOffset(this.store.feed.scrollOffsetFor(tabId, viewTab));
+  }
+
+  private selectViewTabWithScroll(tabId: FeedViewTabId): void {
+    const channel = this.store.feed.state.activeChannel;
+    const prevViewTab = this.store.feed.state.activeViewTab;
+    if (prevViewTab === tabId) {
+      if (this.currentScrollY > 40) {
+        this.scrollToTop();
+      } else {
+        this.store.feed.selectViewTab(tabId);
+      }
+      return;
+    }
+    try {
+      this.listScroller.closeAllSwipeActions();
+    } catch {}
+    this.store.feed.saveScrollOffset(channel, this.currentScrollY, prevViewTab);
+    this.store.feed.selectViewTab(tabId);
+    this.restoreScrollOffset(this.store.feed.scrollOffsetFor(channel, tabId));
+  }
+
+  private selectHomeTabWithScroll(tabId: FeedHomeTabId): void {
+    const prevTab = this.store.feed.state.activeHomeTab;
+    const prevChannel = this.store.feed.state.activeChannel;
+    const viewTab = this.store.feed.state.activeViewTab;
+    if (prevTab === tabId) {
+      if (tabId === 'todo') {
+        void this.store.actionTasks.syncAll();
+      } else if (this.currentScrollY > 40) {
+        this.scrollToTop();
+      } else {
+        this.store.feed.selectHomeTab(tabId);
+      }
+      return;
+    }
+    if (prevTab !== 'todo') {
       try {
-        this.listScroller.scrollTo({ xOffset: 0, yOffset: targetOffset, animation: false });
+        this.listScroller.closeAllSwipeActions();
       } catch {}
-    }, 16);
+      this.store.feed.saveScrollOffset(prevChannel, this.currentScrollY, viewTab);
+    }
+    this.store.feed.selectHomeTab(tabId);
+    if (tabId === 'todo') {
+      this.showScrollTop = false;
+      this.currentScrollY = 0;
+      this.store.feed.setScrolledDown(false);
+      void this.store.actionTasks.syncAll();
+    } else {
+      const nextChannel = this.store.feed.state.activeChannel;
+      this.restoreScrollOffset(this.store.feed.scrollOffsetFor(nextChannel, viewTab));
+    }
+  }
+
+  private homeTabSymbol(tabId: FeedHomeTabId, active: boolean): Resource {
+    if (tabId === 'info') {
+      return active ? $r('sys.symbol.bell_fill') : $r('sys.symbol.bell');
+    }
+    if (tabId === 'ai') {
+      return $r('sys.symbol.wand_and_stars');
+    }
+    return active ? $r('sys.symbol.checkmark_circle_fill') : $r('sys.symbol.checkmark_circle');
+  }
+
+  private homeTabBadge(tabId: FeedHomeTabId): number {
+    if (tabId === 'todo') return this.store.actionTasks.openTaskCount();
+    return this.store.feed.homeTabBadgeCount(tabId);
+  }
+
+  private homeTabIconColor(tabId: FeedHomeTabId, active: boolean): ResourceColor {
+    const colors = feedColors(this.store.darkMode);
+    if (!active) return colors.tabInactiveText;
+    if (tabId === 'info') return colors.unreadPip;
+    if (tabId === 'todo') return this.store.accent();
+    return colors.tabActiveText;
+  }
+
+  private viewTabLabel(tabId: FeedViewTabId): string {
+    if (tabId === 'unread') return '未读';
+    if (tabId === 'starred') return '收藏';
+    if (tabId === 'running') return '运行中';
+    if (tabId === 'done') return '已完成';
+    return '全部';
+  }
+
+  private viewFilterMenu(): MenuElement[] {
+    return FEED_VIEW_TABS.map((tab: FeedViewTab): MenuElement => ({
+      value: this.store.feed.state.activeViewTab === tab.id ? `✓ ${tab.label}` : tab.label,
+      action: (): void => {
+        this.selectViewTabWithScroll(tab.id);
+      }
+    }));
   }
 
   private scrollToTop(): void {
@@ -269,42 +451,47 @@ export struct FeedHomePage {
     } catch {}
   }
 
-  private dayHeaderForIndex(cards: FeedCard[], index: number): string {
-    if (index < 0 || index >= cards.length) return '';
-    const key = feedDayGroupKey(cards[index].created_at);
-    if (index === 0) return feedDayGroupLabel(key);
-    const prevKey = feedDayGroupKey(cards[index - 1].created_at);
-    return key !== prevKey ? feedDayGroupLabel(key) : '';
+  private headerTitle(): string {
+    if (!this.store.isPaired) return 'Pi Go';
+    const tab = this.store.feed.state.activeHomeTab;
+    if (tab === 'ai') return 'AI';
+    if (tab === 'todo') return '待办';
+    return '资讯';
   }
 
   private headerSubtitle(): string {
-    if (!this.store.isPaired) return '个人定制推送信息流';
+    if (!this.store.isPaired) return '安静、专注的个人推送流';
     const base = this.store.computerTitle();
-    const unread = this.store.feed.state.unreadCounts.all;
-    if (unread > 0) return `${base} · ${unread} 条未读`;
-    return `${base} · 全部已读`;
+    const tab = this.store.feed.state.activeHomeTab;
+    if (tab === 'todo') {
+      const openCount = this.store.actionTasks.openTaskCount();
+      return openCount > 0 ? `${openCount} 项待跟进` : '全部已闭环';
+    }
+    const unread = this.store.feed.homeTabBadgeCount(tab);
+    if (unread > 0) return `${base} · ${unread} 条待阅`;
+    return `${base} · 全部已阅`;
   }
 
   @Builder
   cardSwipeStart(card: FeedCard) {
     Row({ space: 6 }) {
       Button({ type: ButtonType.Normal }) {
-        Column({ space: 3 }) {
+        Column({ space: 2 }) {
           SymbolGlyph(this.isUnread(card) ? $r('sys.symbol.checkmark_circle') : $r('sys.symbol.circle'))
-            .fontSize(17)
+            .fontSize(16)
             .fontColor([Color.White])
             .accessibilityLevel('no')
           Text(this.isUnread(card) ? '已读' : '未读')
-            .fontSize(11)
+            .fontSize(10.5)
             .fontWeight(FontWeight.Medium)
             .fontColor(Color.White)
         }.justifyContent(FlexAlign.Center)
       }
       .id(`feed-read-${card.id}`)
-      .width(64)
-      .height('100%')
+      .width(60)
+      .height('92%')
       .padding(0)
-      .borderRadius(feedRadii(this.store.themeId).outer)
+      .borderRadius(12)
       .backgroundColor(feedColors(this.store.darkMode).swipeReadBg)
       .accessibilityText(this.isUnread(card) ? `标为已读 ${card.title}` : `标为未读 ${card.title}`)
       .onClick(() => {
@@ -315,22 +502,22 @@ export struct FeedHomePage {
       })
 
       Button({ type: ButtonType.Normal }) {
-        Column({ space: 3 }) {
+        Column({ space: 2 }) {
           SymbolGlyph(card.starred ? $r('sys.symbol.star') : $r('sys.symbol.star_fill'))
-            .fontSize(17)
+            .fontSize(16)
             .fontColor([Color.White])
             .accessibilityLevel('no')
           Text(card.starred ? '取消' : '收藏')
-            .fontSize(11)
+            .fontSize(10.5)
             .fontWeight(FontWeight.Medium)
             .fontColor(Color.White)
         }.justifyContent(FlexAlign.Center)
       }
       .id(`feed-swipe-star-${card.id}`)
-      .width(64)
-      .height('100%')
+      .width(60)
+      .height('92%')
       .padding(0)
-      .borderRadius(feedRadii(this.store.themeId).outer)
+      .borderRadius(12)
       .backgroundColor(feedColors(this.store.darkMode).swipeStarBg)
       .accessibilityText(card.starred ? `取消收藏 ${card.title}` : `收藏 ${card.title}`)
       .onClick(() => {
@@ -341,6 +528,7 @@ export struct FeedHomePage {
       })
     }
     .height('100%')
+    .alignItems(VerticalAlign.Center)
     .padding({ right: 8 })
   }
 
@@ -348,22 +536,22 @@ export struct FeedHomePage {
   cardSwipeDelete(card: FeedCard) {
     Row() {
       Button({ type: ButtonType.Normal }) {
-        Column({ space: 3 }) {
+        Column({ space: 2 }) {
           SymbolGlyph($r('sys.symbol.trash'))
-            .fontSize(17)
+            .fontSize(16)
             .fontColor([Color.White])
             .accessibilityLevel('no')
           Text('删除')
-            .fontSize(11)
+            .fontSize(10.5)
             .fontWeight(FontWeight.Medium)
             .fontColor(Color.White)
         }.justifyContent(FlexAlign.Center)
       }
       .id(`feed-delete-${card.id}`)
-      .width(70)
-      .height('100%')
+      .width(64)
+      .height('92%')
       .padding(0)
-      .borderRadius(feedRadii(this.store.themeId).outer)
+      .borderRadius(12)
       .backgroundColor(feedColors(this.store.darkMode).swipeDeleteBg)
       .accessibilityText(`删除卡片 ${card.title}`)
       .onClick(() => {
@@ -374,6 +562,7 @@ export struct FeedHomePage {
       })
     }
     .height('100%')
+    .alignItems(VerticalAlign.Center)
     .padding({ left: 8 })
   }
 
@@ -393,32 +582,13 @@ export struct FeedHomePage {
 
   @Builder
   topHeader() {
-    Column({ space: 8 }) {
-      Row({ space: 8 }) {
+    Column({ space: 10 }) {
+      Row({ space: 6 }) {
         Column({ space: 2 }) {
-          Row({ space: 7 }) {
-            Text('Pi Go')
-              .fontSize(24)
-              .fontWeight(FontWeight.Bold)
-              .fontColor($r('app.color.pigo_text'))
-            if (this.store.feed.state.activeLiveCard) {
-              Row({ space: 3 }) {
-                Blank().width(5).height(5).borderRadius(3).backgroundColor('#FFFFFF')
-                Text('LIVE')
-                  .fontSize(9.5)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor('#FFFFFF')
-              }
-              .padding({ left: 6, right: 6, top: 2, bottom: 2 })
-              .borderRadius(6)
-              .backgroundColor(feedColors(this.store.darkMode).up)
-              .onClick(() => {
-                if (this.store.feed.state.activeLiveCard) {
-                  void this.store.feed.openCardById(this.store.feed.state.activeLiveCard.id);
-                }
-              })
-            }
-          }
+          Text(this.headerTitle())
+            .fontSize(23)
+            .fontWeight(FontWeight.Bold)
+            .fontColor($r('app.color.pigo_text'))
           Text(this.headerSubtitle())
             .fontSize(12)
             .fontFeature('"tnum" 1')
@@ -436,39 +606,73 @@ export struct FeedHomePage {
             })
         )
 
-        if (this.store.isPaired && this.store.feed.currentChannelUnreadCount() > 0) {
+        if (this.store.isPaired && this.store.feed.state.activeHomeTab === 'todo') {
           Button({ type: ButtonType.Normal }) {
-            headerSymbol($r('sys.symbol.checkmark_circle'), this.activeAccentColor(), 20)
+            headerSymbol(
+              this.store.actionTasks.state.showCompleted ? $r('sys.symbol.checkmark_circle_fill') : $r('sys.symbol.checkmark_circle'),
+              this.store.actionTasks.state.showCompleted ? this.store.accent() : $r('app.color.pigo_muted'),
+              19
+            )
+          }
+          .id('feed-todo-toggle-done')
+          .width(40).height(40).padding(0).borderRadius(12)
+          .backgroundColor(Color.Transparent)
+          .responseRegion({ x: -2, y: -2, width: 44, height: 44 })
+          .accessibilityText(this.store.actionTasks.state.showCompleted ? '隐藏已闭环' : '显示已闭环')
+          .onClick(() => {
+            const nextShow = !this.store.actionTasks.state.showCompleted;
+            this.store.actionTasks.state.showCompleted = nextShow;
+            if (!nextShow) {
+              this.store.actionTasks.clearRecentlyDone();
+            }
+          })
+
+          Button({ type: ButtonType.Normal }) {
+            headerSymbol($r('sys.symbol.plus'), this.store.accent(), 20)
+          }
+          .id('feed-todo-new')
+          .width(40).height(40).padding(0).borderRadius(12)
+          .backgroundColor(Color.Transparent)
+          .responseRegion({ x: -2, y: -2, width: 44, height: 44 })
+          .accessibilityText('新建待办')
+          .onClick(() => {
+            this.store.actionTasks.openManualDraft(this.store.session.workspaceCwd);
+          })
+        } else if (this.store.isPaired && this.store.feed.currentChannelUnreadCount() > 0) {
+          Button({ type: ButtonType.Normal }) {
+            headerSymbol($r('sys.symbol.checkmark_circle'), $r('app.color.pigo_muted'), 19)
           }
           .id('feed-mark-all-read')
-          .width(44).height(44).padding(0).borderRadius(22)
+          .width(40).height(40).padding(0).borderRadius(12)
           .backgroundColor(Color.Transparent)
-          .attributeModifier(immersiveSurface(this.store.darkMode))
+          .responseRegion({ x: -2, y: -2, width: 44, height: 44 })
           .accessibilityText('全部标为已读')
           .onClick(() => { void this.store.feed.markAllRead(); })
         }
 
         Button({ type: ButtonType.Normal }) {
-          headerSymbol($r('sys.symbol.gearshape'), $r('app.color.pigo_text'), 20)
+          headerSymbol($r('sys.symbol.gearshape'), $r('app.color.pigo_muted'), 19)
         }
         .id('feed-open-settings')
-        .width(44).height(44).padding(0).borderRadius(22)
+        .width(40).height(40).padding(0).borderRadius(12)
         .backgroundColor(Color.Transparent)
-        .attributeModifier(immersiveSurface(this.store.darkMode))
+        .responseRegion({ x: -2, y: -2, width: 44, height: 44 })
         .accessibilityText('设置')
         .onClick(() => { this.store.openMine(); })
       }.width('100%')
 
-      if (this.store.isPaired) {
+      if (this.store.isPaired && this.store.feed.state.activeHomeTab === 'info') {
         this.channelStrip()
+      } else if (this.store.isPaired && this.store.feed.state.activeHomeTab === 'ai') {
+        this.aiFilterStrip()
       }
     }
     .width('100%')
     .padding({
-      left: 14,
-      right: 14,
+      left: 16,
+      right: 16,
       top: this.store.statusBarHeight + 8,
-      bottom: 8
+      bottom: 6
     })
     .linearGradient({
       direction: GradientDirection.Bottom,
@@ -478,128 +682,147 @@ export struct FeedHomePage {
 
   @Builder
   channelStrip() {
-    Scroll() {
-      Row({ space: 6 }) {
-        ForEach(FEED_CHANNEL_TABS, (tab: FeedChannelTab) => {
-          Button({ type: ButtonType.Normal }) {
-            Row({ space: 5 }) {
-              if (this.store.feed.state.activeChannel !== tab.id && tab.id !== 'all') {
-                Blank()
-                  .width(6)
-                  .height(6)
-                  .borderRadius(3)
-                  .backgroundColor(feedChannelPalette(tab.id, this.store.darkMode).main)
-              }
-              Text(tab.label)
-                .fontSize(12.5)
-                .fontWeight(this.store.feed.state.activeChannel === tab.id ? FontWeight.Bold : FontWeight.Medium)
-                .fontColor(this.store.feed.state.activeChannel === tab.id
-                  ? feedChannelPalette(tab.id, this.store.darkMode).onMain
-                  : $r('app.color.pigo_text'))
-              if (this.store.feed.channelBadgeCount(tab.id) > 0) {
-                Text(this.store.feed.channelBadgeCount(tab.id) > 99 ? '99+' : `${this.store.feed.channelBadgeCount(tab.id)}`)
-                  .fontSize(10)
-                  .fontWeight(FontWeight.Bold)
-                  .fontFeature('"tnum" 1')
+    Row({ space: 8 }) {
+      Scroll() {
+        Row({ space: 4 }) {
+          ForEach(FEED_CHANNEL_TABS, (tab: FeedChannelTab) => {
+            Button({ type: ButtonType.Normal }) {
+              Row({ space: 4 }) {
+                Text(tab.label)
+                  .fontSize(13)
+                  .fontWeight(this.store.feed.state.activeChannel === tab.id ? FontWeight.Bold : FontWeight.Medium)
                   .fontColor(this.store.feed.state.activeChannel === tab.id
-                    ? feedChannelPalette(tab.id, this.store.darkMode).main
-                    : feedChannelPalette(tab.id, this.store.darkMode).onMain)
-                  .padding({ left: 5, right: 5, top: 1, bottom: 1 })
-                  .borderRadius(8)
-                  .backgroundColor(this.store.feed.state.activeChannel === tab.id
-                    ? feedChannelPalette(tab.id, this.store.darkMode).onMain
-                    : feedChannelPalette(tab.id, this.store.darkMode).main)
-              }
-            }.padding({ left: 10, right: 10 })
-          }
-          .id(`feed-channel-${tab.id}`)
-          .height(32)
-          .padding(0)
-          .borderRadius(16)
-          .responseRegion({ x: 0, y: -6, width: '100%', height: 44 })
-          .backgroundColor(this.store.feed.state.activeChannel === tab.id
-            ? feedChannelPalette(tab.id, this.store.darkMode).main
-            : Color.Transparent)
-          .attributeModifier(this.store.feed.state.activeChannel === tab.id ? undefined : glassCardSurface(this.store.darkMode, 16))
-          .accessibilitySelected(this.store.feed.state.activeChannel === tab.id)
-          .animation(this.store.themeMotionEnabled ? { duration: 160, curve: Curve.EaseOut } : { duration: 0 })
-          .onClick(() => { this.selectChannelWithScroll(tab.id); })
-        }, (tab: FeedChannelTab): string => `${tab.id}:${this.store.feed.state.activeChannel === tab.id ? 1 : 0}:${this.store.feed.channelBadgeCount(tab.id)}`)
-
-        Blank()
-          .width(1)
-          .height(16)
-          .margin({ left: 2, right: 2 })
-          .backgroundColor(feedColors(this.store.darkMode).hairline)
-
-        Button({ type: ButtonType.Normal }) {
-          Row({ space: 4 }) {
-            Blank()
-              .width(6)
-              .height(6)
-              .borderRadius(3)
-              .backgroundColor(this.store.feed.state.unreadOnly
-                ? this.activeAccentOnMain()
-                : this.activeAccentColor())
-            Text('未读')
-              .fontSize(12.5)
-              .fontWeight(this.store.feed.state.unreadOnly ? FontWeight.Bold : FontWeight.Medium)
-              .fontColor(this.store.feed.state.unreadOnly ? this.activeAccentOnMain() : $r('app.color.pigo_text'))
-          }.padding({ left: 10, right: 10 })
+                    ? feedColors(this.store.darkMode).tabActiveText
+                    : feedColors(this.store.darkMode).tabInactiveText)
+                if (this.store.feed.channelBadgeCount(tab.id) > 0) {
+                  Text(this.store.feed.channelBadgeCount(tab.id) > 99 ? '99+' : `${this.store.feed.channelBadgeCount(tab.id)}`)
+                    .fontSize(11)
+                    .fontWeight(this.store.feed.state.activeChannel === tab.id ? FontWeight.Bold : FontWeight.Normal)
+                    .fontFeature('"tnum" 1')
+                    .fontColor(this.store.feed.state.activeChannel === tab.id
+                      ? feedColors(this.store.darkMode).tabActiveText
+                      : feedColors(this.store.darkMode).tabCountText)
+                }
+              }.padding({ left: 10, right: 10 })
+            }
+            .id(`feed-channel-${tab.id}`)
+            .height(30)
+            .padding(0)
+            .borderRadius(9)
+            .responseRegion({ x: 0, y: -7, width: '100%', height: 44 })
+            .backgroundColor(this.store.feed.state.activeChannel === tab.id
+              ? feedColors(this.store.darkMode).tabActiveBg
+              : Color.Transparent)
+            .accessibilitySelected(this.store.feed.state.activeChannel === tab.id)
+            .animation(this.store.themeMotionEnabled ? { duration: 150, curve: Curve.EaseOut } : { duration: 0 })
+            .onClick(() => { this.selectChannelWithScroll(tab.id); })
+          }, (tab: FeedChannelTab): string => `${tab.id}:${this.store.feed.state.activeChannel === tab.id ? 1 : 0}:${this.store.feed.channelBadgeCount(tab.id)}`)
         }
-        .id('feed-filter-unread')
-        .height(32)
-        .padding(0)
-        .borderRadius(16)
-        .responseRegion({ x: 0, y: -6, width: '100%', height: 44 })
-        .backgroundColor(this.store.feed.state.unreadOnly ? this.activeAccentColor() : Color.Transparent)
-        .attributeModifier(this.store.feed.state.unreadOnly ? undefined : glassCardSurface(this.store.darkMode, 16))
-        .accessibilitySelected(this.store.feed.state.unreadOnly)
-        .accessibilityText('仅看未读')
-        .animation(this.store.themeMotionEnabled ? { duration: 160, curve: Curve.EaseOut } : { duration: 0 })
-        .onClick(() => { this.store.feed.toggleUnreadOnly(); })
-      }.padding({ top: 3, bottom: 3 })
+      }
+      .scrollable(ScrollDirection.Horizontal)
+      .scrollBar(BarState.Off)
+      .align(Alignment.Start)
+      .layoutWeight(1)
+
+      Button({ type: ButtonType.Normal }) {
+        Row({ space: 4 }) {
+          Text(this.viewTabLabel(this.store.feed.state.activeViewTab))
+            .fontSize(12)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(this.store.feed.state.activeViewTab === 'starred'
+              ? feedColors(this.store.darkMode).star
+              : this.store.feed.state.activeViewTab === 'unread'
+                ? feedColors(this.store.darkMode).unreadPip
+                : feedColors(this.store.darkMode).tabInactiveText)
+          SymbolGlyph($r('sys.symbol.chevron_down'))
+            .fontSize(10.5)
+            .fontColor([feedColors(this.store.darkMode).tabInactiveText])
+            .accessibilityLevel('no')
+        }.padding({ left: 9, right: 8 })
+      }
+      .id('feed-view-filter')
+      .height(28)
+      .padding(0)
+      .borderRadius(9)
+      .responseRegion({ x: -4, y: -8, width: '100%', height: 44 })
+      .backgroundColor(feedColors(this.store.darkMode).tabActiveBg)
+      .accessibilityText(`筛选：${this.viewTabLabel(this.store.feed.state.activeViewTab)}`)
+      .bindMenu(this.viewFilterMenu())
     }
-    .scrollable(ScrollDirection.Horizontal)
-    .scrollBar(BarState.Off)
     .width('100%')
+    .padding({ bottom: 7 })
+    .alignItems(VerticalAlign.Center)
+    .border({ width: { bottom: 0.5 }, color: feedColors(this.store.darkMode).hairline })
   }
 
   @Builder
-  daySectionHeader(label: string) {
-    Row({ space: 8 }) {
-      Text(label)
-        .fontSize(11)
-        .fontWeight(FontWeight.Medium)
-        .fontColor($r('app.color.pigo_muted'))
-      Blank()
-        .height(0.5)
-        .layoutWeight(1)
-        .backgroundColor(feedColors(this.store.darkMode).hairline)
+  aiFilterStrip() {
+    Row({ space: 4 }) {
+      ForEach(AI_VIEW_TABS, (tab: FeedViewTab) => {
+        Button({ type: ButtonType.Normal }) {
+          Text(tab.label)
+            .fontSize(13)
+            .fontWeight(this.store.feed.state.activeViewTab === tab.id ? FontWeight.Bold : FontWeight.Medium)
+            .fontColor(this.store.feed.state.activeViewTab === tab.id
+              ? feedColors(this.store.darkMode).tabActiveText
+              : feedColors(this.store.darkMode).tabInactiveText)
+            .padding({ left: 10, right: 10 })
+        }
+        .id(`feed-view-tab-${tab.id}`)
+        .height(30)
+        .padding(0)
+        .borderRadius(9)
+        .responseRegion({ x: 0, y: -7, width: '100%', height: 44 })
+        .backgroundColor(this.store.feed.state.activeViewTab === tab.id
+          ? feedColors(this.store.darkMode).tabActiveBg
+          : Color.Transparent)
+        .accessibilitySelected(this.store.feed.state.activeViewTab === tab.id)
+        .animation(this.store.themeMotionEnabled ? { duration: 150, curve: Curve.EaseOut } : { duration: 0 })
+        .onClick(() => { this.selectViewTabWithScroll(tab.id); })
+      }, (tab: FeedViewTab): string => `${tab.id}:${this.store.feed.state.activeViewTab === tab.id ? 1 : 0}`)
     }
     .width('100%')
-    .padding({ left: 4, right: 4, top: 4, bottom: 4 })
+    .padding({ bottom: 7 })
+    .border({ width: { bottom: 0.5 }, color: feedColors(this.store.darkMode).hairline })
+  }
+
+  @Builder
+  sectionKicker(label: string, trailing: string = '') {
+    Row({ space: 8 }) {
+      Text(label)
+        .fontSize(11.5)
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.pigo_muted'))
+      Blank().layoutWeight(1)
+      if (trailing) {
+        Text(trailing)
+          .fontSize(11)
+          .fontColor(feedColors(this.store.darkMode).readMeta)
+      }
+    }
+    .width('100%')
+    .padding({ left: 3, right: 3, top: 8, bottom: 6 })
   }
 
   @Builder
   unpairedWelcome() {
     Column({ space: 14 }) {
       Stack() {
-        SymbolGlyph($r('sys.symbol.bell_fill')).fontSize(30).fontColor([this.activeAccentColor()]).accessibilityLevel('no')
-      }.width(64).height(64).borderRadius(20).backgroundColor(feedChannelPalette('all', this.store.darkMode).soft)
-      Text('欢迎使用 Pi Go').fontSize(24).fontWeight(FontWeight.Bold).fontColor($r('app.color.pigo_text'))
-      Text('连接你的电脑后，盯盘信号、每日日报与后台任务推送会汇聚在这里。')
-        .fontSize(14).fontColor($r('app.color.pigo_muted')).textAlign(TextAlign.Center).lineHeight(22)
+        SymbolGlyph($r('sys.symbol.bell_fill')).fontSize(28).fontColor([$r('app.color.pigo_text')]).accessibilityLevel('no')
+      }.width(60).height(60).borderRadius(18).backgroundColor(feedColors(this.store.darkMode).tabActiveBg)
+      Text('欢迎使用 Pi Go').fontSize(22).fontWeight(FontWeight.Bold).fontColor($r('app.color.pigo_text'))
+      Text('连接你的电脑后，重要异动信号、每日精读日报与后台任务动态会安静汇聚于此。')
+        .fontSize(13.5).fontColor($r('app.color.pigo_muted')).textAlign(TextAlign.Center).lineHeight(21)
         .constraintSize({ maxWidth: 300 })
       Row({ space: 12 }) {
         Button('连接电脑', { type: ButtonType.Normal })
           .id('feed-connect-computer')
-          .height(44).padding({ left: 24, right: 24 }).borderRadius(12)
+          .height(42).padding({ left: 22, right: 22 }).borderRadius(12)
           .fontSize(14).fontWeight(FontWeight.Medium)
-          .backgroundColor(this.activeAccentColor()).fontColor(this.activeAccentOnMain())
+          .backgroundColor($r('app.color.pigo_text')).fontColor(this.store.themeCanvas())
           .onClick(() => { this.store.openComputers(); })
         Button('设置', { type: ButtonType.Normal })
-          .height(44).padding({ left: 20, right: 20 }).borderRadius(12)
+          .height(42).padding({ left: 18, right: 18 }).borderRadius(12)
           .fontSize(14).fontWeight(FontWeight.Medium)
           .backgroundColor($r('app.color.pigo_control')).fontColor($r('app.color.pigo_text'))
           .onClick(() => { this.store.openMine(); })
@@ -610,26 +833,47 @@ export struct FeedHomePage {
 
   private emptyStateTitle(): string {
     if (this.store.feed.state.error) return this.store.feed.state.error;
-    if (this.store.feed.state.unreadOnly) return '当前没有未读推送';
+    const viewTab = this.store.feed.state.activeViewTab;
     const ch = this.store.feed.state.activeChannel;
-    if (ch === 'starred') return '还没有收藏的卡片';
+    if (ch === 'ai' && viewTab === 'running') return '当前没有正在运行的 AI 任务';
+    if (ch === 'ai' && viewTab === 'done') return '还没有已完成的 AI 任务';
+    if (viewTab === 'unread') {
+      if (ch === 'ai') return 'AI 任务均已阅毕';
+      return ch === 'info' ? '所有资讯均已阅毕' : '当前频道均已阅毕';
+    }
+    if (viewTab === 'starred') {
+      if (ch === 'ai') return '还没有收藏的 AI 任务';
+      return ch === 'info' ? '还没有收藏的资讯' : '当前频道暂无收藏';
+    }
     if (ch === 'stock') return '暂无盯盘异动推送';
     if (ch === 'daily') return '暂无日报推送';
-    if (ch === 'agent') return '暂无后台任务动态';
-    return '当前频道暂无推送';
+    if (ch === 'ai') return '暂无 AI 任务动态';
+    return '暂无资讯推送';
   }
 
   private emptyStateBody(): string {
-    if (this.store.feed.state.unreadOnly) return '所有推送都已看完，点击下方可查看全部历史推送。';
-    if (this.store.feed.state.activeChannel === 'starred') return '在卡片上轻点星标或右滑即可加入收藏，方便随时回看。';
-    return '通过电脑端脚本或 pi-go push 推送的卡片会实时出现在这里。';
+    if (this.store.feed.state.activeChannel === 'ai' && this.store.feed.state.activeViewTab === 'running') {
+      return '在电脑上或从手机发起 AI 任务后，运行中的任务会实时出现在这里。';
+    }
+    if (this.store.feed.state.activeChannel === 'ai' && this.store.feed.state.activeViewTab === 'done') {
+      return '已完成的 AI 任务运行结果会出现在这里。';
+    }
+    if (this.store.feed.state.activeViewTab === 'unread') return '此刻没有需要分心的未读消息，点击下方可查看全部历史记录。';
+    if (this.store.feed.state.activeViewTab === 'starred') return '在列表右滑卡片或进入详情页点亮星标，即可沉淀到这里。';
+    return '通过电脑端脚本或 pi-go push 推送的内容会实时出现在这里。';
   }
 
   private emptyStateSymbol(): Resource {
-    if (this.store.feed.state.unreadOnly) return $r('sys.symbol.checkmark_circle');
-    if (this.store.feed.state.activeChannel === 'starred') return $r('sys.symbol.star');
+    if (this.store.feed.state.activeChannel === 'ai' && this.store.feed.state.activeViewTab === 'running') {
+      return $r('sys.symbol.timer');
+    }
+    if (this.store.feed.state.activeChannel === 'ai' && this.store.feed.state.activeViewTab === 'done') {
+      return $r('sys.symbol.checkmark_circle');
+    }
+    if (this.store.feed.state.activeViewTab === 'unread') return $r('sys.symbol.checkmark_circle');
+    if (this.store.feed.state.activeViewTab === 'starred') return $r('sys.symbol.star');
     if (this.store.feed.state.activeChannel === 'daily') return $r('sys.symbol.doc');
-    if (this.store.feed.state.activeChannel === 'agent') return $r('sys.symbol.code_square');
+    if (this.store.feed.state.activeChannel === 'ai') return $r('sys.symbol.wand_and_stars');
     return $r('sys.symbol.bell');
   }
 
@@ -638,68 +882,140 @@ export struct FeedHomePage {
     Column({ space: 12 }) {
       Stack() {
         SymbolGlyph(this.emptyStateSymbol())
-          .fontSize(26)
-          .fontColor([this.activeAccentColor()])
+          .fontSize(24)
+          .fontColor([$r('app.color.pigo_muted')])
           .accessibilityLevel('no')
-      }.width(54).height(54).borderRadius(16).backgroundColor(feedChannelPalette(this.store.feed.state.activeChannel, this.store.darkMode).soft)
+      }.width(52).height(52).borderRadius(16).backgroundColor(feedColors(this.store.darkMode).tabActiveBg)
       Text(this.emptyStateTitle())
         .fontSize(15).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text')).textAlign(TextAlign.Center)
       Text(this.emptyStateBody())
         .fontSize(13).fontColor($r('app.color.pigo_muted')).textAlign(TextAlign.Center).lineHeight(20)
-        .constraintSize({ maxWidth: 280 })
+        .constraintSize({ maxWidth: 270 })
       Row({ space: 10 }) {
-        if (this.store.feed.state.unreadOnly) {
-          Button('查看全部推送', { type: ButtonType.Normal })
-            .height(40).padding({ left: 18, right: 18 }).borderRadius(12)
+        if (this.store.feed.state.activeHomeTab === 'ai') {
+          if (this.store.feed.state.activeViewTab === 'running') {
+            Button('查看已完成', { type: ButtonType.Normal })
+              .height(38).padding({ left: 16, right: 16 }).borderRadius(10)
+              .fontSize(13).fontWeight(FontWeight.Medium)
+              .backgroundColor(feedColors(this.store.darkMode).tabActiveBg)
+              .fontColor($r('app.color.pigo_text'))
+              .onClick(() => { this.selectViewTabWithScroll('done'); })
+          }
+        } else if (this.store.feed.state.activeViewTab !== 'all') {
+          Button('查看全部', { type: ButtonType.Normal })
+            .height(38).padding({ left: 16, right: 16 }).borderRadius(10)
             .fontSize(13).fontWeight(FontWeight.Medium)
-            .backgroundColor(this.activeAccentColor()).fontColor(this.activeAccentOnMain())
-            .onClick(() => { this.store.feed.setUnreadOnly(false); })
-        } else if (this.store.feed.state.activeChannel !== 'all') {
+            .backgroundColor(feedColors(this.store.darkMode).tabActiveBg)
+            .fontColor($r('app.color.pigo_text'))
+            .onClick(() => { this.selectViewTabWithScroll('all'); })
+        } else if (this.store.feed.state.activeHomeTab === 'info' && this.store.feed.state.activeChannel !== 'info') {
           Button('切换到全部', { type: ButtonType.Normal })
-            .height(40).padding({ left: 18, right: 18 }).borderRadius(12)
+            .height(38).padding({ left: 16, right: 16 }).borderRadius(10)
             .fontSize(13).fontWeight(FontWeight.Medium)
-            .backgroundColor(this.activeAccentColor()).fontColor(this.activeAccentOnMain())
-            .onClick(() => { this.selectChannelWithScroll('all'); })
+            .backgroundColor(feedColors(this.store.darkMode).tabActiveBg)
+            .fontColor($r('app.color.pigo_text'))
+            .onClick(() => { this.selectChannelWithScroll('info'); })
         }
         Button('刷新', { type: ButtonType.Normal })
-          .height(40).padding({ left: 18, right: 18 }).borderRadius(12)
+          .height(38).padding({ left: 16, right: 16 }).borderRadius(10)
           .fontSize(13).fontWeight(FontWeight.Medium)
-          .backgroundColor($r('app.color.pigo_control')).fontColor($r('app.color.pigo_text'))
+          .backgroundColor(Color.Transparent)
+          .border({ width: 0.5, radius: 10, color: feedColors(this.store.darkMode).hairline })
+          .fontColor($r('app.color.pigo_muted'))
           .onClick(() => { void this.store.feed.refresh(false); })
       }
-    }.width('100%').padding({ top: 68, left: 24, right: 24, bottom: 48 }).alignItems(HorizontalAlign.Center)
+    }.width('100%').padding({ top: 72, left: 24, right: 24, bottom: 100 }).alignItems(HorizontalAlign.Center)
+  }
+
+  @Builder
+  floatingHomeTabs() {
+    Row({ space: 4 }) {
+      ForEach(FEED_HOME_TABS, (tab: FeedHomeTab) => {
+        Button({ type: ButtonType.Normal }) {
+          Row({ space: 5 }) {
+            SymbolGlyph(this.homeTabSymbol(tab.id, this.store.feed.state.activeHomeTab === tab.id))
+              .fontSize(14)
+              .fontColor([this.homeTabIconColor(tab.id, this.store.feed.state.activeHomeTab === tab.id)])
+              .accessibilityLevel('no')
+            Text(tab.label)
+              .fontSize(13)
+              .fontWeight(this.store.feed.state.activeHomeTab === tab.id ? FontWeight.Bold : FontWeight.Medium)
+              .fontColor(this.store.feed.state.activeHomeTab === tab.id
+                ? feedColors(this.store.darkMode).tabActiveText
+                : feedColors(this.store.darkMode).tabInactiveText)
+            if (this.homeTabBadge(tab.id) > 0) {
+              Text(this.homeTabBadge(tab.id) > 99 ? '99+' : `${this.homeTabBadge(tab.id)}`)
+                .fontSize(10.5)
+                .fontWeight(FontWeight.Bold)
+                .fontFeature('"tnum" 1')
+                .fontColor(this.store.feed.state.activeHomeTab === tab.id
+                  ? feedColors(this.store.darkMode).tabActiveText
+                  : feedColors(this.store.darkMode).tabCountText)
+            }
+          }
+          .padding({ left: 15, right: 15 })
+          .justifyContent(FlexAlign.Center)
+        }
+        .id(`feed-home-tab-${tab.id}`)
+        .height(38)
+        .padding(0)
+        .borderRadius(19)
+        .responseRegion({ x: 0, y: -3, width: '100%', height: 44 })
+        .backgroundColor(this.store.feed.state.activeHomeTab === tab.id
+          ? feedColors(this.store.darkMode).tabActiveBg
+          : Color.Transparent)
+        .accessibilitySelected(this.store.feed.state.activeHomeTab === tab.id)
+        .accessibilityText(tab.label)
+        .animation(this.store.themeMotionEnabled ? { duration: 160, curve: Curve.EaseOut } : { duration: 0 })
+        .onClick(() => { this.selectHomeTabWithScroll(tab.id); })
+      }, (tab: FeedHomeTab): string => `${tab.id}:${this.store.feed.state.activeHomeTab === tab.id ? 1 : 0}:${this.homeTabBadge(tab.id)}:${this.store.darkMode ? 1 : 0}`)
+    }
+    .id('feed-floating-tabs')
+    .padding({ left: 5, right: 5, top: 4, bottom: 4 })
+    .borderRadius(24)
+    .backgroundColor(feedColors(this.store.darkMode).capsuleBg)
+    .backdropBlur(32)
+    .border({ width: 1, radius: 24, color: feedColors(this.store.darkMode).capsuleBorder })
+    .shadow({ radius: 20, offsetY: 6, color: feedColors(this.store.darkMode).capsuleShadow })
   }
 
   @Builder
   floatingThumbOverlays() {
     Column({ space: 10 }) {
-      if (this.showScrollTop || this.store.feed.state.newArrivalCount > 0) {
+      if (this.store.feed.state.activeHomeTab !== 'todo' && (this.showScrollTop || this.store.feed.state.newArrivalCount > 0)) {
         Row() {
           Blank().layoutWeight(1)
           Button({ type: ButtonType.Normal }) {
             Row({ space: 5 }) {
+              if (this.store.feed.state.newArrivalCount > 0) {
+                Blank()
+                  .width(6)
+                  .height(6)
+                  .borderRadius(3)
+                  .backgroundColor(this.primaryFocusColor())
+              }
               SymbolGlyph($r('sys.symbol.arrow_up'))
-                .fontSize(14)
-                .fontColor([this.store.feed.state.newArrivalCount > 0 ? this.activeAccentOnMain() : $r('app.color.pigo_text')])
+                .fontSize(13.5)
+                .fontColor([$r('app.color.pigo_text')])
                 .accessibilityLevel('no')
               if (this.store.feed.state.newArrivalCount > 0) {
                 Text(`${this.store.feed.state.newArrivalCount} 条新推送`)
                   .fontSize(12)
                   .fontWeight(FontWeight.Bold)
                   .fontFeature('"tnum" 1')
-                  .fontColor(this.activeAccentOnMain())
+                  .fontColor($r('app.color.pigo_text'))
               }
             }
             .padding({ left: this.store.feed.state.newArrivalCount > 0 ? 12 : 0, right: this.store.feed.state.newArrivalCount > 0 ? 12 : 0 })
             .justifyContent(FlexAlign.Center)
           }
           .id('feed-scroll-top')
-          .height(44)
-          .constraintSize({ minWidth: 44 })
+          .height(40)
+          .constraintSize({ minWidth: 40 })
           .padding(0)
-          .borderRadius(22)
-          .backgroundColor(this.store.feed.state.newArrivalCount > 0 ? this.activeAccentColor() : Color.Transparent)
-          .attributeModifier(this.store.feed.state.newArrivalCount > 0 ? undefined : glassCardSurface(this.store.darkMode, 22, true))
+          .borderRadius(20)
+          .backgroundColor(Color.Transparent)
+          .attributeModifier(glassCardSurface(this.store.darkMode, 20, true))
           .accessibilityText(this.store.feed.state.newArrivalCount > 0 ? `回到顶部查看 ${this.store.feed.state.newArrivalCount} 条新推送` : '回到顶部')
           .onClick(() => { this.scrollToTop(); })
         }
@@ -710,7 +1026,7 @@ export struct FeedHomePage {
         )
       }
 
-      if (this.store.feed.state.undoCard) {
+      if (this.store.feed.state.activeHomeTab !== 'todo' && this.store.feed.state.undoCard) {
         FeedUndoToast({
           title: this.store.feed.state.undoTitle,
           seq: this.store.feed.state.undoSeq,
@@ -723,9 +1039,14 @@ export struct FeedHomePage {
               .animation(this.store.themeMotionEnabled ? { curve: curves.responsiveSpringMotion(0.3, 0.86) } : { duration: 120 })
           )
       }
+
+      if (!this.store.loading) {
+        this.floatingHomeTabs()
+      }
     }
     .width('100%')
-    .padding({ left: 14, right: 14, bottom: this.store.bottomPad() + 14 })
+    .alignItems(HorizontalAlign.Center)
+    .padding({ left: 16, right: 16, bottom: this.store.bottomPad() + 14 })
     .hitTestBehavior(HitTestMode.Transparent)
   }
 
@@ -735,111 +1056,153 @@ export struct FeedHomePage {
         this.topHeader()
         if (this.store.loading) {
           Column({ space: 10 }) {
-            LoadingProgress().width(30).height(30).color(this.activeAccentColor())
+            LoadingProgress().width(28).height(28).color($r('app.color.pigo_muted'))
             Text('正在读取配置…').fontSize(13).fontColor($r('app.color.pigo_muted'))
           }.width('100%').layoutWeight(1).justifyContent(FlexAlign.Center)
         } else if (!this.store.isPaired) {
           this.unpairedWelcome()
+        } else if (this.store.feed.state.activeHomeTab === 'todo') {
+          Column() {
+            ActionBoardView({ store: this.store, embedded: true })
+          }
+          .width('100%')
+          .layoutWeight(1)
         } else {
           Refresh({ refreshing: this.store.feed.state.refreshing }) {
-            List({ space: this.isCompactMode() ? 7 : 10, scroller: this.listScroller }) {
-              if (this.store.feed.state.activeLiveCard &&
-                (this.store.feed.state.activeChannel === 'all' ||
-                  this.store.feed.state.activeChannel === this.store.feed.state.activeLiveCard.channel)) {
+            List({ space: this.isCompactMode() ? 0 : 9, scroller: this.listScroller }) {
+              if (this.focusCard()) {
                 ListItem() {
-                  FeedLiveSpotlight({
-                    live: this.store.feed.state.activeLiveCard!,
-                    darkMode: this.store.darkMode,
-                    themeId: this.store.themeId,
-                    motionEnabled: this.store.themeMotionEnabled,
-                    onOpen: (): void => {
-                      if (this.store.feed.state.activeLiveCard) {
-                        void this.store.feed.openCardById(this.store.feed.state.activeLiveCard.id);
-                      }
+                  this.sectionKicker('此刻焦点', this.focusCard()!.priority === 'live_view' ? '实时更新' : '')
+                }
+                ListItem() {
+                  Column() {
+                    Column() {
+                      FeedFocusCard({
+                        card: this.focusCard()!,
+                        darkMode: this.store.darkMode,
+                        themeId: this.store.themeId,
+                        motionEnabled: this.store.themeMotionEnabled,
+                        onOpen: (): void => { void this.store.feed.openCard(this.focusCard()!); },
+                        onToggleStar: (): void => { void this.store.feed.toggleStar(this.focusCard()!); }
+                      })
                     }
-                  })
+                    .width('100%')
+                    .opacity(this.store.feed.isDeleting(this.focusCard()!.id) ? 0 : 1)
+                    .scale(this.store.feed.isDeleting(this.focusCard()!.id)
+                      ? (this.store.themeMotionEnabled ? { x: 0.96, y: 0.96 } : { x: 1, y: 1 })
+                      : { x: 1, y: 1 })
+                    .animation({ duration: this.store.themeMotionEnabled ? 220 : 120, curve: Curve.EaseIn })
+                    .hitTestBehavior(this.store.feed.isDeleting(this.focusCard()!.id) ? HitTestMode.None : HitTestMode.Default)
+                  }
+                  .width('100%')
+                  .margin({ bottom: 6 })
+                  .overlay(this.cardParticleOverlay(this.focusCard()!))
+                }
+                .swipeAction({
+                  start: this.store.feed.isDeleting(this.focusCard()!.id) ? undefined : () => { this.cardSwipeStart(this.focusCard()!); },
+                  end: this.store.feed.isDeleting(this.focusCard()!.id) ? undefined : () => { this.cardSwipeDelete(this.focusCard()!); },
+                  edgeEffect: SwipeEdgeEffect.None
+                })
+              } else if (this.shouldShowFallbackLive()) {
+                ListItem() {
+                  Column() {
+                    this.sectionKicker('此刻焦点', '实时更新')
+                    FeedLiveFallbackBanner({
+                      live: this.store.feed.state.activeLiveCard!,
+                      darkMode: this.store.darkMode,
+                      motionEnabled: this.store.themeMotionEnabled,
+                      onOpen: (): void => {
+                        if (this.store.feed.state.activeLiveCard) {
+                          void this.store.feed.openCardById(this.store.feed.state.activeLiveCard.id);
+                        }
+                      }
+                    })
+                  }.width('100%').margin({ bottom: 6 })
                 }
               }
 
               if (this.store.feed.state.showSkeleton && this.displayedCards().length === 0) {
                 ListItem() {
-                  Column({ space: this.isCompactMode() ? 7 : 10 }) {
+                  Column({ space: 9 }) {
                     FeedSkeletonCard({ darkMode: this.store.darkMode, themeId: this.store.themeId, motionEnabled: this.store.themeMotionEnabled, compact: this.isCompactMode() })
                     FeedSkeletonCard({ darkMode: this.store.darkMode, themeId: this.store.themeId, motionEnabled: this.store.themeMotionEnabled, compact: this.isCompactMode() })
                     FeedSkeletonCard({ darkMode: this.store.darkMode, themeId: this.store.themeId, motionEnabled: this.store.themeMotionEnabled, compact: this.isCompactMode() })
-                  }.width('100%').padding({ top: 4 })
+                  }.width('100%').padding({ top: 6 })
                 }
               } else if (!this.store.feed.state.loading && this.displayedCards().length === 0) {
                 ListItem() {
                   this.emptyFeedState()
                 }
               } else {
-                ForEach(this.displayedCards(), (card: FeedCard, index: number) => {
-                  ListItem() {
-                    Column({ space: 0 }) {
-                      if (this.dayHeaderForIndex(this.displayedCards(), index)) {
-                        this.daySectionHeader(this.dayHeaderForIndex(this.displayedCards(), index))
-                      }
+                ForEach(this.streamEntries(), (entry: FeedStreamEntry) => {
+                  if (entry.kind === 'header') {
+                    ListItem() {
+                      this.sectionKicker(entry.label)
+                    }
+                  } else if (entry.card) {
+                    ListItem() {
                       Column() {
                         Column() {
                           FeedCardItem({
-                            card: card,
+                            card: entry.card!,
                             darkMode: this.store.darkMode,
                             themeId: this.store.themeId,
                             compact: this.isCompactMode(),
+                            groupFirst: entry.groupFirst,
+                            groupLast: entry.groupLast,
                             motionEnabled: this.store.themeMotionEnabled,
-                            onOpen: (): void => { void this.store.feed.openCard(card); },
-                            onToggleStar: (): void => { void this.store.feed.toggleStar(card); },
+                            onOpen: (): void => { void this.store.feed.openCard(entry.card!); },
+                            onToggleStar: (): void => { void this.store.feed.toggleStar(entry.card!); },
                             onLoadImage: (imgIndex: number, url: string): Promise<string> =>
-                              this.store.feed.loadCardImage(card.id, imgIndex, url),
+                              this.store.feed.loadCardImage(entry.card!.id, imgIndex, url),
                             onOpenImage: (source: string, label: string): void => {
                               this.store.fileController.showChatImage(source, label);
                             }
                           })
                         }
                         .width('100%')
-                        .opacity(this.store.feed.isDeleting(card.id) ? 0 : 1)
-                        .scale(this.store.feed.isDeleting(card.id)
+                        .opacity(this.store.feed.isDeleting(entry.card!.id) ? 0 : 1)
+                        .scale(this.store.feed.isDeleting(entry.card!.id)
                           ? (this.store.themeMotionEnabled ? { x: 0.96, y: 0.96 } : { x: 1, y: 1 })
                           : { x: 1, y: 1 })
-                        .translate({ x: this.store.feed.isDeleting(card.id) && this.store.themeMotionEnabled ? -12 : 0 })
+                        .translate({ x: this.store.feed.isDeleting(entry.card!.id) && this.store.themeMotionEnabled ? -12 : 0 })
                         .animation({ duration: this.store.themeMotionEnabled ? 220 : 120, curve: Curve.EaseIn })
-                        .hitTestBehavior(this.store.feed.isDeleting(card.id) ? HitTestMode.None : HitTestMode.Default)
+                        .hitTestBehavior(this.store.feed.isDeleting(entry.card!.id) ? HitTestMode.None : HitTestMode.Default)
                       }
                       .width('100%')
-                      .overlay(this.cardParticleOverlay(card))
-                    }.width('100%')
+                      .margin({ bottom: (this.isCompactMode() && entry.groupLast) ? 6 : 0 })
+                      .overlay(this.cardParticleOverlay(entry.card!))
+                    }
+                    .swipeAction({
+                      start: this.store.feed.isDeleting(entry.card!.id) ? undefined : () => { this.cardSwipeStart(entry.card!); },
+                      end: this.store.feed.isDeleting(entry.card!.id) ? undefined : () => { this.cardSwipeDelete(entry.card!); },
+                      edgeEffect: SwipeEdgeEffect.None
+                    })
                   }
-                  .swipeAction({
-                    start: this.store.feed.isDeleting(card.id) ? undefined : () => { this.cardSwipeStart(card); },
-                    end: this.store.feed.isDeleting(card.id) ? undefined : () => { this.cardSwipeDelete(card); },
-                    edgeEffect: SwipeEdgeEffect.None
-                  })
-                }, (card: FeedCard, index: number): string =>
-                  `${card.id}:${card.updated_at ?? card.created_at}:${card.read_at ? 1 : 0}:${card.starred ? 1 : 0}:${this.isCompactMode() ? 's' : 'l'}:${this.dayHeaderForIndex(this.displayedCards(), index)}`)
+                }, (entry: FeedStreamEntry): string => entry.key)
 
                 if (this.store.feed.state.loadingMore) {
                   ListItem() {
                     Row({ space: 8 }) {
-                      LoadingProgress().width(16).height(16).color(this.activeAccentColor())
+                      LoadingProgress().width(16).height(16).color($r('app.color.pigo_muted'))
                       Text('加载更多…').fontSize(12).fontColor($r('app.color.pigo_muted'))
-                    }.width('100%').justifyContent(FlexAlign.Center).padding({ top: 10, bottom: 14 })
+                    }.width('100%').justifyContent(FlexAlign.Center).padding({ top: 12, bottom: 16 })
                   }
                 } else if (!this.store.feed.state.nextCursor && this.displayedCards().length > 4) {
                   ListItem() {
                     Row({ space: 8 }) {
-                      Blank().width(24).height(0.5).backgroundColor(feedColors(this.store.darkMode).hairline)
-                      Text('已经到底了').fontSize(11.5).fontColor($r('app.color.pigo_muted'))
-                      Blank().width(24).height(0.5).backgroundColor(feedColors(this.store.darkMode).hairline)
-                    }.width('100%').justifyContent(FlexAlign.Center).padding({ top: 10, bottom: 16 })
+                      Blank().width(20).height(0.5).backgroundColor(feedColors(this.store.darkMode).hairline)
+                      Text('已无更多').fontSize(11).fontColor(feedColors(this.store.darkMode).readMeta)
+                      Blank().width(20).height(0.5).backgroundColor(feedColors(this.store.darkMode).hairline)
+                    }.width('100%').justifyContent(FlexAlign.Center).padding({ top: 14, bottom: 18 })
                   }
                 }
               }
             }
             .width('100%')
             .height('100%')
-            .padding({ left: 14, right: 14, top: 2 })
-            .contentEndOffset(this.store.bottomPad() + 28)
+            .padding({ left: 16, right: 16, top: 2 })
+            .contentEndOffset(this.store.bottomPad() + 88)
             .scrollBar(BarState.Off)
             .edgeEffect(EdgeEffect.Spring)
             .onDidScroll(() => {

@@ -5,6 +5,8 @@ import { validCompanion } from '../CompanionCheck';
 import { computerGroupId } from '../ComputerGroups';
 import type { Companion } from '../CredentialVault';
 import {
+  aiTaskDecomposeSystemPrompt,
+  findTaskDraftBlock,
   isSelfOwner,
   normalizeQuadrant,
   parseActionTaskDraft,
@@ -15,6 +17,7 @@ import { addTaskToHarmonyCalendar } from '../CalendarSync';
 import { buildPendingTaskFollowUpPrompt, isPendingDecisionPlan } from '../DecisionCards';
 import type { WidgetTaskToggle } from '../InboxWidget';
 import type { BridgeEndpoint, BridgeReply, Payload, TaskWireItem } from './PiGoTypes';
+import { aiQuickChat, aiQuickErrorText } from './AiQuickClient';
 
 const LOCAL_TASKS_KEY = 'action_tasks_local_v1';
 const LOCAL_OWNERS_KEY = 'action_owners_local_v1';
@@ -68,6 +71,10 @@ export class ActionTaskState {
   @Trace pendingCommit: boolean = false;
   @Trace draftError: string = '';
   @Trace ownersList: string[] = ['我'];
+  @Trace aiSentence: string = '';
+  @Trace aiDecomposing: boolean = false;
+  @Trace aiError: string = '';
+  @Trace aiNotice: string = '';
 }
 
 export class ActionTaskController {
@@ -311,6 +318,10 @@ export class ActionTaskController {
     this.editingTask = undefined;
     this.state.draftItems = parsed.items;
     this.state.draftError = '';
+    this.state.aiSentence = '';
+    this.state.aiDecomposing = false;
+    this.state.aiError = '';
+    this.state.aiNotice = '';
     this.state.ownersList = [...this.owners];
     this.state.draftVisible = true;
   }
@@ -328,17 +339,13 @@ export class ActionTaskController {
     this.state.draftKey = util.generateRandomUUID();
     this.state.editingTaskId = '';
     this.editingTask = undefined;
-    this.state.draftItems = [{
-      localId: this.state.draftKey,
-      title: '',
-      plan: '',
-      owner: '我',
-      quadrant: 'Q1',
-      dueAt: '',
-      remindAt: '',
-      addToCalendar: true,
-    }];
+    // 新建草案默认空列表：AI 拆解从 #1 开始编号；手填点右上角「+ 新增」。
+    this.state.draftItems = [];
     this.state.draftError = '';
+    this.state.aiSentence = '';
+    this.state.aiDecomposing = false;
+    this.state.aiError = '';
+    this.state.aiNotice = '';
     this.state.ownersList = [...this.owners];
     this.state.draftVisible = true;
   }
@@ -365,6 +372,10 @@ export class ActionTaskController {
       addToCalendar: item.addToCalendar,
     }];
     this.state.draftError = '';
+    this.state.aiSentence = '';
+    this.state.aiDecomposing = false;
+    this.state.aiError = '';
+    this.state.aiNotice = '';
     this.state.ownersList = [...this.owners];
     this.state.draftVisible = true;
   }
@@ -375,6 +386,9 @@ export class ActionTaskController {
     this.state.editingTaskId = '';
     this.editingTask = undefined;
     this.state.draftError = '';
+    this.state.aiDecomposing = false;
+    this.state.aiError = '';
+    this.state.aiNotice = '';
   }
 
   addBlankDraftItem(): void {
@@ -412,6 +426,69 @@ export class ActionTaskController {
       remindAt: item.remindAt,
       addToCalendar: isSelfOwner(trimmed),
     }));
+  }
+
+  // 「一句话 AI 拆解」：手机直连大模型，把 aiSentence 拆成 pigo-tasks 草案，
+  // 去重后追加到当前草案列表；失败只写 aiError，不动已有条目。
+  async decomposeDraft(): Promise<void> {
+    this.loadLocal();
+    if (this.state.saving || this.state.aiDecomposing) return;
+    if (this.state.editingTaskId) return;
+    const sentence = this.state.aiSentence.trim().slice(0, 2000);
+    if (!sentence) {
+      this.state.aiError = '请先输入一句话再拆解';
+      return;
+    }
+    this.state.aiDecomposing = true;
+    this.state.aiError = '';
+    this.state.aiNotice = '';
+    try {
+      const reply = await aiQuickChat(aiTaskDecomposeSystemPrompt(), sentence);
+      const blockText = findTaskDraftBlock(reply);
+      const parsed = parseActionTaskDraft(blockText || reply);
+      if (!parsed) {
+        this.state.aiError = 'AI 返回格式异常，可直接手填或重试';
+        return;
+      }
+      const existing = new Set<string>();
+      for (const item of this.state.draftItems) {
+        existing.add(item.title.trim());
+      }
+      const stamp = Date.now();
+      const additions: ActionDraftItem[] = [];
+      for (let i = 0; i < parsed.items.length && additions.length < 50; i++) {
+        const item = parsed.items[i];
+        const title = item.title.trim();
+        if (!title || existing.has(title)) continue;
+        existing.add(title);
+        additions.push({
+          localId: `ai-${stamp}-${additions.length + 1}`,
+          title: item.title,
+          plan: item.plan,
+          owner: item.owner,
+          quadrant: item.quadrant,
+          dueAt: item.dueAt,
+          remindAt: item.remindAt,
+          addToCalendar: item.addToCalendar,
+        });
+      }
+      if (!additions.length) {
+        this.state.aiError = 'AI 拆出的内容与已有条目重复';
+        return;
+      }
+      let ownersChanged = false;
+      for (const addition of additions) {
+        if (this.mergeOwners([addition.owner])) ownersChanged = true;
+      }
+      if (ownersChanged) await this.persistOwners().catch(() => {});
+      this.state.draftItems = this.state.draftItems.concat(additions);
+      this.state.aiSentence = '';
+      this.state.aiNotice = `AI 拆出 ${additions.length} 条，点选修改后确认落盘`;
+    } catch (error) {
+      this.state.aiError = aiQuickErrorText(error as Error);
+    } finally {
+      this.state.aiDecomposing = false;
+    }
   }
 
   async commitDraft(): Promise<void> {

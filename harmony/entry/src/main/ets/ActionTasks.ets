@@ -143,6 +143,69 @@ export const TASK_DRAFT_FORMAT_GUIDE =
   '{"title":"待办主题","items":[{"title":"具体事项标题","plan":"可执行行动计划（未拍板可在开头标注 [待决策] 并简写备选方向）","owner":"我","quadrant":"Q1","dueAt":"2026-12-03 18:00","remindAt":"","addToCalendar":true}]}。\n' +
   '字段要求：quadrant 仅取 Q1（重要紧急）/ Q2（重要不急）/ Q3（紧急不重）/ Q4（暂缓待定）；dueAt 格式为 YYYY-MM-DD HH:mm 或留空；owner 填具体责任人或“我”；items 必须是非空数组。';
 
+// 「一句话 AI 拆解」的 system 提示词：让直连大模型把一句话拆成 pigo-tasks 草案。
+export const AI_TASK_DECOMPOSE_PROMPT =
+  '你是待办拆解助手。把用户给出的一句话分解成 1-6 条可独立闭环的待办事项，按四象限（Q1-Q4）给出事项标题、行动计划、责任人和闭环时间。\n' +
+  '时间信息以当前日期时间为基准推算成 YYYY-MM-DD HH:mm；「周五/下周一」这类相对日期必须按给出的星期对齐；推算出的时刻若今天已过，顺延到明天同一时刻；句子没提到时间就留空。\n' +
+  '未拍板的事项在 plan 开头标注 [待决策] 并简写备选方向。\n' +
+  '句子里的并列内容（顿号、分号、逗号、“和”等）通常对应多条事项。除代码块外不要输出任何其他文字。\n\n' +
+  TASK_DRAFT_FORMAT_GUIDE;
+
+const WEEKDAY_NAMES: string[] = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+
+// 推算「周五/下周一」这类相对时间需要当天星期与当前时刻基准，调用时拼进 system 提示词。
+// 直接给出未来七天日期对照表，避免模型自行做星期算术出错。
+export function aiTaskDecomposeSystemPrompt(nowMs: number = Date.now()): string {
+  const now = new Date(nowMs);
+  const days: string[] = [];
+  for (let i = 0; i < 7; i++) {
+    const day = new Date(nowMs + i * 86400000);
+    days.push(`${formatLocalDate(day)} ${WEEKDAY_NAMES[day.getDay()]}${i === 0 ? '（今天）' : ''}`);
+  }
+  const weekRule = now.getDay() === 0
+    ? '今天是周日，「下周X」与「周X」同义，都指明天开始的那一周。'
+    : '「周X/本周X」指对照表里最近的那个周X；「下周X」在它基础上再加 7 天。';
+  return `${AI_TASK_DECOMPOSE_PROMPT}\n当前时间：${formatLocalDateTime(now)}（${WEEKDAY_NAMES[now.getDay()]}）。\n` +
+    `未来七天日期对照：${days.join('、')}。\n${weekRule}「周X/下周X」类闭环日期必须从对照表取；「月底前/年底」等其他表述按当前日期推算。`;
+}
+
+// 从模型回复全文中提取 ```pigo-tasks 围栏代码块的内容（未闭合的尾随块也接受，
+// 兼容流式中断）。找不到时返回空串，由调用方决定是否整段兜底解析。
+export function findTaskDraftBlock(source: string): string {
+  const lines = source.replace(/\r\n?/g, '\n').split('\n');
+  let fence = '';
+  let language = '';
+  let buffer: string[] = [];
+  const closeFence = (text: string): string => {
+    if (isTaskDraftLanguage(language) && text.trim()) return text.trim();
+    return '';
+  };
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (fence) {
+      const close = /^ {0,3}(`{3,}|~{3,})\s*$/.exec(line);
+      if (close && close[1][0] === fence[0] && close[1].length >= fence.length) {
+        const hit = closeFence(buffer.join('\n'));
+        if (hit) return hit;
+        buffer = [];
+        fence = '';
+        language = '';
+      } else {
+        buffer.push(line);
+      }
+      continue;
+    }
+    const start = /^ {0,3}(`{3,}|~{3,})\s*([^\s`~]*).*$/.exec(line);
+    if (start) {
+      fence = start[1];
+      language = start[2];
+      buffer = [];
+    }
+  }
+  if (fence) return closeFence(buffer.join('\n'));
+  return '';
+}
+
 export const ALL_QUADRANTS: ActionQuadrant[] = ['Q1', 'Q2', 'Q3', 'Q4'];
 
 export function normalizeQuadrant(value?: string): ActionQuadrant {

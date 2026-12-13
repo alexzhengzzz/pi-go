@@ -4,9 +4,11 @@ import type { common } from '@kit.AbilityKit';
 import type { preferences } from '@kit.ArkData';
 import type { UIContext } from '@kit.ArkUI';
 import { replySpeechText } from '../ChatContent';
-import { computerGroups, ComputerGroup } from '../ComputerGroups';
+import { computerGroups } from '../ComputerGroups';
+import type { ComputerGroup } from '../ComputerGroups';
 import type { Companion } from '../CredentialVault';
-import { LiveActivitySnapshot, liveActivity } from '../LiveActivity';
+import { liveActivity } from '../LiveActivity';
+import type { LiveActivitySnapshot } from '../LiveActivity';
 import { ReplySpeech, replySpeechSupported } from '../ReplySpeech';
 import type { PiGoClient } from './PiGoClient';
 import { BridgeFailure } from './PiGoTypes';
@@ -20,23 +22,57 @@ import type {
   Payload
 } from './PiGoTypes';
 
+export type FeedHomeTabId = 'info' | 'ai' | 'todo';
+
+export interface FeedHomeTab {
+  id: FeedHomeTabId;
+  label: string;
+}
+
+export const FEED_HOME_TABS: FeedHomeTab[] = [
+  { id: 'info', label: '资讯' },
+  { id: 'ai', label: 'AI' },
+  { id: 'todo', label: '待办' }
+];
+
 export interface FeedChannelTab {
   id: string;
   label: string;
 }
 
 export const FEED_CHANNEL_TABS: FeedChannelTab[] = [
-  { id: 'all', label: '全部' },
+  { id: 'info', label: '全部' },
   { id: 'stock', label: '盯盘' },
-  { id: 'daily', label: '日报' },
-  { id: 'agent', label: '任务' },
+  { id: 'daily', label: '日报' }
+];
+
+export type FeedViewTabId = 'unread' | 'all' | 'starred' | 'running' | 'done';
+
+export interface FeedViewTab {
+  id: FeedViewTabId;
+  label: string;
+}
+
+export const FEED_VIEW_TABS: FeedViewTab[] = [
+  { id: 'unread', label: '未读' },
+  { id: 'all', label: '全部' },
   { id: 'starred', label: '收藏' }
+];
+
+// AI 首页不用 未读|全部|收藏，而是按运行状态划分：运行中 = live_view 卡片，
+// 已完成 = 其余（运行结果/定时任务/警报）。
+export const AI_VIEW_TABS: FeedViewTab[] = [
+  { id: 'running', label: '运行中' },
+  { id: 'done', label: '已完成' }
 ];
 
 export type FeedActionStatus = 'idle' | 'running' | 'queued' | 'completed' | 'error';
 
 const FEED_CACHE_KEY = 'feed_cards_cache_v3';
-const FEED_PREFS_KEY = 'feed_ui_prefs_v1';
+const FEED_PREFS_KEY = 'feed_ui_prefs_v3';
+const FEED_V2_PREFS_KEY = 'feed_ui_prefs_v2';
+const FEED_LEGACY_PREFS_KEY = 'feed_ui_prefs_v1';
+const FEED_PENDING_DELETES_KEY = 'feed_pending_deletes_v1';
 const LOADING_FLICKER_DELAY_MS = 180;
 export const FEED_UNDO_WINDOW_MS = 3500;
 
@@ -46,8 +82,10 @@ interface FeedCacheBlob {
 }
 
 interface FeedUiPrefs {
+  activeHomeTab?: FeedHomeTabId;
+  activeInfoChannel?: string;
   activeChannel?: string;
-  unreadOnly?: boolean;
+  activeViewTab?: FeedViewTabId;
 }
 
 export interface FeedCardOrigin {
@@ -60,6 +98,23 @@ interface PendingUndoEntry {
   card: FeedCard;
   origin?: FeedCardOrigin;
   timer: number;
+}
+
+interface PendingDeleteRecord {
+  card: FeedCard;
+  origin?: FeedCardOrigin;
+}
+
+interface DeleteEndpointPlan {
+  endpoints: BridgeEndpoint[];
+  knownOwner: boolean;
+}
+
+interface StoredPendingDeleteRecord {
+  card: FeedCard;
+  originAddress?: string;
+  originComputerId?: string;
+  originComputerName?: string;
 }
 
 interface ComputerFeedBatch {
@@ -114,14 +169,64 @@ function addUnreadCounts(target: FeedUnreadCounts, delta: FeedUnreadCounts): voi
   target.starred += delta.starred;
 }
 
-function isValidChannel(channel: string): boolean {
-  return FEED_CHANNEL_TABS.some((tab: FeedChannelTab): boolean => tab.id === channel);
+function isValidHomeTab(tab: string): boolean {
+  return tab === 'info' || tab === 'ai' || tab === 'todo';
+}
+
+function isValidInfoChannel(channel: string): boolean {
+  return channel === 'info' || channel === 'stock' || channel === 'daily';
+}
+
+function isValidViewTab(tab: string): boolean {
+  return tab === 'unread' || tab === 'all' || tab === 'starred' || tab === 'running' || tab === 'done';
+}
+
+// View tabs are per-home-tab: the AI tab owns running/done, the info tab owns
+// unread/all/starred. Switching between them maps the stored tab to a valid
+// one for the target channel.
+function normalizeViewTabForChannel(channel: string, viewTab: FeedViewTabId): FeedViewTabId {
+  if (channel === 'ai') return viewTab === 'running' || viewTab === 'done' ? viewTab : 'running';
+  return viewTab === 'running' || viewTab === 'done' ? 'unread' : viewTab;
 }
 
 function cardMatchesChannel(card: FeedCard, channel: string): boolean {
   if (channel === 'all') return true;
+  if (channel === 'info') return card.channel === 'stock' || card.channel === 'daily';
+  if (channel === 'ai') return card.channel === 'agent';
   if (channel === 'starred') return card.starred === true;
   return card.channel === channel;
+}
+
+function cardMatchesViewTab(card: FeedCard, viewTab: FeedViewTabId, channel: string): boolean {
+  if (channel === 'ai') {
+    if (viewTab === 'running') return card.priority === 'live_view';
+    if (viewTab === 'done') return card.priority !== 'live_view';
+    // Legacy ids (unread/all/starred) keep their old semantics on the AI tab.
+  }
+  if (viewTab === 'unread') return card.read_at === null || card.read_at === undefined;
+  if (viewTab === 'starred') return card.starred === true;
+  return true;
+}
+
+function cardMatchesSlice(card: FeedCard, channel: string, viewTab: FeedViewTabId): boolean {
+  return cardMatchesChannel(card, channel) && cardMatchesViewTab(card, viewTab, channel);
+}
+
+function feedSliceKey(channel: string, viewTab: FeedViewTabId): string {
+  return viewTab === 'all' ? channel : `${channel}:${viewTab}`;
+}
+
+function parseSliceChannel(key: string): string {
+  const idx = key.indexOf(':');
+  return idx >= 0 ? key.slice(0, idx) : key;
+}
+
+function parseSliceViewTab(key: string): FeedViewTabId {
+  const idx = key.indexOf(':');
+  if (idx < 0) return 'all';
+  const raw = key.slice(idx + 1);
+  if (raw === 'unread' || raw === 'starred' || raw === 'running' || raw === 'done') return raw;
+  return 'all';
 }
 
 function sortCardsDesc(cards: FeedCard[]): FeedCard[] {
@@ -167,8 +272,10 @@ function cloneCard(
 
 @ObservedV2
 export class FeedState {
-  @Trace activeChannel: string = 'all';
-  @Trace unreadOnly: boolean = false;
+  @Trace activeHomeTab: FeedHomeTabId = 'info';
+  @Trace activeInfoChannel: string = 'info';
+  @Trace activeChannel: string = 'info';
+  @Trace activeViewTab: FeedViewTabId = 'unread';
   @Trace cards: FeedCard[] = [];
   @Trace nextCursor: string = '';
   @Trace loading: boolean = false;
@@ -214,6 +321,8 @@ export class FeedController {
   private readonly downloadedImages: Map<string, string> = new Map();
   private readonly pendingDeleteIds: Set<string> = new Set();
   private readonly pendingDeleteSnapshots: Map<string, FeedCard> = new Map();
+  private readonly pendingDeletions: Map<string, PendingDeleteRecord> = new Map();
+  private readonly inFlightDeleteIds: Set<string> = new Set();
   private readonly failedDeleteIds: Set<string> = new Set();
   private readonly deleteAnimTimers: Map<string, number> = new Map();
   private pendingUndo?: PendingUndoEntry = undefined;
@@ -288,59 +397,40 @@ export class FeedController {
     }, LOADING_FLICKER_DELAY_MS);
   }
 
-  private deriveChannelSlice(channel: string): FeedCard[] {
-    const direct = this.channelCache.get(channel);
+  private deriveChannelSlice(channel: string, viewTab: FeedViewTabId = this.state.activeViewTab): FeedCard[] {
+    const key = feedSliceKey(channel, viewTab);
+    const direct = this.channelCache.get(key);
     if (direct) {
-      return direct.filter((item: FeedCard): boolean => !this.pendingDeleteIds.has(item.id));
+      return direct.filter((item: FeedCard): boolean =>
+        !this.pendingDeleteIds.has(item.id) && cardMatchesSlice(item, channel, viewTab));
+    }
+    if (viewTab !== 'all') {
+      const channelAll = this.channelCache.get(channel);
+      if (channelAll) {
+        return channelAll.filter((item: FeedCard): boolean =>
+          !this.pendingDeleteIds.has(item.id) && cardMatchesSlice(item, channel, viewTab));
+      }
     }
     const all = this.channelCache.get('all');
     if (all) {
-      return all.filter((item: FeedCard): boolean => !this.pendingDeleteIds.has(item.id) && cardMatchesChannel(item, channel));
+      return all.filter((item: FeedCard): boolean =>
+        !this.pendingDeleteIds.has(item.id) && cardMatchesSlice(item, channel, viewTab));
     }
     return [];
   }
 
   private persistUiPrefs(): void {
     const prefs: FeedUiPrefs = {
+      activeHomeTab: this.state.activeHomeTab,
+      activeInfoChannel: this.state.activeInfoChannel,
       activeChannel: this.state.activeChannel,
-      unreadOnly: this.state.unreadOnly
+      activeViewTab: this.state.activeViewTab
     };
     void this.host.saveSetting(FEED_PREFS_KEY, JSON.stringify(prefs)).catch(() => {});
   }
 
-  restoreCache(_address: string = ''): void {
-    const store = this.host.settings();
-    if (!store) return;
-    try {
-      const rawPrefs = store.getSync(FEED_PREFS_KEY, '') as string;
-      if (rawPrefs) {
-        const parsedPrefs = JSON.parse(rawPrefs) as FeedUiPrefs;
-        if (parsedPrefs && typeof parsedPrefs.activeChannel === 'string' && isValidChannel(parsedPrefs.activeChannel)) {
-          this.state.activeChannel = parsedPrefs.activeChannel;
-        }
-        if (parsedPrefs && typeof parsedPrefs.unreadOnly === 'boolean') {
-          this.state.unreadOnly = parsedPrefs.unreadOnly;
-        }
-      }
-    } catch { /* Ignore corrupted feed prefs. */ }
-    try {
-      const raw = store.getSync(FEED_CACHE_KEY, '') as string;
-      if (!raw) return;
-      const parsed = JSON.parse(raw) as FeedCacheBlob;
-      if (parsed && Array.isArray(parsed.cards)) {
-        const cachedAll = parsed.cards.slice(0, 60);
-        this.channelCache.set('all', cachedAll);
-        if (this.state.cards.length === 0) {
-          this.state.cards = this.deriveChannelSlice(this.state.activeChannel);
-        }
-        if (parsed.unreadCounts) this.state.unreadCounts = parsed.unreadCounts;
-      }
-    } catch { /* Ignore corrupted local feed cache. */ }
-  }
-
-  private persistCache(): void {
-    const source = this.state.activeChannel === 'all' ? this.state.cards : (this.channelCache.get('all') ?? this.state.cards);
-    const compact: FeedCard[] = source.slice(0, 50).map((card: FeedCard): FeedCard => ({
+  private compactCard(card: FeedCard): FeedCard {
+    return {
       id: card.id,
       channel: card.channel,
       priority: card.priority,
@@ -359,7 +449,127 @@ export class FeedController {
       updated_at: card.updated_at,
       read_at: card.read_at,
       starred: card.starred
-    }));
+    };
+  }
+
+  private persistPendingDeletes(): void {
+    const records: StoredPendingDeleteRecord[] = [];
+    this.pendingDeletions.forEach((entry: PendingDeleteRecord): void => {
+      records.push({
+        card: this.compactCard(entry.card),
+        originAddress: entry.origin?.companion.address ?? entry.origin?.endpoint.address,
+        originComputerId: entry.origin?.companion.computerId,
+        originComputerName: entry.origin?.computerName
+      });
+    });
+    void this.host.saveSetting(FEED_PENDING_DELETES_KEY, JSON.stringify(records)).catch(() => {});
+  }
+
+  private resolvePendingDeleteOrigin(record: StoredPendingDeleteRecord): FeedCardOrigin | undefined {
+    const computers = this.host.computers();
+    let companion = record.originAddress
+      ? computers.find((item: Companion): boolean => item.address === record.originAddress)
+      : undefined;
+    if (!companion && record.originComputerId) {
+      companion = computers.find((item: Companion): boolean => item.computerId === record.originComputerId);
+    }
+    if (!companion) return undefined;
+    return {
+      companion: companion,
+      endpoint: this.host.scheduleEndpoint(companion),
+      computerName: record.originComputerName ?? this.host.scheduleComputerName(companion)
+    };
+  }
+
+  private restorePendingDeletes(): void {
+    const store = this.host.settings();
+    if (!store) return;
+    try {
+      const raw = store.getSync(FEED_PENDING_DELETES_KEY, '') as string;
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as StoredPendingDeleteRecord[];
+      if (!Array.isArray(parsed)) return;
+      for (const record of parsed) {
+        if (!record?.card?.id) continue;
+        const origin = this.resolvePendingDeleteOrigin(record);
+        this.pendingDeletions.set(record.card.id, { card: record.card, origin: origin });
+        this.pendingDeleteIds.add(record.card.id);
+      }
+    } catch { /* Ignore corrupted pending-delete state and keep the normal cache. */ }
+    this.retryPendingDeletes();
+  }
+
+  restoreCache(_address: string = ''): void {
+    const store = this.host.settings();
+    if (!store) return;
+    this.restorePendingDeletes();
+    try {
+      const rawPrefs = store.getSync(FEED_PREFS_KEY, '') as string;
+      if (rawPrefs) {
+        const parsedPrefs = JSON.parse(rawPrefs) as FeedUiPrefs;
+        if (parsedPrefs && typeof parsedPrefs.activeInfoChannel === 'string' && isValidInfoChannel(parsedPrefs.activeInfoChannel)) {
+          this.state.activeInfoChannel = parsedPrefs.activeInfoChannel;
+        }
+        if (parsedPrefs && typeof parsedPrefs.activeHomeTab === 'string' && isValidHomeTab(parsedPrefs.activeHomeTab)) {
+          this.state.activeHomeTab = parsedPrefs.activeHomeTab as FeedHomeTabId;
+        }
+        if (parsedPrefs && typeof parsedPrefs.activeViewTab === 'string' && isValidViewTab(parsedPrefs.activeViewTab)) {
+          this.state.activeViewTab = parsedPrefs.activeViewTab as FeedViewTabId;
+        }
+        this.state.activeChannel = this.state.activeHomeTab === 'ai' ? 'ai' : this.state.activeInfoChannel;
+        this.state.activeViewTab = normalizeViewTabForChannel(this.state.activeChannel, this.state.activeViewTab);
+      } else {
+        const rawV2 = store.getSync(FEED_V2_PREFS_KEY, '') as string;
+        const rawLegacy = rawV2 || (store.getSync(FEED_LEGACY_PREFS_KEY, '') as string);
+        if (rawLegacy) {
+          const parsedLegacy = JSON.parse(rawLegacy) as FeedUiPrefs;
+          if (parsedLegacy && typeof parsedLegacy.activeChannel === 'string') {
+            if (parsedLegacy.activeChannel === 'starred') {
+              this.state.activeHomeTab = 'info';
+              this.state.activeInfoChannel = 'info';
+              this.state.activeChannel = 'info';
+              this.state.activeViewTab = 'starred';
+            } else if (parsedLegacy.activeChannel === 'agent' || parsedLegacy.activeChannel === 'ai') {
+              this.state.activeHomeTab = 'ai';
+              this.state.activeChannel = 'ai';
+            } else if (parsedLegacy.activeChannel === 'stock' || parsedLegacy.activeChannel === 'daily') {
+              this.state.activeHomeTab = 'info';
+              this.state.activeInfoChannel = parsedLegacy.activeChannel;
+              this.state.activeChannel = parsedLegacy.activeChannel;
+            } else {
+              this.state.activeHomeTab = 'info';
+              this.state.activeInfoChannel = 'info';
+              this.state.activeChannel = 'info';
+            }
+          }
+          if (rawV2 && parsedLegacy && typeof parsedLegacy.activeViewTab === 'string' && isValidViewTab(parsedLegacy.activeViewTab)) {
+            this.state.activeViewTab = parsedLegacy.activeViewTab as FeedViewTabId;
+          }
+          this.state.activeViewTab = normalizeViewTabForChannel(this.state.activeChannel, this.state.activeViewTab);
+        }
+      }
+    } catch { /* Ignore corrupted feed prefs. */ }
+    try {
+      const raw = store.getSync(FEED_CACHE_KEY, '') as string;
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as FeedCacheBlob;
+      if (parsed && Array.isArray(parsed.cards)) {
+        const cachedAll = parsed.cards.slice(0, 60)
+          .filter((card: FeedCard): boolean => !this.pendingDeleteIds.has(card.id));
+        this.channelCache.set('all', cachedAll);
+        if (this.state.cards.length === 0) {
+          this.state.cards = this.deriveChannelSlice(this.state.activeChannel, this.state.activeViewTab);
+        }
+        if (parsed.unreadCounts) this.state.unreadCounts = parsed.unreadCounts;
+      }
+    } catch { /* Ignore corrupted local feed cache. */ }
+  }
+
+  private persistCache(): void {
+    const source = (this.state.activeChannel === 'all' && this.state.activeViewTab === 'all')
+      ? this.state.cards
+      : (this.channelCache.get('all') ?? this.state.cards);
+    const compact: FeedCard[] = source.slice(0, 50).map((card: FeedCard): FeedCard => this.compactCard(card));
     const blob: FeedCacheBlob = {
       cards: compact,
       unreadCounts: this.state.unreadCounts
@@ -368,7 +578,7 @@ export class FeedController {
   }
 
   resetForComputerSwitch(_nextAddress: string): void {
-    this.flushPendingUndo();
+    this.flushPendingDeletes();
     this.stopSpeech();
     this.clearDeleteTimers();
     this.clearSkeletonTimer();
@@ -386,7 +596,6 @@ export class FeedController {
     this.state.error = '';
     this.state.newArrivalCount = 0;
     this.state.deletingCardIds = [];
-    this.pendingDeleteIds.clear();
     this.pendingDeleteSnapshots.clear();
     this.failedDeleteIds.clear();
     this.channelCache.clear();
@@ -398,12 +607,12 @@ export class FeedController {
     return this.cardOrigins.get(cardId)?.companion;
   }
 
-  saveScrollOffset(channel: string, yOffset: number): void {
-    this.channelScrollOffsets.set(channel, Math.max(0, yOffset));
+  saveScrollOffset(channel: string, yOffset: number, viewTab: FeedViewTabId = this.state.activeViewTab): void {
+    this.channelScrollOffsets.set(feedSliceKey(channel, viewTab), Math.max(0, yOffset));
   }
 
-  scrollOffsetFor(channel: string): number {
-    return this.channelScrollOffsets.get(channel) ?? 0;
+  scrollOffsetFor(channel: string, viewTab: FeedViewTabId = this.state.activeViewTab): number {
+    return this.channelScrollOffsets.get(feedSliceKey(channel, viewTab)) ?? 0;
   }
 
   setScrolledDown(down: boolean): void {
@@ -418,29 +627,66 @@ export class FeedController {
   }
 
   displayedCards(): FeedCard[] {
-    if (!this.state.unreadOnly) return this.state.cards;
-    return this.state.cards.filter((card: FeedCard): boolean => card.read_at === null || card.read_at === undefined);
+    const channel = this.state.activeChannel;
+    const viewTab = this.state.activeViewTab;
+    return this.state.cards.filter((card: FeedCard): boolean => cardMatchesSlice(card, channel, viewTab));
   }
 
-  toggleUnreadOnly(): void {
+  selectHomeTab(tabId: FeedHomeTabId): void {
     this.triggerHaptic('tick');
-    this.state.unreadOnly = !this.state.unreadOnly;
+    if (this.state.activeHomeTab === tabId) {
+      if (tabId !== 'todo') {
+        void this.refresh(true);
+      }
+      return;
+    }
+    this.state.activeHomeTab = tabId;
+    if (tabId === 'todo') {
+      this.persistUiPrefs();
+      return;
+    }
+    const nextChannel = tabId === 'ai' ? 'ai' : this.state.activeInfoChannel;
+    this.state.activeChannel = nextChannel;
+    this.state.activeViewTab = normalizeViewTabForChannel(nextChannel, this.state.activeViewTab);
+    this.state.nextCursor = '';
+    this.state.error = '';
+    this.state.newArrivalCount = 0;
+    this.state.cards = this.deriveChannelSlice(nextChannel, this.state.activeViewTab);
     this.persistUiPrefs();
+    void this.refresh(false);
   }
 
-  setUnreadOnly(enabled: boolean): void {
-    if (this.state.unreadOnly === enabled) return;
+  homeTabBadgeCount(tabId: FeedHomeTabId): number {
+    if (tabId === 'info') return this.channelBadgeCount('info');
+    if (tabId === 'ai') return this.channelBadgeCount('ai');
+    return 0;
+  }
+
+  selectViewTab(viewTab: FeedViewTabId): void {
     this.triggerHaptic('tick');
-    this.state.unreadOnly = enabled;
+    if (this.state.activeViewTab === viewTab) {
+      void this.refresh(true);
+      return;
+    }
+    this.state.activeViewTab = viewTab;
+    this.state.nextCursor = '';
+    this.state.error = '';
+    this.state.newArrivalCount = 0;
+    this.state.cards = this.deriveChannelSlice(this.state.activeChannel, viewTab);
     this.persistUiPrefs();
+    void this.refresh(false);
   }
 
-  private buildListPath(channel: string, cursor: string = '', limit: number = 60): string {
+  private buildListPath(channel: string, viewTab: FeedViewTabId, cursor: string = '', limit: number = 60): string {
     const parts: string[] = [`limit=${limit}`];
-    if (channel === 'starred') {
+    if (channel && channel !== 'all') {
+      const apiChannel = channel === 'ai' ? 'agent' : channel;
+      parts.push(`channel=${encodeURIComponent(apiChannel)}`);
+    }
+    if (viewTab === 'unread') {
+      parts.push('unread_only=1');
+    } else if (viewTab === 'starred') {
       parts.push('starred=1');
-    } else if (channel && channel !== 'all') {
-      parts.push(`channel=${encodeURIComponent(channel)}`);
     }
     if (cursor) parts.push(`cursor=${encodeURIComponent(cursor)}`);
     return `/api/feed?${parts.join('&')}`;
@@ -449,32 +695,42 @@ export class FeedController {
   channelBadgeCount(channel: string): number {
     const counts = this.state.unreadCounts;
     if (channel === 'all') return counts.all;
+    if (channel === 'info') return counts.stock + counts.daily;
     if (channel === 'stock') return counts.stock;
     if (channel === 'daily') return counts.daily;
+    if (channel === 'ai') return counts.agent;
     if (channel === 'agent') return counts.agent;
     if (channel === 'starred') return counts.starred;
     return 0;
   }
 
   currentChannelUnreadCount(): number {
-    const channel = this.state.activeChannel;
-    if (channel === 'starred') {
-      return this.state.cards.filter((card: FeedCard): boolean => card.read_at === null || card.read_at === undefined).length;
+    if (this.state.activeHomeTab === 'todo') return 0;
+    if (this.state.activeViewTab === 'starred') {
+      return this.displayedCards().filter((card: FeedCard): boolean => card.read_at === null || card.read_at === undefined).length;
     }
-    return this.channelBadgeCount(channel);
+    return this.channelBadgeCount(this.state.activeChannel);
   }
 
   selectChannel(channel: string): void {
     this.triggerHaptic('tick');
-    if (this.state.activeChannel === channel) {
+    const normalized = channel === 'agent' ? 'ai' : (channel === 'all' ? 'info' : channel);
+    if (normalized === 'ai') {
+      this.selectHomeTab('ai');
+      return;
+    }
+    const target = isValidInfoChannel(normalized) ? normalized : 'info';
+    if (this.state.activeHomeTab === 'info' && this.state.activeChannel === target) {
       void this.refresh(true);
       return;
     }
-    this.state.activeChannel = channel;
+    this.state.activeHomeTab = 'info';
+    this.state.activeInfoChannel = target;
+    this.state.activeChannel = target;
     this.state.nextCursor = '';
     this.state.error = '';
     this.state.newArrivalCount = 0;
-    this.state.cards = this.deriveChannelSlice(channel);
+    this.state.cards = this.deriveChannelSlice(target, this.state.activeViewTab);
     this.persistUiPrefs();
     void this.refresh(false);
   }
@@ -497,21 +753,45 @@ export class FeedController {
     return cloneCard(card, undefined, undefined, undefined, undefined, undefined, undefined, tags);
   }
 
-  private async fetchGroupFeed(group: ComputerGroup, channel: string, multiComputer: boolean): Promise<ComputerFeedBatch | undefined> {
+  private async fetchGroupFeed(
+    group: ComputerGroup,
+    channel: string,
+    viewTab: FeedViewTabId,
+    multiComputer: boolean
+  ): Promise<ComputerFeedBatch | undefined> {
     const connections = this.orderedGroupConnections(group);
-    const path = this.buildListPath(channel, '', 60);
+    const path = this.buildListPath(channel, viewTab, '', 60);
     for (const record of connections) {
       const endpoint = this.host.scheduleEndpoint(record);
       const computerName = this.host.scheduleComputerName(record);
       try {
-        const reply: BridgeReply = await this.host.request(path, undefined, endpoint);
+        let reply: BridgeReply | undefined = undefined;
+        let fallbackNeeded = false;
+        try {
+          reply = await this.host.request(path, undefined, endpoint);
+        } catch (firstError) {
+          if ((channel === 'info' || channel === 'ai') && firstError instanceof BridgeFailure && firstError.status === 400) {
+            fallbackNeeded = true;
+          } else if (firstError instanceof BridgeFailure && firstError.status === 401 && record.address === this.host.base()) {
+            this.host.onUnauthorized();
+            return undefined;
+          } else {
+            continue;
+          }
+        }
+        if (fallbackNeeded || !reply) {
+          const fallbackPath = this.buildListPath('all', viewTab, '', 60);
+          reply = await this.host.request(fallbackPath, undefined, endpoint);
+        }
         const origin: FeedCardOrigin = {
           companion: record,
           endpoint: endpoint,
           computerName: computerName
         };
         const rawCards = Array.isArray(reply.cards) ? reply.cards : [];
-        const cards = rawCards.map((card: FeedCard): FeedCard => this.tagCardWithComputer(card, computerName, multiComputer));
+        const cards = rawCards
+          .filter((card: FeedCard): boolean => cardMatchesChannel(card, channel))
+          .map((card: FeedCard): FeedCard => this.tagCardWithComputer(card, computerName, multiComputer));
         return {
           cards: cards,
           origin: origin,
@@ -539,6 +819,9 @@ export class FeedController {
     }
     const seq = ++this.listSeq;
     const channel = this.state.activeChannel;
+    const viewTab = this.state.activeViewTab;
+    const sliceKey = feedSliceKey(channel, viewTab);
+    this.retryPendingDeletes();
     const prevTopCreatedAt = this.state.cards.length > 0 ? this.state.cards[0].created_at : 0;
     const prevIds = new Set<string>(this.state.cards.map((item: FeedCard): string => item.id));
 
@@ -557,7 +840,7 @@ export class FeedController {
     try {
       const batches = await Promise.all(
         groups.map((group: ComputerGroup): Promise<ComputerFeedBatch | undefined> =>
-          this.fetchGroupFeed(group, channel, multiComputer)
+          this.fetchGroupFeed(group, channel, viewTab, multiComputer)
         )
       );
       if (seq !== this.listSeq) return;
@@ -582,7 +865,22 @@ export class FeedController {
           liveCard = batch.activeLive;
         }
         for (const card of batch.cards) {
-          if (seenIds.has(card.id) || this.pendingDeleteIds.has(card.id) || this.isDeleting(card.id)) continue;
+          if (seenIds.has(card.id)) continue;
+          if (this.pendingDeleteIds.has(card.id) || this.isDeleting(card.id)) {
+            seenIds.add(card.id);
+            const isUnread = card.read_at === null || card.read_at === undefined;
+            if (isUnread) {
+              totalUnread.all = Math.max(0, totalUnread.all - 1);
+              if (card.channel === 'stock') totalUnread.stock = Math.max(0, totalUnread.stock - 1);
+              else if (card.channel === 'daily') totalUnread.daily = Math.max(0, totalUnread.daily - 1);
+              else if (card.channel === 'agent') totalUnread.agent = Math.max(0, totalUnread.agent - 1);
+              else if (card.channel === 'system') totalUnread.system = Math.max(0, totalUnread.system - 1);
+            }
+            if (card.starred === true) {
+              totalUnread.starred = Math.max(0, totalUnread.starred - 1);
+            }
+            continue;
+          }
           seenIds.add(card.id);
           merged.push(card);
           origins.set(card.id, batch.origin);
@@ -592,7 +890,10 @@ export class FeedController {
       if (!anyReachable && this.state.cards.length === 0) {
         this.state.error = '暂时无法连接已配对电脑，请确认电脑端已升级并下拉重试。';
       } else if (anyReachable) {
-        const sorted = sortCardsDesc(merged);
+        const sortedAll = sortCardsDesc(merged);
+        const sorted = viewTab === 'all'
+          ? sortedAll
+          : sortedAll.filter((card: FeedCard): boolean => cardMatchesViewTab(card, viewTab, channel));
         if (this.scrolledDown && prevTopCreatedAt > 0) {
           let arrived = 0;
           for (const item of sorted) {
@@ -603,7 +904,7 @@ export class FeedController {
           }
         }
         this.state.cards = sorted;
-        this.channelCache.set(channel, sorted);
+        this.channelCache.set(sliceKey, sorted);
         this.cardOrigins = origins;
         this.computerCursors = cursors;
         this.activeOrigins = activeOrigins;
@@ -629,6 +930,8 @@ export class FeedController {
     }
     const seq = this.listSeq;
     const channel = this.state.activeChannel;
+    const viewTab = this.state.activeViewTab;
+    const sliceKey = feedSliceKey(channel, viewTab);
     const multiComputer = this.activeOrigins.size > 1;
     this.state.loadingMore = true;
     try {
@@ -641,13 +944,16 @@ export class FeedController {
         const origin = this.activeOrigins.get(address);
         if (!origin) return;
         try {
-          const reply: BridgeReply = await this.host.request(this.buildListPath(channel, cursor, 40), undefined, origin.endpoint);
+          const reply: BridgeReply = await this.host.request(this.buildListPath(channel, viewTab, cursor, 40), undefined, origin.endpoint);
           if (seq !== this.listSeq) return;
           const incoming = Array.isArray(reply.cards) ? reply.cards : [];
           for (const raw of incoming) {
             if (!seen.has(raw.id) && !this.pendingDeleteIds.has(raw.id)) {
               seen.add(raw.id);
-              nextCards.push(this.tagCardWithComputer(raw, origin.computerName, multiComputer));
+              const tagged = this.tagCardWithComputer(raw, origin.computerName, multiComputer);
+              if (cardMatchesViewTab(tagged, viewTab, channel)) {
+                nextCards.push(tagged);
+              }
               this.cardOrigins.set(raw.id, origin);
             }
           }
@@ -663,7 +969,7 @@ export class FeedController {
       if (nextCards.length > 0) {
         const combined = sortCardsDesc(this.state.cards.concat(nextCards));
         this.state.cards = combined;
-        this.channelCache.set(channel, combined);
+        this.channelCache.set(sliceKey, combined);
       }
       this.state.nextCursor = this.computerCursors.size > 0 ? 'more' : '';
     } finally {
@@ -788,8 +1094,25 @@ export class FeedController {
 
   private restoreCardToCaches(card: FeedCard): void {
     this.channelCache.forEach((cached: FeedCard[], key: string): void => {
-      if (cardMatchesChannel(card, key) && !cached.some((item: FeedCard): boolean => item.id === card.id)) {
+      const keyChannel = parseSliceChannel(key);
+      const keyView = parseSliceViewTab(key);
+      if (cardMatchesSlice(card, keyChannel, keyView) && !cached.some((item: FeedCard): boolean => item.id === card.id)) {
         this.channelCache.set(key, sortCardsDesc(cached.concat([card])));
+      }
+    });
+  }
+
+  private syncCardIntoFilteredCaches(card: FeedCard): void {
+    this.channelCache.forEach((cached: FeedCard[], key: string): void => {
+      const keyChannel = parseSliceChannel(key);
+      const keyView = parseSliceViewTab(key);
+      if (keyView === 'all') return;
+      const matches = cardMatchesSlice(card, keyChannel, keyView);
+      const exists = cached.some((item: FeedCard): boolean => item.id === card.id);
+      if (matches && !exists) {
+        this.channelCache.set(key, sortCardsDesc(cached.concat([card])));
+      } else if (!matches && exists) {
+        this.channelCache.set(key, cached.filter((item: FeedCard): boolean => item.id !== card.id));
       }
     });
   }
@@ -813,6 +1136,7 @@ export class FeedController {
     const wasUnread = existing ? (existing.read_at === null || existing.read_at === undefined) : false;
     const prevCounts = cloneUnreadCounts(this.state.unreadCounts);
     const prevLive = this.state.activeLiveCard;
+    const removedFromUnreadTab = read && this.state.activeViewTab === 'unread';
 
     if (withFeedback) this.triggerHaptic('tick');
 
@@ -820,6 +1144,11 @@ export class FeedController {
     if (existing) {
       const optimistic = cloneCard(existing, read ? Date.now() : null);
       this.patchCardEverywhere(optimistic);
+      this.syncCardIntoFilteredCaches(optimistic);
+      if (removedFromUnreadTab) {
+        this.state.cards = this.state.cards.filter((item: FeedCard): boolean => item.id !== cardId);
+        this.channelCache.set(feedSliceKey(this.state.activeChannel, 'unread'), this.state.cards);
+      }
       if (this.state.activeCard?.id === cardId) this.state.activeCard = optimistic;
       if (read && wasUnread) this.adjustUnreadDelta(optimistic, -1);
       else if (!read && !wasUnread) this.adjustUnreadDelta(optimistic, 1);
@@ -836,6 +1165,7 @@ export class FeedController {
       const reply: BridgeReply = await this.host.request(`/api/feed/${encodeURIComponent(cardId)}/read`, { read: read }, endpoint);
       if (reply.card) {
         this.patchCardEverywhere(reply.card);
+        this.syncCardIntoFilteredCaches(reply.card);
         if (this.state.activeCard?.id === cardId) this.state.activeCard = reply.card;
       }
       this.persistCache();
@@ -843,6 +1173,12 @@ export class FeedController {
       // Rollback optimistic update on failure
       if (existing) {
         this.patchCardEverywhere(existing);
+        this.syncCardIntoFilteredCaches(existing);
+        if (removedFromUnreadTab && this.state.activeViewTab === 'unread' &&
+          !this.state.cards.some((item: FeedCard): boolean => item.id === existing.id)) {
+          this.state.cards = sortCardsDesc(this.state.cards.concat([existing]));
+          this.channelCache.set(feedSliceKey(this.state.activeChannel, 'unread'), this.state.cards);
+        }
         if (this.state.activeCard?.id === cardId) this.state.activeCard = existing;
         this.state.unreadCounts = prevCounts;
         this.state.activeLiveCard = prevLive;
@@ -857,40 +1193,51 @@ export class FeedController {
     if (!this.host.isPaired()) return;
     this.triggerHaptic('confirm');
     const channel = this.state.activeChannel;
+    const viewTab = this.state.activeViewTab;
+    const sliceKey = feedSliceKey(channel, viewTab);
     const now = Date.now();
+    const unreadInView = this.state.cards.filter((card: FeedCard): boolean => card.read_at === null || card.read_at === undefined);
 
     // Optimistic local mark-all-read across active list & all channel caches
     const marked = this.state.cards.map((card: FeedCard): FeedCard => (
       card.read_at ? card : cloneCard(card, now)
     ));
-    this.state.cards = marked;
-    this.channelCache.set(channel, marked);
+    if (viewTab === 'unread') {
+      this.state.cards = [];
+      this.channelCache.set(sliceKey, []);
+    } else {
+      this.state.cards = marked;
+      this.channelCache.set(sliceKey, marked);
+    }
     const affectedIds = new Set<string>(marked.map((card: FeedCard): string => card.id));
     this.channelCache.forEach((cached: FeedCard[], key: string): void => {
-      if (key === channel) return;
-      this.channelCache.set(key, cached.map((card: FeedCard): FeedCard => {
+      if (key === sliceKey) return;
+      const keyView = parseSliceViewTab(key);
+      const updated = cached.map((card: FeedCard): FeedCard => {
         if (card.read_at) return card;
+        if (viewTab === 'starred') {
+          if (affectedIds.has(card.id) || (card.starred === true && cardMatchesChannel(card, channel))) {
+            return cloneCard(card, now);
+          }
+          return card;
+        }
         if (channel === 'all' || affectedIds.has(card.id) || cardMatchesChannel(card, channel)) {
           return cloneCard(card, now);
         }
         return card;
-      }));
+      });
+      this.channelCache.set(
+        key,
+        keyView === 'unread'
+          ? updated.filter((card: FeedCard): boolean => card.read_at === null || card.read_at === undefined)
+          : updated
+      );
     });
-    if (channel === 'all') {
-      this.state.unreadCounts = {
-        all: 0, stock: 0, daily: 0, agent: 0, system: 0, starred: this.state.unreadCounts.starred
-      };
-    } else if (channel === 'stock' || channel === 'daily' || channel === 'agent') {
-      const prevChannelCount = this.channelBadgeCount(channel);
-      this.state.unreadCounts = {
-        all: Math.max(0, this.state.unreadCounts.all - prevChannelCount),
-        stock: channel === 'stock' ? 0 : this.state.unreadCounts.stock,
-        daily: channel === 'daily' ? 0 : this.state.unreadCounts.daily,
-        agent: channel === 'agent' ? 0 : this.state.unreadCounts.agent,
-        system: this.state.unreadCounts.system,
-        starred: this.state.unreadCounts.starred
-      };
-    } else if (channel === 'starred') {
+    for (const card of marked) {
+      if (card.read_at === now) this.syncCardIntoFilteredCaches(card);
+    }
+
+    if (viewTab === 'starred') {
       let stockDec = 0;
       let dailyDec = 0;
       let agentDec = 0;
@@ -914,12 +1261,60 @@ export class FeedController {
           starred: this.state.unreadCounts.starred
         };
       }
+    } else if (channel === 'all') {
+      this.state.unreadCounts = {
+        all: 0, stock: 0, daily: 0, agent: 0, system: 0, starred: this.state.unreadCounts.starred
+      };
+    } else if (channel === 'info') {
+      const dec = this.state.unreadCounts.stock + this.state.unreadCounts.daily;
+      this.state.unreadCounts = {
+        all: Math.max(0, this.state.unreadCounts.all - dec),
+        stock: 0,
+        daily: 0,
+        agent: this.state.unreadCounts.agent,
+        system: this.state.unreadCounts.system,
+        starred: this.state.unreadCounts.starred
+      };
+    } else if (channel === 'ai') {
+      const dec = this.state.unreadCounts.agent;
+      this.state.unreadCounts = {
+        all: Math.max(0, this.state.unreadCounts.all - dec),
+        stock: this.state.unreadCounts.stock,
+        daily: this.state.unreadCounts.daily,
+        agent: 0,
+        system: this.state.unreadCounts.system,
+        starred: this.state.unreadCounts.starred
+      };
+    } else if (channel === 'stock' || channel === 'daily' || channel === 'agent') {
+      const prevChannelCount = this.channelBadgeCount(channel);
+      this.state.unreadCounts = {
+        all: Math.max(0, this.state.unreadCounts.all - prevChannelCount),
+        stock: channel === 'stock' ? 0 : this.state.unreadCounts.stock,
+        daily: channel === 'daily' ? 0 : this.state.unreadCounts.daily,
+        agent: channel === 'agent' ? 0 : this.state.unreadCounts.agent,
+        system: this.state.unreadCounts.system,
+        starred: this.state.unreadCounts.starred
+      };
     }
-    this.state.activeLiveCard = undefined;
-    this.syncFeedLiveActivity();
+    if (viewTab !== 'starred' || (this.state.activeLiveCard && affectedIds.has(this.state.activeLiveCard.id))) {
+      this.state.activeLiveCard = undefined;
+      this.syncFeedLiveActivity();
+    }
     this.persistCache();
     this.toast('已全部标为已读');
 
+    if (viewTab === 'starred' && channel !== 'all') {
+      await Promise.all(unreadInView.map(async (card: FeedCard): Promise<void> => {
+        const origin = this.cardOrigins.get(card.id);
+        const endpoint = origin ? origin.endpoint : this.host.endpoint();
+        try {
+          await this.host.request(`/api/feed/${encodeURIComponent(card.id)}/read`, { read: true }, endpoint);
+        } catch {}
+      }));
+      return;
+    }
+
+    const remoteChannel = viewTab === 'starred' ? 'starred' : (channel === 'ai' ? 'agent' : channel);
     const targets: FeedCardOrigin[] = Array.from(this.activeOrigins.values());
     if (targets.length === 0) {
       const fallback = this.host.computers().find((item: Companion): boolean => item.address === this.host.base());
@@ -935,8 +1330,24 @@ export class FeedController {
     let anyCounts = false;
     await Promise.all(targets.map(async (origin: FeedCardOrigin): Promise<void> => {
       try {
-        const reply: BridgeReply = await this.host.request('/api/feed/read-all', { channel: channel }, origin.endpoint);
-        if (reply.unread_counts) {
+        let reply: BridgeReply | undefined = undefined;
+        let fallbackNeeded = false;
+        try {
+          reply = await this.host.request('/api/feed/read-all', { channel: remoteChannel }, origin.endpoint);
+        } catch (firstError) {
+          if ((remoteChannel === 'info' || remoteChannel === 'ai') && firstError instanceof BridgeFailure && firstError.status === 400) {
+            fallbackNeeded = true;
+          } else {
+            return;
+          }
+        }
+        if (fallbackNeeded) {
+          const subChannels = remoteChannel === 'info' ? ['stock', 'daily'] : ['agent', 'system'];
+          for (const sub of subChannels) {
+            reply = await this.host.request('/api/feed/read-all', { channel: sub }, origin.endpoint);
+          }
+        }
+        if (reply?.unread_counts) {
           addUnreadCounts(totalUnread, reply.unread_counts);
           anyCounts = true;
         }
@@ -954,13 +1365,14 @@ export class FeedController {
     const nextStarred = !prevStarred;
     const prevCounts = cloneUnreadCounts(this.state.unreadCounts);
     const prevActiveCard = this.state.activeCard?.id === card.id ? this.state.activeCard : undefined;
-    const removedFromStarredTab = !nextStarred && this.state.activeChannel === 'starred';
+    const removedFromStarredTab = !nextStarred && this.state.activeViewTab === 'starred';
 
     this.triggerHaptic('soft');
 
     // Optimistic update (< 16ms)
     const optimistic = cloneCard(card, undefined, nextStarred);
     this.patchCardEverywhere(optimistic);
+    this.syncCardIntoFilteredCaches(optimistic);
     if (this.state.activeCard?.id === card.id) this.state.activeCard = optimistic;
     this.state.unreadCounts = {
       all: this.state.unreadCounts.all,
@@ -972,17 +1384,7 @@ export class FeedController {
     };
     if (removedFromStarredTab) {
       this.state.cards = this.state.cards.filter((item: FeedCard): boolean => item.id !== card.id);
-      this.channelCache.set('starred', this.state.cards);
-    } else if (nextStarred) {
-      const starredCached = this.channelCache.get('starred');
-      if (starredCached && !starredCached.some((item: FeedCard): boolean => item.id === card.id)) {
-        this.channelCache.set('starred', sortCardsDesc(starredCached.concat([optimistic])));
-      }
-    } else {
-      const starredCached = this.channelCache.get('starred');
-      if (starredCached) {
-        this.channelCache.set('starred', starredCached.filter((item: FeedCard): boolean => item.id !== card.id));
-      }
+      this.channelCache.set(feedSliceKey(this.state.activeChannel, 'starred'), this.state.cards);
     }
     this.persistCache();
 
@@ -992,16 +1394,19 @@ export class FeedController {
       const reply: BridgeReply = await this.host.request(`/api/feed/${encodeURIComponent(card.id)}/star`, { starred: nextStarred }, endpoint);
       if (reply.card) {
         this.patchCardEverywhere(reply.card);
+        this.syncCardIntoFilteredCaches(reply.card);
         if (this.state.activeCard?.id === card.id) this.state.activeCard = reply.card;
       }
       this.persistCache();
     } catch {
       // Rollback optimistic update on failure
       this.patchCardEverywhere(card);
+      this.syncCardIntoFilteredCaches(card);
       if (prevActiveCard && this.state.activeCard?.id === card.id) this.state.activeCard = prevActiveCard;
-      if (removedFromStarredTab && this.state.activeChannel === 'starred') {
+      if (removedFromStarredTab && this.state.activeViewTab === 'starred' &&
+        !this.state.cards.some((item: FeedCard): boolean => item.id === card.id)) {
         this.state.cards = sortCardsDesc(this.state.cards.concat([card]));
-        this.channelCache.set('starred', this.state.cards);
+        this.channelCache.set(feedSliceKey(this.state.activeChannel, 'starred'), this.state.cards);
       }
       this.state.unreadCounts = prevCounts;
       this.persistCache();
@@ -1052,6 +1457,8 @@ export class FeedController {
 
     this.pendingDeleteIds.add(card.id);
     this.pendingDeleteSnapshots.set(card.id, card);
+    this.pendingDeletions.set(card.id, { card: card, origin: this.cardOrigins.get(card.id) });
+    this.persistPendingDeletes();
     this.failedDeleteIds.delete(card.id);
 
     const inList = this.state.cards.some((item: FeedCard): boolean => item.id === card.id);
@@ -1069,7 +1476,7 @@ export class FeedController {
     }
   }
 
-  finishDeleteAnimation(cardId: string): void {
+  finishDeleteAnimation(cardId: string, commitImmediately: boolean = false): void {
     this.clearDeleteTimer(cardId);
     if (this.state.deletingCardIds.includes(cardId)) {
       this.state.deletingCardIds = this.state.deletingCardIds.filter((id: string): boolean => id !== cardId);
@@ -1079,12 +1486,13 @@ export class FeedController {
       return;
     }
     const removedCard = this.state.cards.find((item: FeedCard): boolean => item.id === cardId)
-      ?? this.pendingDeleteSnapshots.get(cardId);
+      ?? this.pendingDeleteSnapshots.get(cardId)
+      ?? this.pendingDeletions.get(cardId)?.card;
     this.pendingDeleteSnapshots.delete(cardId);
     if (!removedCard) return;
 
     const nextCards = this.state.cards.filter((item: FeedCard): boolean => item.id !== cardId);
-    if (this.motionEnabled()) {
+    if (!commitImmediately && this.motionEnabled()) {
       try {
         this.host.getUIContext().animateTo({ duration: 260, curve: Curve.Friction }, () => {
           this.state.cards = nextCards;
@@ -1103,8 +1511,19 @@ export class FeedController {
     }
     this.persistCache();
 
+    const origin = this.pendingDeletions.get(cardId)?.origin ?? this.cardOrigins.get(cardId);
+    if (commitImmediately) {
+      if (this.pendingUndo?.card.id === cardId) {
+        clearTimeout(this.pendingUndo.timer);
+        this.pendingUndo = undefined;
+        this.state.undoCard = undefined;
+        this.state.undoTitle = '';
+      }
+      void this.commitDeleteRemote(removedCard, origin);
+      return;
+    }
+
     // Hold remote deletion in a 3.5s undo window (Undo over Confirm)
-    const origin = this.cardOrigins.get(cardId);
     const timer = setTimeout(() => {
       if (this.pendingUndo?.card.id === cardId) {
         this.flushPendingUndo();
@@ -1124,11 +1543,13 @@ export class FeedController {
     this.state.undoCard = undefined;
     this.state.undoTitle = '';
     this.pendingDeleteIds.delete(entry.card.id);
+    this.pendingDeletions.delete(entry.card.id);
+    this.persistPendingDeletes();
     if (entry.origin) {
       this.cardOrigins.set(entry.card.id, entry.origin);
     }
     this.restoreCardToCaches(entry.card);
-    if (cardMatchesChannel(entry.card, this.state.activeChannel) &&
+    if (cardMatchesSlice(entry.card, this.state.activeChannel, this.state.activeViewTab) &&
       !this.state.cards.some((item: FeedCard): boolean => item.id === entry.card.id)) {
       const restored = sortCardsDesc(this.state.cards.concat([entry.card]));
       if (this.motionEnabled()) {
@@ -1158,38 +1579,109 @@ export class FeedController {
     void this.commitDeleteRemote(entry.card, entry.origin);
   }
 
-  private async commitDeleteRemote(card: FeedCard, savedOrigin?: FeedCardOrigin): Promise<void> {
-    const origin = savedOrigin ?? this.cardOrigins.get(card.id);
-    const endpoint = origin ? origin.endpoint : this.host.endpoint();
-    try {
-      await this.host.request(`/api/feed/${encodeURIComponent(card.id)}/delete`, {}, endpoint);
-      this.cardOrigins.delete(card.id);
-      this.pendingDeleteIds.delete(card.id);
-      this.persistCache();
-    } catch (error) {
-      if (error instanceof BridgeFailure && error.status === 404) {
-        this.cardOrigins.delete(card.id);
-        this.pendingDeleteIds.delete(card.id);
-        this.persistCache();
-        return;
-      }
-      const wasRemoved = !this.state.cards.some((item: FeedCard): boolean => item.id === card.id);
-      this.failedDeleteIds.add(card.id);
-      this.pendingDeleteIds.delete(card.id);
-      this.clearDeleteTimer(card.id);
-      if (this.state.deletingCardIds.includes(card.id)) {
-        this.state.deletingCardIds = this.state.deletingCardIds.filter((id: string): boolean => id !== card.id);
-      }
-      if (wasRemoved) {
-        if (origin) this.cardOrigins.set(card.id, origin);
-        this.restoreCardToCaches(card);
-        if (cardMatchesChannel(card, this.state.activeChannel)) {
-          this.state.cards = sortCardsDesc(this.state.cards.concat([card]));
+  flushPendingDeletes(): void {
+    const animating = this.state.deletingCardIds.slice();
+    for (const cardId of animating) {
+      this.finishDeleteAnimation(cardId, true);
+    }
+    this.flushPendingUndo();
+    this.retryPendingDeletes();
+  }
+
+  retryPendingDeletes(): void {
+    if (!this.host.isPaired() || this.pendingDeletions.size === 0) return;
+    this.pendingDeletions.forEach((entry: PendingDeleteRecord, cardId: string): void => {
+      if (this.pendingUndo?.card.id === cardId) return;
+      if (this.isDeleting(cardId)) return;
+      if (this.inFlightDeleteIds.has(cardId)) return;
+      const origin = entry.origin ?? this.cardOrigins.get(cardId);
+      void this.commitDeleteRemote(entry.card, origin);
+    });
+  }
+
+  private clearPendingDelete(cardId: string): void {
+    this.cardOrigins.delete(cardId);
+    this.pendingDeleteIds.delete(cardId);
+    this.pendingDeletions.delete(cardId);
+    this.persistPendingDeletes();
+    this.persistCache();
+  }
+
+  private collectDeleteEndpoints(cardId: string, savedOrigin?: FeedCardOrigin): DeleteEndpointPlan {
+    const endpoints: BridgeEndpoint[] = [];
+    const seenAddresses = new Set<string>();
+    const addEndpoint = (endpoint?: BridgeEndpoint): void => {
+      if (!endpoint || !endpoint.address || seenAddresses.has(endpoint.address)) return;
+      seenAddresses.add(endpoint.address);
+      endpoints.push(endpoint);
+    };
+
+    const groups = computerGroups(this.host.computers());
+    const origin = savedOrigin ?? this.pendingDeletions.get(cardId)?.origin ?? this.cardOrigins.get(cardId);
+    if (origin) {
+      addEndpoint(origin.endpoint);
+      const ownerGroup = groups.find((group: ComputerGroup): boolean =>
+        group.connections.some((item: Companion): boolean =>
+          item.address === origin.companion.address ||
+          (!!origin.companion.computerId && item.computerId === origin.companion.computerId)
+        )
+      );
+      if (ownerGroup) {
+        for (const conn of this.orderedGroupConnections(ownerGroup)) {
+          addEndpoint(this.host.scheduleEndpoint(conn));
         }
-        this.applyCardRemovalDelta(card, 1);
-        this.persistCache();
       }
-      this.toast('删除失败，请检查电脑端连接');
+      return { endpoints: endpoints, knownOwner: true };
+    }
+
+    addEndpoint(this.host.endpoint());
+    this.activeOrigins.forEach((activeOrigin: FeedCardOrigin): void => {
+      addEndpoint(activeOrigin.endpoint);
+    });
+    for (const group of groups) {
+      for (const conn of this.orderedGroupConnections(group)) {
+        addEndpoint(this.host.scheduleEndpoint(conn));
+      }
+    }
+    return { endpoints: endpoints, knownOwner: groups.length <= 1 };
+  }
+
+  private async commitDeleteRemote(card: FeedCard, savedOrigin?: FeedCardOrigin): Promise<void> {
+    if (!this.pendingDeleteIds.has(card.id) || this.inFlightDeleteIds.has(card.id)) return;
+    const plan = this.collectDeleteEndpoints(card.id, savedOrigin);
+    if (plan.endpoints.length === 0) return;
+
+    this.inFlightDeleteIds.add(card.id);
+    let sawNotFound = false;
+    let sawFailure = false;
+    try {
+      for (const endpoint of plan.endpoints) {
+        if (!this.pendingDeleteIds.has(card.id)) return;
+        try {
+          await this.host.request(`/api/feed/${encodeURIComponent(card.id)}/delete`, {}, endpoint);
+          this.clearPendingDelete(card.id);
+          return;
+        } catch (error) {
+          if (error instanceof BridgeFailure && error.status === 404 && error.message === 'card_not_found') {
+            sawNotFound = true;
+            if (plan.knownOwner) {
+              this.clearPendingDelete(card.id);
+              return;
+            }
+            continue;
+          }
+          if (error instanceof BridgeFailure && error.status === 401 && endpoint.address === this.host.base()) {
+            this.host.onUnauthorized();
+            return;
+          }
+          sawFailure = true;
+        }
+      }
+      if (!sawFailure && sawNotFound) {
+        this.clearPendingDelete(card.id);
+      }
+    } finally {
+      this.inFlightDeleteIds.delete(card.id);
     }
   }
 
@@ -1292,7 +1784,7 @@ export class FeedController {
   }
 
   dispose(): void {
-    this.flushPendingUndo();
+    this.flushPendingDeletes();
     this.clearDeleteTimers();
     this.clearSkeletonTimer();
     this.clearDetailSkeletonTimer();

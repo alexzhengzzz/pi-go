@@ -7,6 +7,7 @@ import { findSession as findPiSession, invalidateSessionCatalog, listSessions as
 import { archivedCodexSessionIds, codexHome, findCodexSession, invalidateCodexCatalog, listCodexSessions } from './codex/catalog.mjs';
 import { agyAuthed, archivedAgySessionIds, findAgySession, invalidateAgyCatalog, listAgySessions } from './agy/catalog.mjs';
 import { archivedDshSessionIds, dshAuthed, findDshSession, invalidateDshCatalog, listDshSessions } from './dsh/catalog.mjs';
+import { findOrcaSession, invalidateOrcaCatalog, listOrcaSessions } from './orca/catalog.mjs';
 
 const run = promisify(execFile);
 
@@ -54,6 +55,20 @@ export const agentProviders = [
     archivedSessionIds: () => archivedDshSessionIds(),
     archiveBehavior: 'drop',
   },
+  {
+    // Agents running inside Orca, reached through the Orca CLI control plane.
+    // Sessions are opened read+send against Orca's own agent runtime; there
+    // is no local store, so deleting/archiving is not offered and new-session
+    // creation stays out of detectAgents below.
+    id: 'orca',
+    label: 'Orca',
+    findSession: (cwd, id) => findOrcaSession(cwd, id),
+    listSessions: async (cwd, refresh = false) => (await listOrcaSessions(cwd, refresh).catch(() => []))
+      .map(({ id, name, modified }) => ({ agent: 'orca', id, name, modified })),
+    invalidateCatalog: () => invalidateOrcaCatalog(),
+    archivedSessionIds: async () => new Set(),
+    archiveBehavior: 'none',
+  },
 ];
 
 const providerById = new Map(agentProviders.map((provider) => [provider.id, provider]));
@@ -73,7 +88,9 @@ export function invalidateAllAgentCatalogs() {
   for (const provider of agentProviders) provider.invalidateCatalog();
 }
 
-let cachedStatus = agentProviders.map(({ id, label }) => ({ id, label }));
+// Orca is a read+send window onto agents Orca already runs, not a locally
+// spawned agent, so it never appears as a creatable agent in /health.
+let cachedStatus = agentProviders.filter(({ id }) => id !== 'orca').map(({ id, label }) => ({ id, label }));
 let cachedAt = 0;
 let detecting;
 

@@ -670,6 +670,7 @@ const publicHandler = async (request, response) => {
         const result = await localRequest(context.socket, 'POST', '/feed/list', {
           channel: channelParam,
           unread_only: params.get('unread_only') ?? '',
+          read_only: params.get('read_only') ?? '',
           starred: params.get('starred') ?? '',
           cursor: params.get('cursor') ?? '',
           limit: params.get('limit') ?? '20',

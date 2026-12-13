@@ -259,7 +259,8 @@ test('authenticated remote pairing supports the same session catalog and control
   const root = await mkdtemp(join(tmpdir(), 'pigo-gui-'));
   const agent = join(root, 'agent'), cwd = join(root, 'project'), ipc = join(root, 'ipc');
   await Promise.all([agent, cwd].map((p) => mkdir(p)));
-  const env = { ...process.env, PI_CODING_AGENT_DIR: agent, PIGO_IPC_DIR: ipc, PI_OFFLINE: '1' };
+  const env = { ...process.env, PI_CODING_AGENT_DIR: agent, PIGO_IPC_DIR: ipc, PI_OFFLINE: '1',
+    PIGO_ORCA_BIN: join(root, 'missing-orca') };
   const pi = process.env.PI_BIN || 'pi';
   await promisify(execFile)(pi, ['install', project], { env, cwd });
   const runtime = spawn(pi, ['--offline', '--mode', 'rpc', '--no-mcp', '--no-tools', '--no-skills', '--no-context-files', '-e', join(project, 'test/offline-provider.ts'), '--provider', 'pi-go-test', '--model', 'fixture'], { env, cwd });
@@ -414,7 +415,8 @@ test('desktop GUI USB pairing hands the one-time ticket to the phone over hdc', 
 });
 test('desktop GUI starts LAN pairing, exposes no ticket over HTTP, and revokes the device', { skip: !host, timeout: 15000 }, async (context) => {
   const root = await mkdtemp(join(tmpdir(), 'pigo-gui-lan-'));
-  const env = { PIGO_IPC_DIR: join(root, 'ipc'), PI_CODING_AGENT_DIR: join(root, 'agent') };
+  const env = { PIGO_IPC_DIR: join(root, 'ipc'), PI_CODING_AGENT_DIR: join(root, 'agent'),
+    PIGO_ORCA_BIN: join(root, 'missing-orca') };
   const sessionRoot = join(root, 'agent', 'sessions');
   await Promise.all(['project-a', 'project-b'].map((p) => mkdir(join(sessionRoot, p), { recursive: true })));
   await Promise.all(Array.from({ length: 270 }, async (_, i) => {

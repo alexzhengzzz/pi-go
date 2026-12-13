@@ -203,7 +203,7 @@ export class PiGoPageStore {
   @Trace showMine: boolean = false;
   @Trace minePage: string = '';
   @Trace addingComputer: boolean = false;
-  @Trace themeId: string = 'sakura';
+  @Trace themeId: string = 'pure:porcelain';
   @Trace themeMotionEnabled: boolean = true;
   @Trace modeId: string = 'system';
   @Trace liveViewsEnabled: boolean = true;
@@ -348,7 +348,10 @@ export class PiGoPageStore {
     void this.restoreChain.then(() => {
       if (this.isPaired) {
         this.feed.restoreCache(this.base);
-        if (!this.takeoverConsoleOpen) void this.feed.refresh(false);
+        if (!this.takeoverConsoleOpen) {
+          void this.feed.refresh(false);
+          void this.actionTasks.syncAll();
+        }
       }
       void this.consumeLaunchTicket();
     });
@@ -371,6 +374,7 @@ export class PiGoPageStore {
         this.runCenter.queueRunSync(450);
       } else if (this.isPaired) {
         void this.feed.refresh(true);
+        void this.actionTasks.syncAll();
         void this.runCenter.ensurePushRegistered();
       }
       void this.consumePushCardLaunch();
@@ -395,7 +399,7 @@ export class PiGoPageStore {
     this.screenShare.setBackground(true);
     this.visible = false;
     this.feed.stopSpeech();
-    this.feed.flushPendingUndo();
+    this.feed.flushPendingDeletes();
     this.split.suspendOtherPane();
     this.voiceComposer.stopReplySpeech();
     this.stopNetworkMonitor();
@@ -580,7 +584,7 @@ export class PiGoPageStore {
       if (initialRestore) this.runCenter.queueRunSync(0);
       this.streamSync.schedule(0);
     } else {
-      void this.feed.refresh(false);
+      if (!initialRestore) void this.feed.refresh(false);
       void this.runCenter.ensurePushRegistered();
     }
   }
@@ -2687,7 +2691,7 @@ export class PiGoPageStore {
       this.quickActions.restore();
       this.quickActions.setWorkspace(this.session.workspaceCwd);
       this.runCenter.restoreSettings(settings);
-      this.themeId = themeStyle(settings.getSync('theme_style', 'sakura') as string).id;
+      this.themeId = themeStyle(settings.getSync('theme_style', 'pure:porcelain') as string).id;
       appUiState().themeId = this.themeId;
       this.themeMotionEnabled = settings.getSync(THEME_MOTION_SETTING, true) !== false;
       this.modeId = appearanceMode(settings.getSync('appearance_mode', 'system') as string).id;
@@ -3230,6 +3234,10 @@ export class PiGoPageStore {
       this.runCenter.queueRunSync(0);
       void this.loadSessionStatus();
     } else if (tab === 'actions') {
+      if (!this.takeoverConsoleOpen) {
+        this.feed.closeDetail();
+        this.feed.selectHomeTab('todo');
+      }
       this.actionTasks.state.postCommitBanner = '';
       void this.actionTasks.syncAll();
     }

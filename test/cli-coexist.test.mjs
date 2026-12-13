@@ -31,7 +31,8 @@ test('phone joins the resident CLI session: one engine, two clients, steering wo
   const root = await realpath(await mkdtemp('/private/tmp/pigo-cli-coexist-'));
   const agent = join(root, 'agent'), ipc = join(root, 'ipc'), work = join(root, 'project');
   await Promise.all([agent, ipc, work].map((path) => mkdir(path, { mode: 0o700 })));
-  const env = { ...process.env, PI_CODING_AGENT_DIR: agent, PIGO_IPC_DIR: ipc, PI_OFFLINE: '1', PIGO_TEST_COMMANDS: '0' };
+  const env = { ...process.env, PI_CODING_AGENT_DIR: agent, PIGO_IPC_DIR: ipc, PI_OFFLINE: '1', PIGO_TEST_COMMANDS: '0',
+    PIGO_ORCA_BIN: join(root, 'missing-orca') };
   await promisify(execFile)(pi, ['install', project], { cwd: work, env });
   let settings = {};
   for (let attempt = 0; attempt < 30; attempt++) {

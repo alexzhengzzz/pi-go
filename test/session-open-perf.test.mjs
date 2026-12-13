@@ -135,15 +135,19 @@ test('computer session catalog serves stale rows and revalidates them in the bac
     codex: process.env.CODEX_HOME,
     agy: process.env.AGY_HOME,
     dsh: process.env.DSH_HOME,
+    orca: process.env.PIGO_ORCA_BIN,
   };
   process.env.PI_CODING_AGENT_DIR = agent;
   process.env.CODEX_HOME = join(root, 'codex');
   process.env.AGY_HOME = join(root, 'agy');
   process.env.DSH_HOME = join(root, 'dsh');
+  // Orca discovery goes through the Orca CLI, not $HOME, so point it at a
+  // missing binary to keep this machine's real Orca agents out of the catalog.
+  process.env.PIGO_ORCA_BIN = join(root, 'missing-orca');
   invalidateComputerSessions();
   context.after(async () => {
     for (const [key, value] of Object.entries({ PI_CODING_AGENT_DIR: previous.pi,
-      CODEX_HOME: previous.codex, AGY_HOME: previous.agy, DSH_HOME: previous.dsh })) {
+      CODEX_HOME: previous.codex, AGY_HOME: previous.agy, DSH_HOME: previous.dsh, PIGO_ORCA_BIN: previous.orca })) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
     }

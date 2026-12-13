@@ -1,5 +1,5 @@
 import { vibrator } from '@kit.SensorServiceKit';
-import { themeStyle } from '../Appearance';
+import { isPureTheme, themePalette, themeStyle } from '../Appearance';
 import { FeedCard } from '../model/PiGoTypes';
 
 export type FeedHapticKind = 'tick' | 'soft' | 'confirm';
@@ -24,10 +24,27 @@ export interface FeedSemanticColors {
   star: string;
   starSoft: string;
   starBorder: string;
+  unreadPip: string;
   readTitle: string;
   readSummary: string;
+  readMeta: string;
   unreadSummary: string;
+  tabActiveBg: string;
+  tabActiveText: string;
+  tabInactiveText: string;
+  tabCountText: string;
+  groupBg: string;
+  groupBorder: string;
+  spotlightBg: string;
+  spotlightBorder: string;
+  spotlightShadow: string;
+  readerBg: string;
+  editorialRule: string;
+  capsuleBg: string;
+  capsuleBorder: string;
+  capsuleShadow: string;
   hairline: string;
+  rowDivider: string;
   skeleton: string;
   skeletonPulse: string;
   swipeReadBg: string;
@@ -55,145 +72,180 @@ export interface FeedChangeMetric {
 }
 
 const LIGHT_FEED_COLORS: FeedSemanticColors = {
-  up: '#E11D48',
-  upSoft: '#FFF0F3',
-  upBorder: '#FECDD3',
-  down: '#059669',
-  downSoft: '#ECFDF5',
-  downBorder: '#A7F3D0',
-  urgent: '#EA580C',
-  urgentSoft: '#FFF7ED',
-  urgentBorder: '#FED7AA',
-  star: '#D97706',
+  up: '#D92D50',
+  upSoft: '#FFF2F4',
+  upBorder: '#FAD1D8',
+  down: '#0D8A62',
+  downSoft: '#EEFBF5',
+  downBorder: '#BCEAD5',
+  urgent: '#D95D16',
+  urgentSoft: '#FFF6F0',
+  urgentBorder: '#F9D8C2',
+  star: '#C87A12',
   starSoft: '#FFFBEB',
-  starBorder: '#FDE68A',
-  readTitle: '#273242',
-  readSummary: '#526072',
-  unreadSummary: '#3E4C5E',
+  starBorder: '#F7E1A8',
+  unreadPip: '#2B5FD9',
+  readTitle: '#758294',
+  readSummary: '#94A0B0',
+  readMeta: '#9CA7B6',
+  unreadSummary: '#465466',
+  tabActiveBg: '#1217212D',
+  tabActiveText: '#17212D',
+  tabInactiveText: '#667487',
+  tabCountText: '#8693A4',
+  groupBg: '#F5FFFFFF',
+  groupBorder: '#1417212D',
+  spotlightBg: '#FCFFFFFF',
+  spotlightBorder: '#1C17212D',
+  spotlightShadow: '#0D17212D',
+  readerBg: '#F8F7F4',
+  editorialRule: '#2417212D',
+  capsuleBg: '#EEFFFFFF',
+  capsuleBorder: '#1A17212D',
+  capsuleShadow: '#1617212D',
   hairline: '#1417212D',
-  skeleton: '#141E293B',
-  skeletonPulse: '#241E293B',
-  swipeReadBg: '#2563EB',
-  swipeStarBg: '#D97706',
-  swipeDeleteBg: '#DC2626',
-  undoBg: '#F017202B',
-  undoBorder: '#30FFFFFF',
+  rowDivider: '#0F17212D',
+  skeleton: '#101E293B',
+  skeletonPulse: '#1E1E293B',
+  swipeReadBg: '#3B6CB7',
+  swipeStarBg: '#C47F1B',
+  swipeDeleteBg: '#C83A3A',
+  undoBg: '#F01A222D',
+  undoBorder: '#2AFFFFFF',
   undoText: '#F8FAFC',
   undoMuted: '#CBD5E1',
-  undoAction: '#60A5FA',
-  undoTrack: '#2CFFFFFF'
+  undoAction: '#7DB4FA',
+  undoTrack: '#26FFFFFF'
 };
 
 const DARK_FEED_COLORS: FeedSemanticColors = {
-  up: '#FB7185',
-  upSoft: '#2E3B1822',
-  upBorder: '#66FB7185',
-  down: '#34D399',
-  downSoft: '#28123328',
-  downBorder: '#5834D399',
-  urgent: '#FB923C',
-  urgentSoft: '#2E3D2212',
-  urgentBorder: '#5EFB923C',
-  star: '#FBBF24',
-  starSoft: '#2E3B2B10',
-  starBorder: '#5CFBBF24',
-  readTitle: '#D1DAE6',
-  readSummary: '#94A3B8',
-  unreadSummary: '#B8C4D4',
-  hairline: '#1EFFFFFF',
-  skeleton: '#18FFFFFF',
-  skeletonPulse: '#2AFFFFFF',
-  swipeReadBg: '#3B82F6',
-  swipeStarBg: '#D97706',
-  swipeDeleteBg: '#DC2626',
-  undoBg: '#F4202938',
-  undoBorder: '#3CD8E8FA',
+  up: '#F47288',
+  upSoft: '#293B1822',
+  upBorder: '#54F47288',
+  down: '#38C994',
+  downSoft: '#24123328',
+  downBorder: '#4C38C994',
+  urgent: '#F59342',
+  urgentSoft: '#293D2212',
+  urgentBorder: '#52F59342',
+  star: '#EEB634',
+  starSoft: '#293B2B10',
+  starBorder: '#50EEB634',
+  unreadPip: '#67A3F8',
+  readTitle: '#738091',
+  readSummary: '#5D6979',
+  readMeta: '#616D7E',
+  unreadSummary: '#AEBACC',
+  tabActiveBg: '#1FFFFFFF',
+  tabActiveText: '#EFF3F8',
+  tabInactiveText: '#8390A2',
+  tabCountText: '#6C798B',
+  groupBg: '#EB191D23',
+  groupBorder: '#16FFFFFF',
+  spotlightBg: '#F51E232B',
+  spotlightBorder: '#24FFFFFF',
+  spotlightShadow: '#38000000',
+  readerBg: '#13161A',
+  editorialRule: '#28FFFFFF',
+  capsuleBg: '#EB1E232B',
+  capsuleBorder: '#22FFFFFF',
+  capsuleShadow: '#48000000',
+  hairline: '#18FFFFFF',
+  rowDivider: '#12FFFFFF',
+  skeleton: '#14FFFFFF',
+  skeletonPulse: '#22FFFFFF',
+  swipeReadBg: '#3867AC',
+  swipeStarBg: '#B87718',
+  swipeDeleteBg: '#B83838',
+  undoBg: '#F41F2632',
+  undoBorder: '#30D8E8FA',
   undoText: '#F8FAFC',
   undoMuted: '#A8B7C9',
-  undoAction: '#60A5FA',
-  undoTrack: '#28FFFFFF'
+  undoAction: '#7DB4FA',
+  undoTrack: '#24FFFFFF'
 };
 
-const LIGHT_CHANNEL_ALL: FeedChannelPalette = {
-  main: '#2563EB',
-  soft: '#EFF6FF',
-  border: '#BFDBFE',
+const LIGHT_CHANNEL_NEUTRAL: FeedChannelPalette = {
+  main: '#334155',
+  soft: '#F1F4F8',
+  border: '#DCE2EA',
   onMain: '#FFFFFF'
 };
-const DARK_CHANNEL_ALL: FeedChannelPalette = {
-  main: '#60A5FA',
-  soft: '#2A1E3A5F',
-  border: '#5A60A5FA',
-  onMain: '#0B1220'
+const DARK_CHANNEL_NEUTRAL: FeedChannelPalette = {
+  main: '#CBD5E1',
+  soft: '#242B35',
+  border: '#36404E',
+  onMain: '#0F141C'
 };
 
 const LIGHT_CHANNEL_STOCK: FeedChannelPalette = {
-  main: '#E11D48',
-  soft: '#FFF1F2',
-  border: '#FECDD3',
+  main: '#C8284B',
+  soft: '#FDF2F4',
+  border: '#F7D4DC',
   onMain: '#FFFFFF'
 };
 const DARK_CHANNEL_STOCK: FeedChannelPalette = {
-  main: '#FB7185',
-  soft: '#30431824',
-  border: '#5EFB7185',
+  main: '#F47288',
+  soft: '#2A3A1A23',
+  border: '#4CF47288',
   onMain: '#220A10'
 };
 
 const LIGHT_CHANNEL_DAILY: FeedChannelPalette = {
-  main: '#2563EB',
-  soft: '#EFF6FF',
-  border: '#BFDBFE',
+  main: '#2E5BB8',
+  soft: '#F0F5FC',
+  border: '#D2E0F5',
   onMain: '#FFFFFF'
 };
 const DARK_CHANNEL_DAILY: FeedChannelPalette = {
-  main: '#60A5FA',
-  soft: '#2E182D4F',
-  border: '#5E60A5FA',
+  main: '#7AAEF8',
+  soft: '#281A2C47',
+  border: '#4C7AAEF8',
   onMain: '#0B1628'
 };
 
 const LIGHT_CHANNEL_AGENT: FeedChannelPalette = {
-  main: '#7C3AED',
-  soft: '#F5F3FF',
-  border: '#DDD6FE',
+  main: '#475569',
+  soft: '#F2F4F7',
+  border: '#DCE1E8',
   onMain: '#FFFFFF'
 };
 const DARK_CHANNEL_AGENT: FeedChannelPalette = {
-  main: '#A78BFA',
-  soft: '#302A1D4D',
-  border: '#5EA78BFA',
-  onMain: '#180E2E'
+  main: '#B4C0D0',
+  soft: '#252B34',
+  border: '#3A4350',
+  onMain: '#11161E'
 };
 
 const LIGHT_CHANNEL_STARRED: FeedChannelPalette = {
-  main: '#D97706',
-  soft: '#FFFBEB',
-  border: '#FDE68A',
+  main: '#B87010',
+  soft: '#FDF8EC',
+  border: '#F4E2B8',
   onMain: '#FFFFFF'
 };
 const DARK_CHANNEL_STARRED: FeedChannelPalette = {
-  main: '#FBBF24',
-  soft: '#303D2B0E',
-  border: '#5EFBBF24',
+  main: '#EEB634',
+  soft: '#2A362812',
+  border: '#4CEEB634',
   onMain: '#231604'
-};
-
-const LIGHT_CHANNEL_SYSTEM: FeedChannelPalette = {
-  main: '#0D9488',
-  soft: '#F0FDFA',
-  border: '#99F6E4',
-  onMain: '#FFFFFF'
-};
-const DARK_CHANNEL_SYSTEM: FeedChannelPalette = {
-  main: '#2DD4BF',
-  soft: '#2E113330',
-  border: '#5E2DD4BF',
-  onMain: '#06201D'
 };
 
 export function feedColors(darkMode: boolean): FeedSemanticColors {
   return darkMode ? DARK_FEED_COLORS : LIGHT_FEED_COLORS;
+}
+
+export function feedReaderCanvas(themeId: string, darkMode: boolean): string {
+  if (isPureTheme(themeId)) {
+    return themePalette(themeId, darkMode).canvas;
+  }
+  return feedColors(darkMode).readerBg;
+}
+
+export function feedGroupSurfaceBg(themeId: string, darkMode: boolean): string {
+  if (isPureTheme(themeId)) {
+    return themePalette(themeId, darkMode).cardBg;
+  }
+  return feedColors(darkMode).groupBg;
 }
 
 export function feedChannelPalette(channel: string, darkMode: boolean): FeedChannelPalette {
@@ -201,8 +253,7 @@ export function feedChannelPalette(channel: string, darkMode: boolean): FeedChan
   if (channel === 'daily') return darkMode ? DARK_CHANNEL_DAILY : LIGHT_CHANNEL_DAILY;
   if (channel === 'agent') return darkMode ? DARK_CHANNEL_AGENT : LIGHT_CHANNEL_AGENT;
   if (channel === 'starred') return darkMode ? DARK_CHANNEL_STARRED : LIGHT_CHANNEL_STARRED;
-  if (channel === 'all') return darkMode ? DARK_CHANNEL_ALL : LIGHT_CHANNEL_ALL;
-  return darkMode ? DARK_CHANNEL_SYSTEM : LIGHT_CHANNEL_SYSTEM;
+  return darkMode ? DARK_CHANNEL_NEUTRAL : LIGHT_CHANNEL_NEUTRAL;
 }
 
 export function feedChannelSymbol(channel: string): Resource {
@@ -214,13 +265,13 @@ export function feedChannelSymbol(channel: string): Resource {
 }
 
 export function feedRadii(themeId: string): FeedConcentricRadii {
-  const outer = themeStyle(themeId).cardRadius;
+  const outer = Math.min(18, Math.max(14, themeStyle(themeId).cardRadius));
   return {
     outer: outer,
-    inner: Math.max(8, outer - 6),
-    badge: Math.max(5, Math.min(8, Math.round(outer * 0.42))),
-    media: Math.max(8, outer - 5),
-    toolbar: Math.max(12, Math.min(18, outer))
+    inner: Math.max(8, outer - 5),
+    badge: 6,
+    media: Math.max(8, outer - 4),
+    toolbar: 22
   };
 }
 
@@ -316,30 +367,29 @@ export function feedProviderLabel(card: FeedCard): string {
   if (provider === 'agy') return 'AGY';
   if (provider === 'pi') return 'PI';
   if (provider === 'dsh') return 'DSH';
-  if (card.channel === 'agent') return '任务';
+  if (card.channel === 'agent') return 'AI';
   return '系统';
 }
 
 export function feedChannelLabel(channel: string): string {
   if (channel === 'stock') return '盯盘';
   if (channel === 'daily') return '日报';
-  if (channel === 'agent') return '任务';
+  if (channel === 'agent' || channel === 'ai') return 'AI';
+  if (channel === 'info') return '资讯';
   if (channel === 'starred') return '收藏';
   return '系统';
 }
 
 export function feedCardAccentHex(card: FeedCard, darkMode: boolean): string {
   const colors = feedColors(darkMode);
+  if (card.priority === 'live_view') return colors.up;
+  if (card.priority === 'urgent') return colors.urgent;
   if (card.card_type === 'signal' || card.channel === 'stock') {
     const change = feedExtractChange(card);
     if (change.direction === 'down') return colors.down;
-    if (change.direction === 'up' || card.priority === 'live_view') return colors.up;
-    if (card.priority === 'urgent') return colors.urgent;
-    return feedChannelPalette('stock', darkMode).main;
+    if (change.direction === 'up') return colors.up;
   }
-  if (card.priority === 'live_view') return colors.up;
-  if (card.priority === 'urgent') return colors.urgent;
-  return feedChannelPalette(card.channel, darkMode).main;
+  return colors.unreadPip;
 }
 
 export function feedReadTimeLabel(card: FeedCard): string {
@@ -347,7 +397,7 @@ export function feedReadTimeLabel(card: FeedCard): string {
   const length = text.length;
   if (length < 80) return '';
   if (card.has_markdown && !card.markdown) {
-    return '含长文';
+    return '长文';
   }
   const minutes = Math.max(1, Math.round(length / 360));
   return `约 ${minutes} 分钟`;

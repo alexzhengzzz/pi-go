@@ -98,9 +98,18 @@ const systemMocks = new Map([
     openPreview: (...args) => globalThis.pigoTestPreview.openPreview(...args)
   };`],
   ['@kit.AbilityKit', `export const common = {};
+  export const Want = {};
+  export const WantAgent = {};
+  export const wantAgent = {};
   export const abilityAccessCtrl = {
     createAtManager: () => ({ requestPermissionsFromUser: async () => ({ authResults: [0, 0] }) })
   };`],
+  ['@kit.SensorServiceKit', `export const vibrator = {
+    startVibration: async () => {}
+  };`],
+  ['@kit.CoreSpeechKit', 'export const textToSpeech = {};'],
+  ['@kit.AudioKit', 'export const audio = {};'],
+  ['@kit.LiveViewKit', 'export const liveViewManager = {};'],
   ['@kit.CalendarKit', `export const calendarManager = {
     getCalendarManager: () => ({ getCalendar: async () => globalThis.pigoTestCalendar }),
     EventType: { NORMAL: 0 }
@@ -155,6 +164,12 @@ const systemMocks = new Map([
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (context.parentURL?.startsWith(root)) {
+      if (context.parentURL.endsWith('/model/FeedController.ets') && specifier === '../ChatContent') {
+        return {
+          url: 'data:text/javascript,' + encodeURIComponent('export const replySpeechText = (text) => text;'),
+          shortCircuit: true
+        };
+      }
       if (systemMocks.has(specifier)) {
         return { url: 'data:text/javascript,' + encodeURIComponent(systemMocks.get(specifier)), shortCircuit: true };
       }

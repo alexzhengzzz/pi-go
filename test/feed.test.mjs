@@ -161,6 +161,13 @@ test('FeedService handles persistence, dedup cooldown, pagination, read/star, an
   assert.deepEqual(starredList.cards.map((c) => c.id), [daily.card.id]);
   assert.equal(starredList.active_live_card, null); // live_view card was marked read
 
+  const [, readOnlyList] = feed.list({ read_only: true });
+  assert.deepEqual(readOnlyList.cards.map((c) => c.id), [r1.card.id]);
+  const [, stockReadList] = feed.list({ channel: 'stock', read_only: true });
+  assert.deepEqual(stockReadList.cards.map((c) => c.id), [r1.card.id]);
+  const [, dailyReadList] = feed.list({ channel: 'daily', read_only: true });
+  assert.deepEqual(dailyReadList.cards, []);
+
   const [, readAll] = feed.markAllRead('daily');
   assert.equal(readAll.updated, 1);
   assert.equal(readAll.unread_counts.daily, 0);
@@ -598,4 +605,46 @@ test('HarmonyOS frontstage uses FeedHomePage by default and hides TakeoverConsol
   assert.match(homeSrc, /deleteCard\(card, true\)/);
   assert.match(homeSrc, /finishDeleteAnimation\(card\.id\)/);
   assert.match(detailSrc, /value: '删除卡片'/);
+
+  // Focus-first calm UI invariants: porcelain default, dimmed scenic backdrop, single spotlight & editorial reader
+  assert.match(storeSrc, /@Trace themeId: string = 'pure:porcelain';/);
+  assert.match(indexSrc, /dimmed: true,/);
+  assert.match(homeSrc, /FeedFocusCard/);
+  assert.match(homeSrc, /id\('feed-floating-tabs'\)/);
+  assert.match(homeSrc, /FEED_HOME_TABS/);
+  assert.match(homeSrc, /ActionBoardView/);
+  assert.match(indexSrc, /ActionDraftOverlay/);
+  assert.match(detailSrc, /feedReaderCanvas/);
+});
+
+test('FeedService supports virtual info (stock+daily) and ai (agent) channel groups', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'pigo-feed-groups-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const service = new FeedService(join(dir, 'feed.json'));
+  service.push({ channel: 'stock', title: '开盘异动', summary: '信号' });
+  service.push({ channel: 'daily', title: '每日早报', summary: '简报' });
+  service.push({ channel: 'agent', title: '构建完成', summary: '成功' });
+  service.push({ channel: 'system', title: '推送测试', summary: '已启用' });
+
+  const [s1, infoList] = service.list({ channel: 'info', limit: 20 });
+  assert.equal(s1, 200);
+  assert.deepEqual(infoList.cards.map((c) => c.channel).sort(), ['daily', 'stock']);
+
+  const [s2, aiList] = service.list({ channel: 'ai', limit: 20 });
+  assert.equal(s2, 200);
+  assert.deepEqual(aiList.cards.map((c) => c.channel), ['agent']);
+
+  const [s3, readInfo] = service.markAllRead('info');
+  assert.equal(s3, 200);
+  assert.equal(readInfo.updated, 2);
+  assert.equal(readInfo.unread_counts.stock, 0);
+  assert.equal(readInfo.unread_counts.daily, 0);
+  assert.equal(readInfo.unread_counts.agent, 1);
+  assert.equal(readInfo.unread_counts.system, 1);
+
+  const [s4, readAi] = service.markAllRead('ai');
+  assert.equal(s4, 200);
+  assert.equal(readAi.updated, 1);
+  assert.equal(readAi.unread_counts.agent, 0);
+  assert.equal(readAi.unread_counts.system, 1);
 });
