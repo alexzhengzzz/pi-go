@@ -6,7 +6,7 @@ import { canvasFadeStops, ThemePalette, themePalette, themeStyle } from '../Appe
 import { immersiveSurface, themedCardSurface } from '../Immersive';
 import { headerSymbol } from './HeaderSymbol';
 import { runStatusInk, runStatusMark } from './RunStatusMark';
-import { pagePushTransition, subPageTransition } from './PageTransitions';
+import { pageEdgeShadow, pagePushTransition, subPageTransition } from './PageTransitions';
 
 @ComponentV2
 export struct RunResultView {
@@ -283,7 +283,7 @@ export struct RunResultView {
           }
         }.layoutWeight(1).width('100%')
       }.width('100%').height('100%')
-    }.width('100%').height('100%').backgroundColor(this.palette().canvas).hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
+    }.width('100%').height('100%').backgroundColor(this.palette().canvas).shadow(pageEdgeShadow(this.darkMode)).hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
       .transition(pagePushTransition())
   }
 }

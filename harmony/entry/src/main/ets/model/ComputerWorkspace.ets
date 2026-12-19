@@ -1,3 +1,4 @@
+import { preferredConnections } from '../CompanionCheck';
 import type { ComputerGroup } from '../ComputerGroups';
 import type { Companion } from '../CredentialVault';
 import type { ScheduleJob } from '../ScheduledRuns';
@@ -69,8 +70,7 @@ export class ComputerWorkspace {
 
   private async read(group: ComputerGroup, preferred: string | undefined, request: ComputerRequest,
     path: string, input?: Payload, source?: string): Promise<ComputerRead | undefined> {
-    const connections = group.connections.slice().sort((left: Companion, right: Companion): number =>
-      Number(right.address === preferred) - Number(left.address === preferred));
+    const connections = preferredConnections(group.connections, preferred);
     for (const connection of connections) {
       try {
         const reply = await request(connection, path, input);

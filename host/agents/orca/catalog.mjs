@@ -59,7 +59,7 @@ export function invalidateOrcaCatalog() {
 // worktreeId -> workspace path. Repo worktrees come from `worktree list`;
 // native folders are resolved one by one with `worktree show` because
 // `worktree list` does not enumerate them.
-async function workspacePaths(agentRows) {
+export async function workspacePaths(agentRows) {
   const paths = new Map();
   for (const row of agentRows) {
     const id = row.worktreeId;

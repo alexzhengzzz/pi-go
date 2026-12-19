@@ -1,4 +1,5 @@
 // Bundled macOS service management. The same user owns the GUI, jobs and IPC.
+import { realpathSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
@@ -69,7 +70,19 @@ function jobPID(info) {
   return Number(/^\s*pid = (\d+)$/m.exec(info)?.[1]) || undefined;
 }
 
+// Node resolves Homebrew symlinks to a versioned Cellar binary. Keep
+// launchd jobs usable after upgrades without substituting a different Node.
+export function launchNodePath(executable = process.execPath) {
+  for (const path of ['/opt/homebrew/bin/node', '/usr/local/bin/node']) {
+    try {
+      if (realpathSync(path) === executable) return path;
+    } catch { /* This prefix is not installed. */ }
+  }
+  return executable;
+}
+
 export function createAppServices(root) {
+  const node = launchNodePath();
   const env = {
     PATH: [...new Set([...(process.env.PATH || '').split(':').filter(Boolean), join(homedir(), '.local', 'bin'),
       join(homedir(), '.npm-global', 'bin'), '/opt/homebrew/bin', '/usr/local/bin', '/usr/bin', '/bin'])].join(':'),
@@ -146,7 +159,7 @@ export function createAppServices(root) {
     if (hosts.some((socket) => socket !== join(ipcDirectory(), `host-${pid}.sock`))) {
       throw new Error('当前已有其他 Pi Go 宿主，请退出旧宿主再启用后台服务。');
     }
-    const args = [process.execPath, join(root, 'daemon', 'daemon.mjs')];
+    const args = [node, join(root, 'daemon', 'daemon.mjs')];
     const ready = async () => {
       const active = jobPID(await jobInfo(hostLabel));
       const socket = join(ipcDirectory(), `host-${active}.sock`);
@@ -182,7 +195,7 @@ export function createAppServices(root) {
       mode === 'remote' ? ['--remote', ...endpoint.split(':')] : [];
     const label = labelFor(mode, port);
     const mayStopLegacy = Boolean(current);
-    await replace(label, [process.execPath, join(root, 'desktop', 'broker.mjs'), String(port), ...options],
+    await replace(label, [node, join(root, 'desktop', 'broker.mjs'), String(port), ...options],
       async () => {
         if (!jobPID(await jobInfo(label))) return false;
         const state = await bridgeStatus(port);
@@ -215,7 +228,7 @@ export function createAppServices(root) {
       await ctl('disable', job(label));
       return;
     }
-    await replace(label, [process.execPath, join(root, 'desktop', 'usb-watch.mjs'), String(port)],
+    await replace(label, [node, join(root, 'desktop', 'usb-watch.mjs'), String(port)],
       async () => Boolean(jobPID(await jobInfo(label))));
   }
 

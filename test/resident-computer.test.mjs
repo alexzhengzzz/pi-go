@@ -171,3 +171,18 @@ test('retrying an unchanged schedule creation after dropping its response keeps 
   assert.equal(requests[0], requests[1]);
   assert.equal(scheduler.snapshot([cwd], true, []).jobs.length, 1);
 });
+
+test('workspace and schedule refresh prefer Tailscale even when the last route was LAN', async () => {
+  const tail = { ...mini, address: 'https://100.70.0.1:18983' };
+  const group = { ...resident, connections: [mini, tail] };
+  const client = new ComputerWorkspace();
+  let latest = { address: mini.address, scheduleAddress: mini.address, source: 'mini' };
+  for (const online of [true, false, true]) {
+    await client.refresh(group, latest, async connection => {
+      if (!online && connection === tail) throw Error('network changed');
+      return { source: 'mini' };
+    }, () => true, [], snapshot => { latest = snapshot; });
+    assert.equal(latest.address, online ? tail.address : mini.address);
+    assert.equal(latest.scheduleAddress, latest.address);
+  }
+});

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 const { ActionTaskController } = await import('../harmony/entry/src/main/ets/model/ActionTaskController.ets');
 const {
+  taskTimeGroups, taskSummary, formatDueShort, shiftDueDate,
   TASK_DRAFT_FORMAT_GUIDE,
   normalizeQuadrant,
   parseActionTaskDraft,
@@ -73,29 +74,75 @@ test('a local draft retains its original computer and task ID across a switch an
   assert.deepEqual(restarted.state.tasks, first.state.tasks);
 });
 
-test('the one-time desktop import preserves local completion and owners after restart', async () => {
+test('offline tasks and owners survive pairing, and an empty local board stays empty', async () => {
   const settings = new Map();
   let requests = 0;
   const binding = {
-    request: async (route) => {
-      assert.equal(route, '/tasks/sync');
+    computers: () => [resident, laptop],
+    request: async () => {
       requests += 1;
       return { tasks: [task], ownersByCwd: { [cwd]: ['Laptop'] } };
     },
   };
-  const action = controller(binding, settings);
-  await action.syncAll();
-  assert.equal(action.state.tasks.length, 1);
-  assert.deepEqual(action.state.ownersList, ['我', 'Laptop']);
-  await action.toggleDone(action.state.tasks[0]);
-  assert.equal(action.state.tasks[0].status, 'done');
+  const offline = controller({ computers: () => [], foregroundComputerId: () => '',
+    workspaceCwd: () => '', currentId: () => '' }, settings);
+  offline.openManualDraft('');
+  offline.addBlankDraftItem();
+  Object.assign(offline.state.draftItems[0], { title: '本机事项', owner: '小李', addToCalendar: false });
+  await offline.commitDraft();
+  await offline.toggleDone(offline.state.tasks[0]);
+
+  const paired = controller(binding, settings);
+  paired.restorePending();
+  assert.deepEqual(paired.state.tasks, offline.state.tasks);
+  assert.equal(paired.state.tasks[0].status, 'done');
+  assert.deepEqual(paired.state.ownersList, ['我', '小李']);
+  await paired.deleteTask(paired.state.tasks[0]);
 
   const restarted = controller(binding, settings);
   restarted.restorePending();
-  await restarted.syncAll();
-  assert.equal(restarted.state.tasks.length, 1);
-  assert.equal(restarted.state.tasks[0].status, 'done');
-  assert.equal(requests, 2);
+  assert.deepEqual(restarted.state.tasks, []);
+  assert.deepEqual(restarted.state.ownersList, ['我', '小李']);
+  assert.equal(requests, 0);
+});
+
+test('widget toggles only change existing tasks with no newer local edits', async () => {
+  const local = { ...task, status: 'open', updatedAt: 100 };
+  const settings = new Map([['action_tasks_local_v1', JSON.stringify([local])]]);
+  const action = controller({}, settings);
+  assert.equal(await action.applyWidgetToggles([
+    { taskId: task.id, done: true, toggledAt: 99 },
+    { taskId: 'deleted', done: true, toggledAt: 101 },
+  ]), false);
+  assert.deepEqual(action.state.tasks, [local]);
+  assert.equal(await action.applyWidgetToggles([{ taskId: task.id, done: true, toggledAt: 102 }]), true);
+  assert.equal(action.state.tasks[0].status, 'done');
+});
+
+test('a malformed or full local board cannot be overwritten by a new draft', async () => {
+  const full = Array.from({ length: 500 }, (_, i) => ({ ...task, id: String(i) }));
+  for (const raw of ['[broken', JSON.stringify(full)]) {
+    const settings = new Map([['action_tasks_local_v1', raw]]);
+    const action = controller({}, settings);
+    action.openManualDraft(cwd);
+    action.addBlankDraftItem();
+    action.state.draftItems[0].title = 'New';
+    await action.commitDraft();
+    assert.ok(action.state.draftError);
+    assert.equal(settings.get('action_tasks_local_v1'), raw);
+  }
+});
+
+test('a failed local write leaves the original board intact and the draft retryable', async () => {
+  const settings = new Map([['action_tasks_local_v1', JSON.stringify([task])]]);
+  const action = controller({ saveSetting: async () => { throw new Error('full'); } }, settings);
+  action.openManualDraft(cwd);
+  action.addBlankDraftItem();
+  Object.assign(action.state.draftItems[0], { title: 'New', addToCalendar: false });
+  await action.commitDraft();
+  assert.deepEqual(action.state.tasks, [task]);
+  assert.equal(action.state.draftVisible, true);
+  assert.ok(action.state.draftError);
 });
 
 test('distinct tasks in one local commit create distinct calendar events', async (t) => {
@@ -154,6 +201,7 @@ test('a lost CalendarKit add reply never adds a second event on retry or restart
   first.openManualDraft(cwd);
   first.addBlankDraftItem();
   first.state.draftItems[0].title = '只写一次';
+  first.state.draftItems[0].dueAt = '2026-12-04 18:00';
   await first.commitDraft();
   assert.equal(calendar.adds(), 1);
   assert.equal(first.state.tasks[0].calendarSynced, false);
@@ -265,4 +313,69 @@ test('parseActionTaskDraft handles standard, quadrant-grouped, aliased, and trai
   // 4. Incomplete streaming JSON still returns undefined
   assert.equal(parseActionTaskDraft('{"title":"未完成","items":[{"title":"半截'), undefined);
   assert.equal(parseActionTaskDraft('{}'), undefined);
+});
+
+test('time groups use local days, chronological ordering and quadrant ties without mutating tasks', () => {
+  const now = new Date(2026, 11, 28, 20).getTime();
+  const tasks = [
+    ['no date', ''], ['day', '2026-12-28'], ['night', '2026-12-28 23:50'],
+    ['tie', '2026-12-28 21:00'], ['urgent', '2026-12-28 21:00', 'Q1'],
+    ['late', '2026-12-28 19:00'], ['last day', '2027-01-04 23:59'],
+    ['later', '2027-01-05'], ['tomorrow', '2026-12-29 00:00'],
+  ].map(([title, dueAt, quadrant = 'Q2']) => ({ title, dueAt, quadrant }));
+  const before = structuredClone(tasks);
+  assert.deepEqual(taskTimeGroups(tasks, now).map(g => [g.key, g.items.map(t => t.title)]), [
+    ['overdue', ['late']], ['today', ['urgent', 'tie', 'night', 'day']],
+    ['week', ['tomorrow', 'last day']], ['later', ['later']], ['unscheduled', ['no date']],
+  ]);
+  assert.deepEqual(tasks, before);
+  assert.equal(taskSummary([...tasks, { status: 'done', dueAt: '2026-12-27' }], now),
+    '逾期 1 · 今天 4 · 共 9 项未完成');
+  assert.equal(taskSummary(tasks, new Date(2026, 11, 29, 0, 1).getTime()), '逾期 6 · 今天 0 · 共 9 项未完成');
+  assert.equal(formatDueShort('2026-12-28', now), '今天');
+  assert.equal(shiftDueDate('2026-12-31', 1), '2027-01-01');
+});
+
+test('quick entry saves offline without a calendar event and restores the selected view', async t => {
+  const settings = new Map();
+  const calendar = mockCalendar(t);
+  const action = controller({ computers: () => [] }, settings);
+  action.openQuickDraft('');
+  assert.equal(action.state.boardView, 'time');
+  assert.equal(action.state.draftItems.length, 1);
+  action.state.draftItems[0].title = '  记录  ';
+  await action.commitDraft();
+  assert.equal(calendar.adds(), 0);
+  assert.equal(action.state.notice, '已加入未排期');
+  assert.equal(action.state.locateTaskId, action.state.tasks[0].id);
+  action.clearNotice();
+  assert.equal(action.state.locateTaskId, '');
+  await action.selectBoardView('owner');
+  const next = controller({}, settings);
+  next.restorePending();
+  assert.equal(next.state.boardView, 'owner');
+  const [saved] = next.boardTasks();
+  assert.deepEqual([saved.title, saved.owner, saved.quadrant, saved.dueAt, saved.addToCalendar],
+    ['记录', '我', 'Q2', '', false]);
+  next.openTaskEditor(saved, true);
+  assert.equal(next.state.editDate, true);
+  assert.equal(next.state.quickEntry, false);
+});
+
+test('board counts repeated IDs once, keeps same-title tasks and leaves storage intact', () => {
+  const action = controller();
+  action.state.tasks = [task, task, { ...task, id: 'different' }];
+  assert.equal(action.openTaskCount(), 2);
+  assert.equal(action.state.tasks.length, 3);
+});
+
+test('failed completion restores the open row without a stale undo', async () => {
+  const action = controller({ saveSetting: async () => { throw Error('disk full'); } });
+  action.restorePending();
+  action.state.tasks = [{ ...task, status: 'open' }];
+  await action.toggleDone(task);
+  assert.equal(action.state.tasks[0].status, 'open');
+  assert.deepEqual(action.state.recentlyDoneIds, []);
+  assert.equal(action.state.undoTaskId, '');
+  assert.ok(action.state.error);
 });

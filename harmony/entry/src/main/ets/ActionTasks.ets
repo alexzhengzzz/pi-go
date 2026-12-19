@@ -250,18 +250,18 @@ export function quadrantTitle(q: ActionQuadrant): string {
   return '不重要不紧急 · 暂缓';
 }
 
-export function quadrantColorHex(q: ActionQuadrant): string {
-  if (q === 'Q1') return '#D9383A';
-  if (q === 'Q2') return '#2563EB';
-  if (q === 'Q3') return '#D97706';
-  return '#6B7280';
+export function quadrantColorHex(q: ActionQuadrant, dark: boolean = false): string {
+  if (q === 'Q1') return dark ? '#F2AAA0' : '#993E32';
+  if (q === 'Q2') return dark ? '#ACCAEE' : '#1B365D';
+  if (q === 'Q3') return dark ? '#E3BC82' : '#805821';
+  return dark ? '#D6D4C9' : '#504E49';
 }
 
 export function quadrantTintHex(q: ActionQuadrant, dark: boolean): string {
-  if (q === 'Q1') return dark ? '#3B191B' : '#FDECEC';
-  if (q === 'Q2') return dark ? '#172544' : '#EAF1FF';
-  if (q === 'Q3') return dark ? '#3B2811' : '#FEF3E2';
-  return dark ? '#26292E' : '#F1F2F4';
+  if (q === 'Q1') return dark ? '#402522' : '#F8E8E2';
+  if (q === 'Q2') return dark ? '#253346' : '#E4ECF5';
+  if (q === 'Q3') return dark ? '#382C1D' : '#F5EBD9';
+  return dark ? '#30302E' : '#E8E6DC';
 }
 
 export function isSelfOwner(owner: string): boolean {
@@ -448,7 +448,7 @@ export function parseDueTimestamp(dueAt: string): number {
 }
 
 export function isTaskOverdue(dueAt: string, nowMs: number = Date.now()): boolean {
-  const ts = parseDueTimestamp(dueAt);
+  const ts = boardDeadline(dueAt);
   return ts > 0 && ts < nowMs;
 }
 
@@ -475,7 +475,7 @@ export function shiftDueDate(dueAt: string, days: number, nowMs: number = Date.n
     base.setHours(18, 0, 0, 0);
   }
   base.setDate(base.getDate() + days);
-  return formatLocalDateTime(base);
+  return /^\d{4}-\d{1,2}-\d{1,2}$/.test(dueAt.trim()) ? formatLocalDate(base) : formatLocalDateTime(base);
 }
 
 export function quickDuePresets(nowMs: number = Date.now()): QuickDatePreset[] {
@@ -511,9 +511,73 @@ export function formatDueShort(dueAt: string, nowMs: number = Date.now()): strin
   const ts = parseDueTimestamp(dueAt);
   if (ts <= 0) return dueAt.trim();
   const target = new Date(ts);
+  if (/^\d{4}-\d{1,2}-\d{1,2}$/.test(dueAt.trim())) {
+    if (isTaskDueToday(dueAt, nowMs)) return '今天';
+    if (isTaskDueToday(dueAt, new Date(nowMs).setHours(24, 0, 0, 0))) return '明天';
+    return `${target.getMonth() + 1}/${target.getDate()}`;
+  }
   const timePart = `${pad2(target.getHours())}:${pad2(target.getMinutes())}`;
   if (isTaskDueToday(dueAt, nowMs)) return `今天 ${timePart}`;
   const tomorrowMs = nowMs + 86400000;
   if (isTaskDueToday(dueAt, tomorrowMs)) return `明天 ${timePart}`;
   return `${target.getMonth() + 1}/${target.getDate()} ${timePart}`;
+}
+
+export interface TaskTimeGroup {
+  key: string;
+  title: string;
+  items: ActionTaskItem[];
+}
+
+// A date without a clock stays actionable through the entire local day.
+// Keep CalendarKit's default event time independent of board ordering.
+function boardDeadline(dueAt: string): number {
+  const ts = parseDueTimestamp(dueAt || '');
+  if (!ts || !/^\d{4}-\d{1,2}-\d{1,2}$/.test(dueAt.trim())) return ts;
+  return new Date(ts).setHours(23, 59, 59, 999);
+}
+
+interface TimedTask {
+  task: ActionTaskItem;
+  deadline: number;
+}
+
+export function taskTimeGroups(items: ActionTaskItem[], now: number): TaskTimeGroup[] {
+  const groups: TaskTimeGroup[] = [
+    { key: 'overdue', title: '逾期', items: [] },
+    { key: 'today', title: '今天', items: [] },
+    { key: 'week', title: '未来 7 天', items: [] },
+    { key: 'later', title: '更晚', items: [] },
+    { key: 'unscheduled', title: '未排期', items: [] },
+  ];
+  const date = new Date(now);
+  const tomorrow = date.setHours(24, 0, 0, 0);
+  const end = date.setDate(date.getDate() + 7);
+  const sorted = items.map((task: ActionTaskItem): TimedTask => ({
+    task: task, deadline: boardDeadline(task.dueAt),
+  })).sort((a: TimedTask, b: TimedTask): number =>
+    a.deadline - b.deadline || ALL_QUADRANTS.indexOf(a.task.quadrant) - ALL_QUADRANTS.indexOf(b.task.quadrant));
+  for (const entry of sorted) {
+    const ts = entry.deadline;
+    const index = !ts ? 4 : ts < now ? 0 : ts < tomorrow ? 1 : ts < end ? 2 : 3;
+    groups[index].items.push(entry.task);
+  }
+  return groups.filter((group: TaskTimeGroup): boolean => group.items.length > 0);
+}
+
+export function taskSummary(items: ActionTaskItem[], now: number): string {
+  let open = 0;
+  let late = 0;
+  let today = 0;
+  const tomorrow = new Date(now).setHours(24, 0, 0, 0);
+  for (const task of items) {
+    if (task.status === 'done') continue;
+    open++;
+    const ts = boardDeadline(task.dueAt);
+    if (!ts) continue;
+    if (ts < now) late++;
+    else if (ts < tomorrow) today++;
+  }
+  if (!open) return items.length ? '全部完成' : '暂无待办';
+  return (late ? `逾期 ${late} · ` : '') + `今天 ${today} · 共 ${open} 项未完成`;
 }

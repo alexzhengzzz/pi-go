@@ -83,3 +83,43 @@ test('closing a table during rotation restores the original window orientation',
   await reader.markdownRotation;
   assert.deepEqual(requests, [2, 0]);
 });
+
+const { feedReadingRows, feedDetailBody, showFeedSummary } = await import(
+  '../harmony/entry/src/main/ets/model/FeedReading.ets'
+);
+
+test('feed articles hide repeated titles and excerpts without changing the original Markdown', () => {
+  const title = '每日简报｜2026-12-17';
+  const body = '## 今日一句话概览\r\n新的一天，先看昨天的进展。';
+  const markdown = '# ' + title + '\r\n\r\n' + body;
+  const card = { title, markdown, summary: title + ' 今日一句话概览 新的一天，先看昨天的进展。' };
+  assert.equal(feedDetailBody(card), body);
+  assert.equal(showFeedSummary(card), false);
+  assert.equal(showFeedSummary({ ...card, summary: '另一段独立摘要' }), true);
+  assert.equal(feedDetailBody({ ...card, title: '另一个主题' }), markdown);
+  assert.equal(card.markdown, markdown);
+});
+
+test('feed rows distinguish labels, headings, list continuations and malformed empty bullets', () => {
+  const rows = feedReadingRows('【当前模式】观察\n【触发信号】\n▸ 示例\n   第二行说明\n■ 第一组\n• \x01：示例正文\n• \x01：\n• 数据：31.42');
+  assert.deepEqual(rows.map(r => r.kind), ['field', 'heading', 'signal', 'heading', 'item', 'item']);
+  assert.equal(rows[0].marker, '当前模式');
+  assert.equal(rows[2].detail, '第二行说明');
+  assert.equal(rows[4].text, '示例正文');
+  assert.equal(rows[5].text, '数据：31.42');
+  assert.deepEqual(feedReadingRows('一段被截断的\n中文，\n接着写。\n确认  \n下一段').map(r => r.text),
+    ['一段被截断的中文，接着写。', '确认', '下一段']);
+});
+
+test('feed story layout keeps clickable titles, metadata, body, source links and other Markdown intact', () => {
+  const [story] = feedReadingRows('1. **[标题](https://example.org/a(b))** ｜ 来源：作者 ｜ 08:30 ｜ 要点：第一条。');
+  assert.equal(story.kind, 'story');
+  assert.equal(story.detail, '第一条。');
+  assert.equal(story.meta, '来源：作者 ｜ 08:30');
+  assert.deepEqual(inlineParts(story.text, true), [{ kind: 'link', text: '标题', target: 'https://example.org/a(b)' }]);
+  assert.equal(inlineParts(story.text)[0].kind, 'bold');
+  const [sources] = feedReadingRows('• 来源链接：https://www.example.org/path?a=1 ；https://test.example.com/docs');
+  assert.deepEqual(inlineParts(sources.text, true).filter(p => p.kind === 'link').map(p => [p.text, p.target]),
+    [['example.org', 'https://www.example.org/path?a=1'], ['test.example.com', 'https://test.example.com/docs']]);
+  assert.equal(feedReadingRows('• 详情见 `https://example.org/x`')[0].text, '详情见 `https://example.org/x`');
+});

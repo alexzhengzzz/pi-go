@@ -478,6 +478,8 @@ export class StreamSyncController {
       this.session.reachable = true;
       this.host.restoreOnlineNotice();
       this.host.refreshVisibleCatalog(connected);
+      // Re-probe the preferred route after a fallback, only between turns.
+      if (!result.session || result.session.idle) void this.host.tryPublicConnection();
       if (!result.session) {
         if (this.session.syncMode === 'sequenced') {
           this.host.chatState().sync.disconnect();

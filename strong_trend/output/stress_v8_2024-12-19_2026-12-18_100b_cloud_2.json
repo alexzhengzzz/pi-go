@@ -1,0 +1,72 @@
+{
+  "base": {
+    "ret": 64.78,
+    "mdd": -8.16,
+    "mean_exposure_pct": 11.09,
+    "invested_days": 206,
+    "n": 51,
+    "wins": 26,
+    "wr": 50.98,
+    "open_positions": [],
+    "execution": {
+      "gap_skipped": 10
+    }
+  },
+  "excluded": [
+    "601698",
+    "600909",
+    "300450"
+  ],
+  "drop_one": {
+    "ret": 44.04,
+    "mdd": -8.16,
+    "mean_exposure_pct": 10.87,
+    "invested_days": 206,
+    "n": 53,
+    "wins": 27,
+    "wr": 50.94,
+    "open_positions": [],
+    "execution": {
+      "gap_skipped": 10
+    }
+  },
+  "drop_three": {
+    "ret": 21.26,
+    "mdd": -8.16,
+    "mean_exposure_pct": 10.26,
+    "invested_days": 201,
+    "n": 52,
+    "wins": 25,
+    "wr": 48.08,
+    "open_positions": [],
+    "execution": {
+      "gap_skipped": 10
+    }
+  },
+  "fixed_20pct": {
+    "ret": 70.88,
+    "mdd": -9.22,
+    "mean_exposure_pct": 13.16,
+    "invested_days": 206,
+    "n": 51,
+    "wins": 26,
+    "wr": 50.98,
+    "open_positions": [],
+    "execution": {
+      "gap_skipped": 10
+    }
+  },
+  "double_cost": {
+    "ret": 54.29,
+    "mdd": -8.51,
+    "mean_exposure_pct": 11.14,
+    "invested_days": 206,
+    "n": 51,
+    "wins": 26,
+    "wr": 50.98,
+    "open_positions": [],
+    "execution": {
+      "gap_skipped": 9
+    }
+  }
+}

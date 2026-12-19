@@ -1,4 +1,5 @@
 import { vibrator } from '@kit.SensorServiceKit';
+import { StockWatch } from './StockWatch';
 import { FeedController, FeedHost } from './FeedController';
 import { ScreenShare } from '../ScreenShare';
 import { ScreenVoice } from '../ScreenVoice';
@@ -41,7 +42,7 @@ import { HuaweiProfile } from '../HuaweiProfile';
 import { CloudComputer, SYNC_MODE, SYNC_THEME } from '../AccountSync';
 import { markdownWorkspacePath, normalizeWorkspacePath } from '../ChatPaths';
 import { decodePairingBundle, validUsb } from '../PairingCode';
-import { connectionLabel, connectionMode, validCompanion } from '../CompanionCheck';
+import { connectionLabel, connectionMode, validCompanion, preferredConnections } from '../CompanionCheck';
 import { ComputerSnapshot, ComputerWorkspace, workbenchComputers } from './ComputerWorkspace';
 import { ComputerGroup, computerGroupId, computerGroups, computerGroupTitle, moveComputerConnection, renameComputerGroup } from '../ComputerGroups';
 import { LiveActivityController, LiveActivitySnapshot, liveActivity } from '../LiveActivity';
@@ -81,6 +82,7 @@ export class PiGoPageStore {
   private uiContextGetter?: () => UIContext = undefined;
   readonly runCenter: RunCenterController;
   readonly feed: FeedController;
+  readonly stockWatch: StockWatch = new StockWatch();
   readonly scheduleController: ScheduleController;
   readonly actionTasks: ActionTaskController;
   readonly quickActions: QuickActionController;
@@ -234,7 +236,7 @@ export class PiGoPageStore {
   @Trace workspacePages: WorkspacePage[] = [];
   @Trace sessionNextCursor?: number = undefined;
   @Trace base: string = '';
-  visible: boolean = false;
+  @Trace visible: boolean = false;
   @Trace sessionLoading: boolean = false;
   @Trace sessionCatalogFailed: boolean = false;
   sessionCatalogLoaded: boolean = false;
@@ -283,12 +285,20 @@ export class PiGoPageStore {
       return true;
     }
     if (!this.takeoverConsoleOpen) {
+      if (this.actionTasks.state.draftVisible) { this.actionTasks.closeDraft(); return true; }
       if (this.feed.state.activeCard) {
         this.feed.closeDetail();
         return true;
       }
       if (this.showMine) {
         if (!this.session.busy) this.mineBack();
+        return true;
+      }
+      if (this.feed.state.activeHomeTab === 'info' &&
+        ((!this.isPaired && this.stockWatch.standalone) || (this.isPaired && this.feed.state.activeChannel === 'stock' &&
+          this.feed.state.activeViewTab === 'all')) && this.stockWatch.back()) return true;
+      if (!this.isPaired && this.feed.state.activeHomeTab === 'todo') {
+        this.feed.selectHomeTab('info');
         return true;
       }
       return false;
@@ -350,7 +360,6 @@ export class PiGoPageStore {
         this.feed.restoreCache(this.base);
         if (!this.takeoverConsoleOpen) {
           void this.feed.refresh(false);
-          void this.actionTasks.syncAll();
         }
       }
       void this.consumeLaunchTicket();
@@ -373,8 +382,7 @@ export class PiGoPageStore {
         if (this.session.workspaceCwd) void this.loadWorkspaceActions(this.session.workspaceCwd, true);
         this.runCenter.queueRunSync(450);
       } else if (this.isPaired) {
-        void this.feed.refresh(true);
-        void this.actionTasks.syncAll();
+        this.feed.syncVisibleFeed();
         void this.runCenter.ensurePushRegistered();
       }
       void this.consumePushCardLaunch();
@@ -390,7 +398,7 @@ export class PiGoPageStore {
     } else {
       this.feed.syncFeedLiveActivity();
     }
-    this.reconcileWidgetToggles();
+    void this.reconcileWidgetToggles();
     this.publishWidgets();
     void this.consumeLiveActivityLaunch();
     void this.accountSync.checkHuaweiProfile().then(() => { this.accountSync.scheduleCloudSync(0); });
@@ -459,7 +467,11 @@ export class PiGoPageStore {
       const active = this.computers.find((record: Companion): boolean => record.address === saved.active);
       this.residentComputerId = saved.resident ?? '';
       this.primaryComputerId = saved.primary || (active ? computerGroupId(active) : '');
-      if (active) this.activateComputer(active, true);
+      if (active) {
+        const same = this.computers.filter((item: Companion): boolean => computerGroupId(item) === computerGroupId(active));
+        const preferred = validUsb(active.address) ? active : preferredConnections(same, active.address)[0];
+        this.activateComputer(preferred, true);
+      }
     } catch { this.session.status = '无法读取已有配对，请重新连接。'; }
     finally { this.loading = false; }
   }
@@ -575,7 +587,7 @@ export class PiGoPageStore {
     this.resetCatalog();
     this.session.reachable = false;
     this.isPaired = true;
-    this.feed.resetForComputerSwitch(record.address);
+    this.feed.resetForComputerSwitch(record.address, initialRestore);
     this.streamSync.cancelSchedule();
     this.streamSync.stopStream();
     if (this.takeoverConsoleOpen) {
@@ -855,7 +867,7 @@ export class PiGoPageStore {
         this.actionTasks.openTaskById(taskId);
       },
       openNewActionTask: (): void => {
-        this.actionTasks.openManualDraft(this.session.workspaceCwd);
+        this.actionTasks.openQuickDraft(this.session.workspaceCwd);
       }
     };
   }
@@ -914,16 +926,15 @@ export class PiGoPageStore {
   private actionTaskHost(): ActionTaskHost {
     return {
       computers: (): Companion[] => this.computers,
-      residentComputerId: (): string => this.residentComputerId,
       workspaceCwd: (): string => this.session.workspaceCwd,
       currentId: (): string => this.session.currentId,
       foregroundComputerId: (): string => this.foregroundComputerId(),
-      readSetting: (key: string): string => (this.settings?.getSync(key, '') ?? '') as string,
+      readSetting: (key: string): string => {
+        if (!this.settings) throw new Error('settings_unavailable');
+        return this.settings.getSync(key, '') as string;
+      },
       saveSetting: (key: string, value: string): Promise<void> => this.saveSetting(key, value),
-      scheduleEndpoint: (computer: Companion): BridgeEndpoint => this.scheduleEndpoint(computer),
       scheduleComputerName: (computer: Companion): string => this.scheduleComputerName(computer),
-      request: (path: string, input?: Payload, endpoint?: BridgeEndpoint): Promise<BridgeReply> =>
-        this.request(path, input, endpoint),
       getUIContext: (): UIContext => this.getUIContext(),
       openFollowUpSession: (computer: Companion, cwd: string, prompt: string): Promise<boolean> =>
         this.openTaskFollowUpSession(computer, cwd, prompt),
@@ -979,6 +990,7 @@ export class PiGoPageStore {
       base: (): string => this.base,
       endpoint: (): BridgeEndpoint => this.connection.endpoint(),
       computers: (): Companion[] => this.computers,
+      residentComputerId: (): string => this.residentComputerId,
       scheduleEndpoint: (computer: Companion): BridgeEndpoint => this.scheduleEndpoint(computer),
       scheduleComputerName: (computer: Companion): string => this.scheduleComputerName(computer),
       switchToComputer: (computer: Companion): void => {
@@ -1066,7 +1078,7 @@ export class PiGoPageStore {
       this.streamSync.stopStream();
     }
     if (this.isPaired) {
-      void this.feed.refresh(true);
+      void this.feed.refresh(false);
     }
   }
 
@@ -1200,12 +1212,12 @@ export class PiGoPageStore {
     return { address: computer.address, token: computer.token, ca: computer.ca, pin: computer.pin };
   }
 
-  private reconcileWidgetToggles(): void {
+  async reconcileWidgetToggles(): Promise<void> {
     const context = this.getUIContext().getHostContext();
     if (!context) return;
     const toggles = drainWidgetTaskToggles(context);
     if (toggles.length > 0) {
-      void this.actionTasks.applyWidgetToggles(toggles);
+      await this.actionTasks.applyWidgetToggles(toggles).catch((): boolean => false);
     }
   }
 
@@ -1246,6 +1258,7 @@ export class PiGoPageStore {
   }
 
   stopNetworkMonitor(): void {
+    this.feed.stopReconnect();
     this.connection.stopWatchingNetwork();
     if (this.networkTimer !== -1) clearTimeout(this.networkTimer);
     this.networkTimer = -1;
@@ -1258,7 +1271,8 @@ export class PiGoPageStore {
       this.networkTimer = -1;
       this.lastNetworkFailover = 0;
       if (!this.takeoverConsoleOpen) {
-        if (this.isPaired) void this.feed.refresh(true);
+        // Network registration also announces the current network on launch.
+        this.feed.syncVisibleFeed();
         return;
       }
       if (this.isPaired && !validUsb(this.base)) {
@@ -1272,8 +1286,11 @@ export class PiGoPageStore {
     }, 400);
   }
 
-  canSwitchNetwork(): boolean {
-    return this.visible && this.isPaired && !this.session.reachable && !this.session.busy && !this.session.openingSession &&
+  canSwitchNetwork(upgrade: boolean = false): boolean {
+    return this.visible && this.isPaired && this.takeoverConsoleOpen && !this.showMine &&
+      !this.split.state.splitOpen && !this.split.launchedNativeWindow && !this.split.openingNativeWindow &&
+      (upgrade ? this.session.reachable && this.session.idle && !this.session.queued : !this.session.reachable) &&
+      !this.session.busy && !this.session.openingSession &&
       !this.session.pendingSend && !this.fileController.state.editingPath && !this.removeTarget && !this.scheduleController.state.scheduleSaving &&
       !this.sessionActions.creation.showNewSession && !this.session.showSettings && this.scheduleController.state.schedulePage !== 'editor' &&
       !this.fileController.state.textFilePreview && !this.fileController.state.markdownTableReader && !this.runCenter.state.reviewedRun &&
@@ -1281,11 +1298,14 @@ export class PiGoPageStore {
   }
 
   async tryPublicConnection(): Promise<void> {
-    if (!this.canSwitchNetwork() || this.switchingNetwork || Date.now() - this.lastNetworkFailover < 15000) return;
+    const upgrade = this.session.reachable;
+    if (!this.canSwitchNetwork(upgrade) || this.switchingNetwork ||
+      Date.now() - this.lastNetworkFailover < (upgrade ? 30000 : 15000)) return;
     const active = this.computers.find((item: Companion): boolean => item.address === this.base);
-    if (!active || connectionLabel(active) !== 'Wi-Fi') return;
-    const alternatives = this.computers.filter((item: Companion): boolean =>
-      computerGroupId(item) === computerGroupId(active) && connectionLabel(item) === '公网' && validCompanion(item));
+    if (!active || validUsb(active.address) || (upgrade && connectionLabel(active) === 'Tailscale')) return;
+    const alternatives = preferredConnections(this.computers.filter((item: Companion): boolean =>
+      computerGroupId(item) === computerGroupId(active) && item.address !== active.address &&
+      !validUsb(item.address) && validCompanion(item) && (!upgrade || connectionLabel(item) === 'Tailscale')));
     if (!alternatives.length) return;
     this.switchingNetwork = true;
     this.lastNetworkFailover = Date.now();
@@ -1301,18 +1321,21 @@ export class PiGoPageStore {
         try {
           remote = await this.request('/session', undefined, this.scheduleEndpoint(target));
         } catch { continue; }
-        if (epoch !== this.session.epoch || !this.canSwitchNetwork() || session !== this.session.currentId) return;
+        if (epoch !== this.session.epoch || !this.canSwitchNetwork(upgrade) || session !== this.session.currentId ||
+          this.base !== active.address || cwd !== this.session.workspaceCwd || agent !== this.session.currentAgent) return;
         if (!this.computers.some((item: Companion): boolean =>
           item.address === target.address && item.token === target.token &&
           computerGroupId(item) === computerGroupId(active))) continue;
         const targetDraft = this.chatState.drafts.get(newKey);
         const targetAttachments = this.chatState.draftAttachments.get(newKey);
         // Leave independent drafts and an unconfirmed send accessible at their original endpoints.
-        if (this.chatState.unconfirmed.has(newKey) || (this.session.draft && targetDraft) ||
+        if (this.chatState.unconfirmed.has(oldKey) || this.chatState.unconfirmed.has(newKey) ||
+            (!session && (this.session.draft || this.session.attachments.length)) || (this.session.draft && targetDraft) ||
             (this.session.attachments.length && targetAttachments?.length)) continue;
         const text = this.session.draft;
         const attachments = this.session.attachments;
         this.leaveComputer(false, target);
+        this.lastNetworkFailover = Date.now();
         if (session && text) {
           this.chatState.drafts.set(newKey, text);
           this.chatState.drafts.delete(oldKey);
@@ -3239,7 +3262,6 @@ export class PiGoPageStore {
         this.feed.selectHomeTab('todo');
       }
       this.actionTasks.state.postCommitBanner = '';
-      void this.actionTasks.syncAll();
     }
     return true;
   }

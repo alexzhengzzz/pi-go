@@ -1,5 +1,5 @@
 import { PiGoPageStore } from '../model/PiGoPageStore';
-import { glassCardSurface, themedCardSurface } from '../Immersive';
+import { themedCardSurface } from '../Immersive';
 import { SakuraPetals } from './SakuraPetals';
 import { DeepSeaScene } from './DeepSeaScene';
 import { InkScene } from './InkScene';
@@ -26,7 +26,6 @@ import {
 } from '../Appearance';
 import { HuaweiProfile } from '../HuaweiProfile';
 import { CloudComputer } from '../AccountSync';
-import { validUsb } from '../PairingCode';
 import { connectionLabel } from '../CompanionCheck';
 import { ComputerGroup, computerGroups, computerGroupTitle } from '../ComputerGroups';
 import { parentPageTransition, subPageTransition } from './PageTransitions';
@@ -38,13 +37,28 @@ function chatAction() {
   .fontColor($r('app.color.pigo_text'))
   .fontSize(14)
   .fontWeight(FontWeight.Medium)
-  .borderRadius(12)
+  .borderRadius(8)
 }
 
 @ComponentV2
 export struct SettingsView {
   @Param @Require store: PiGoPageStore;
   @Param active: boolean = true;
+
+  private online(address: string): boolean {
+    if (this.store.takeoverConsoleOpen && this.store.base === address) return this.store.session.reachable;
+    return this.store.feed.state.onlineAddresses.includes(address);
+  }
+
+  private groupOnline(group: ComputerGroup): boolean {
+    return group.connections.some((record: Companion): boolean => this.online(record.address));
+  }
+
+  private connectionSummary(): string {
+    const groups = computerGroups(this.store.computers);
+    const count = groups.filter((group: ComputerGroup): boolean => this.groupOnline(group)).length;
+    return `${count} / ${groups.length} 台在线`;
+  }
 
   build() {
     Stack({ alignContent: Alignment.TopStart }) {
@@ -66,7 +80,7 @@ export struct SettingsView {
           }.width('100%').alignItems(HorizontalAlign.Start)
             .padding({ left: 16, right: 16, top: this.store.topContentClearance(), bottom: this.store.bottomContentClearance() })
         }.width('100%').height('100%').align(Alignment.TopStart).scrollBar(BarState.Off)
-          .edgeEffect(EdgeEffect.Spring).transition(subPageTransition())
+          .edgeEffect(EdgeEffect.Spring).transition(subPageTransition(this.store.themeMotionEnabled))
       } else if (this.store.minePage === 'theme') {
         Scroll() {
           Column({ space: 12 }) {
@@ -74,18 +88,18 @@ export struct SettingsView {
           }.width('100%').alignItems(HorizontalAlign.Start)
             .padding({ left: 16, right: 16, top: this.store.topContentClearance(), bottom: this.store.bottomContentClearance() })
         }.width('100%').height('100%').align(Alignment.TopStart).scrollBar(BarState.Off)
-          .edgeEffect(EdgeEffect.Spring).transition(subPageTransition())
+          .edgeEffect(EdgeEffect.Spring).transition(subPageTransition(this.store.themeMotionEnabled))
       } else if (this.store.minePage === 'automation') {
         if (this.store.isPaired) {
           Column() {
             TaskPanel({ store: this.store })
-          }.width('100%').height('100%').transition(subPageTransition())
+          }.width('100%').height('100%').transition(subPageTransition(this.store.themeMotionEnabled))
         } else {
           Column({ space: 14 }) {
             Stack() {
               SymbolGlyph($r('sys.symbol.clock')).fontSize(28).fontColor([this.store.accent()])
             }.width(56).height(56).borderRadius(16).backgroundColor(this.store.accentTint())
-            Text('请先配对电脑').fontSize(19).fontWeight(FontWeight.Bold).fontColor($r('app.color.pigo_text'))
+            Text('请先配对电脑').fontFamily($r('app.string.reading_font')).fontSize(20).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text'))
             Text('配对并连接电脑后，即可在此管理定时任务与提醒源。')
               .fontSize(14).fontColor($r('app.color.pigo_muted')).textAlign(TextAlign.Center).lineHeight(22)
               .constraintSize({ maxWidth: 300 })
@@ -94,7 +108,7 @@ export struct SettingsView {
               .onClick(() => { this.store.openComputers(); })
           }.width('100%').height('100%').justifyContent(FlexAlign.Center).alignItems(HorizontalAlign.Center)
             .padding({ left: 24, right: 24, top: this.store.topContentClearance(), bottom: this.store.bottomContentClearance() })
-            .transition(subPageTransition())
+            .transition(subPageTransition(this.store.themeMotionEnabled))
         }
       } else if (this.store.minePage === 'notifications') {
         Scroll() {
@@ -104,7 +118,7 @@ export struct SettingsView {
           }.width('100%').alignItems(HorizontalAlign.Start)
             .padding({ left: 16, right: 16, top: this.store.topContentClearance(), bottom: this.store.bottomContentClearance() })
         }.width('100%').height('100%').align(Alignment.TopStart).scrollBar(BarState.Off)
-          .edgeEffect(EdgeEffect.Spring).transition(subPageTransition())
+          .edgeEffect(EdgeEffect.Spring).transition(subPageTransition(this.store.themeMotionEnabled))
       } else if (this.store.minePage === 'advanced') {
         Scroll() {
           Column({ space: 12 }) {
@@ -112,13 +126,13 @@ export struct SettingsView {
           }.width('100%').alignItems(HorizontalAlign.Start)
             .padding({ left: 16, right: 16, top: this.store.topContentClearance(), bottom: this.store.bottomContentClearance() })
         }.width('100%').height('100%').align(Alignment.TopStart).scrollBar(BarState.Off)
-          .edgeEffect(EdgeEffect.Spring).transition(subPageTransition())
+          .edgeEffect(EdgeEffect.Spring).transition(subPageTransition(this.store.themeMotionEnabled))
       } else {
         Scroll() {
-          Column({ space: 12 }) {
+          Column() {
             this.profileCard()
             this.mineEntry('computers', '电脑管理', this.store.isPaired ?
-              `${this.computerTitle()}${this.store.session.reachable ? '' : ' · 离线'}` :
+              this.connectionSummary() :
               (this.store.computers.length ? `${computerGroups(this.store.computers).length} 台电脑` : '配对并连接电脑'))
             this.mineEntry('automation', '自动化设置', this.store.isPaired ? '定时任务、提醒源' : '请先配对电脑')
             this.mineEntry('theme', '系统主题', `${themeStyle(this.store.themeId).label} · ${appearanceMode(this.store.modeId).label}`)
@@ -127,7 +141,7 @@ export struct SettingsView {
           }.width('100%').alignItems(HorizontalAlign.Start)
             .padding({ left: 16, right: 16, top: this.store.topContentClearance(), bottom: this.store.bottomContentClearance() })
         }.width('100%').height('100%').align(Alignment.TopStart).scrollBar(BarState.Off)
-          .edgeEffect(EdgeEffect.Spring).transition(parentPageTransition())
+          .edgeEffect(EdgeEffect.Spring).transition(parentPageTransition(this.store.themeMotionEnabled))
       }
     }.layoutWeight(1).width('100%')
   }
@@ -135,7 +149,7 @@ export struct SettingsView {
   advancedSettings() {
     Column({ space: 14 }) {
       Column({ space: 4 }) {
-        Text('会话接管控制台').fontSize(16).fontWeight(FontWeight.Bold).fontColor($r('app.color.pigo_text'))
+        Text('会话接管控制台').fontFamily($r('app.string.reading_font')).fontSize(17).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text'))
         Text('按需唤醒完整的多工作区侧边栏与任意 CLI（pi / codex / agy）双向接管界面。退出后自动释放会话长连接。')
           .fontSize(13).fontColor($r('app.color.pigo_muted')).lineHeight(20)
       }.width('100%').alignItems(HorizontalAlign.Start)
@@ -157,8 +171,11 @@ export struct SettingsView {
               Row({ space: 6 }) {
                 Text(connectionLabel(record))
                   .fontSize(14).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text'))
-                if (this.store.isPaired && this.store.base === record.address && !this.store.session.reachable) {
-                  Text('当前 · 离线').fontSize(11).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_warning'))
+                if (this.online(record.address)) {
+                  Text('已连接').fontSize(11).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_success'))
+                } else if (this.store.isPaired && this.store.base === record.address && !this.groupOnline(group)) {
+                  Text(this.store.feed.state.offlineNames.length ? '正在重连' : '连接中')
+                    .fontSize(11).fontColor($r('app.color.pigo_warning'))
                 }
               }
               Text(record.address.split('://')[1]).fontSize(12).fontColor($r('app.color.pigo_muted'))
@@ -228,12 +245,12 @@ export struct SettingsView {
         Row({ space: 8 }) {
           SymbolGlyph($r('sys.symbol.computer')).fontSize(20).fontColor([this.store.accent()])
           Row({ space: 6 }) {
-            Text(computerGroupTitle(group)).fontSize(16).fontWeight(FontWeight.Bold).fontColor($r('app.color.pigo_text'))
+            Text(computerGroupTitle(group)).fontFamily($r('app.string.reading_font')).fontSize(17).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text'))
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
-            if (this.store.isPaired && this.store.computerOwnsAddress(group.id, this.store.base)) {
+            if (this.store.isPaired) {
               Blank().width(6).height(6).borderRadius(3)
-                .backgroundColor(this.store.session.reachable ? $r('app.color.pigo_success') : $r('app.color.pigo_warning'))
-                .accessibilityText(this.store.session.reachable ? '已连接' : '离线')
+                .backgroundColor(this.groupOnline(group) ? $r('app.color.pigo_success') : $r('app.color.pigo_warning'))
+                .accessibilityText(this.groupOnline(group) ? '已连接' : '未连接')
             }
             if (this.store.residentComputerId === group.id) {
               Text('常驻').fontSize(11).fontWeight(FontWeight.Medium).fontColor(this.store.accent())
@@ -279,7 +296,7 @@ export struct SettingsView {
   @Builder
   cloudComputerList() {
     if (this.cloudOnlyComputers().length) {
-      Text('从账号恢复的连接').fontSize(16).fontWeight(FontWeight.Bold).fontColor($r('app.color.pigo_text')).width('100%')
+      Text('从账号恢复的连接').fontFamily($r('app.string.reading_font')).fontSize(17).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text')).width('100%')
       ForEach(this.cloudOnlyComputers(), (computer: CloudComputer) => {
         Column({ space: 8 }) {
           Text(`${computer.mode === 'tailscale' ? 'Tailscale' : computer.mode === 'usb' ? 'USB' : computer.mode === 'lan' ? '局域网' : '公网'} · ${computer.address.split('://')[1]}`)
@@ -306,7 +323,7 @@ export struct SettingsView {
   pairingForm() {
     Column({ space: 14 }) {
       if (this.store.pairingComputerId) {
-        Text(this.pairingComputerTitle()).fontSize(16).fontWeight(FontWeight.Medium)
+        Text(this.pairingComputerTitle()).fontFamily($r('app.string.reading_font')).fontSize(17).fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.pigo_text')).width('100%')
       }
       if (this.store.restoringComputer) {
@@ -407,7 +424,7 @@ export struct SettingsView {
       Button('配对并连接').chatAction().id('pair').enabled(!this.store.session.busy && !this.store.session.openingSession && !this.store.removeTarget)
         .backgroundColor(this.store.accent()).fontColor(this.store.accentForeground()).width('100%').height(46)
         .onClick(() => { void this.store.pair(); })
-    }.padding(16).width('100%').attributeModifier(glassCardSurface(this.store.darkMode, 16))
+    }.padding(16).width('100%').attributeModifier(themedCardSurface(this.store.darkMode, this.store.themeId))
   }
   @Builder
   profileCard() {
@@ -422,7 +439,7 @@ export struct SettingsView {
           }
         }.width(50).height(50).backgroundColor(this.store.accentTint()).borderRadius(25).clip(true)
         Column({ space: 4 }) {
-          Text(this.store.accountSync.state.huaweiProfile?.name || '个人资料').fontSize(19).fontWeight(FontWeight.Bold)
+          Text(this.store.accountSync.state.huaweiProfile?.name || '个人资料').fontFamily($r('app.string.reading_font')).fontSize(20).fontWeight(FontWeight.Medium)
             .fontColor($r('app.color.pigo_text')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
           Text(this.store.accountSync.state.huaweiProfile ? '华为账号已登录' : '华为账号未登录').fontSize(13).fontColor($r('app.color.pigo_muted'))
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
@@ -469,29 +486,31 @@ export struct SettingsView {
             SymbolGlyph($r('sys.symbol.clock')).fontSize(21).fontColor([this.store.accent()])
           } else if (page === 'notifications') {
             SymbolGlyph($r('sys.symbol.bell')).fontSize(21).fontColor([this.store.accent()])
+          } else if (page === 'theme') {
+            Row() {
+              Blank().width(9).height(18).backgroundColor(this.store.accent())
+            }.width(20).height(20).borderRadius(10).clip(true)
+              .border({ width: 1.5, color: this.store.accent() }).accessibilityLevel('no')
           } else {
-            Row({ space: 3 }) {
-              Blank().width(6).height(6).borderRadius(3).backgroundColor(this.paletteFor(themeStyle('sakura')).accent)
-              Blank().width(6).height(6).borderRadius(3).backgroundColor(this.paletteFor(themeStyle('sunset')).accent)
-              Blank().width(6).height(6).borderRadius(3).backgroundColor(this.paletteFor(themeStyle('graphite')).accent)
-            }
+            SymbolGlyph($r('sys.symbol.gearshape')).fontSize(21).fontColor([this.store.accent()])
           }
-        }.width(40).height(40).backgroundColor(this.store.accentTint()).borderRadius(12)
+        }.width(32).height(40)
         Column({ space: 4 }) {
-          Text(label).fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text'))
+          Text(label).fontFamily($r('app.string.reading_font')).fontSize(17).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text'))
           Row({ space: 6 }) {
             Text(summary).fontSize(13).fontColor($r('app.color.pigo_muted')).maxLines(1)
               .textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
-            if (page === 'computers' && this.store.isPaired && this.store.session.reachable) {
+            if (page === 'computers' && this.store.isPaired && this.online(this.store.base)) {
               Blank().width(6).height(6).borderRadius(3).backgroundColor($r('app.color.pigo_success'))
             }
           }
         }.layoutWeight(1).alignItems(HorizontalAlign.Start)
         SymbolGlyph($r('sys.symbol.chevron_right')).fontSize(15).fontColor([$r('app.color.pigo_muted')])
-      }.width('100%').padding(14)
+      }.width('100%').padding({ top: 14, bottom: 14, left: 6, right: 10 })
     }.id(`mine-${page}`).width('100%').padding(0)
-      .accessibilityText(`${label}，${summary}${page === 'computers' && this.store.isPaired && this.store.session.reachable ? '，已连接' : ''}`)
-      .attributeModifier(themedCardSurface(this.store.darkMode, this.store.themeId))
+      .accessibilityText(`${label}，${summary}${page === 'computers' && this.store.isPaired && this.online(this.store.base) ? '，已连接' : ''}`)
+      .backgroundColor(Color.Transparent).borderRadius(0)
+      .border({ width: { bottom: 0.5 }, color: $r('app.color.pigo_line') })
       .onClick(() => {
         if (page === 'automation') this.store.openAutomation();
         else this.store.minePage = page;
@@ -562,7 +581,7 @@ export struct SettingsView {
             Text(this.store.themeId === 'sakura'
               ? '今天也要像樱花一样元气满满 ✿'
               : (isPureTheme(this.store.themeId) ? '淡雅纯色，专注当前对话' : '帮我切换到一个更有氛围的主题'))
-              .fontSize(13).fontColor($r('app.color.pigo_text'))
+              .fontFamily($r('app.string.reading_font')).fontSize(14).fontColor($r('app.color.pigo_text'))
               .padding({ left: 12, right: 12, top: 7, bottom: 7 })
               .backgroundColor(themeStyle(this.store.themeId).bubble === 'gradient' ? Color.Transparent : this.activePalette().bubbleStart)
               .linearGradient(themeStyle(this.store.themeId).bubble === 'gradient' ? {
@@ -597,7 +616,7 @@ export struct SettingsView {
               .backgroundColor(this.activePalette().codeHeaderBg)
               .border({ width: { bottom: 0.5 }, color: this.activePalette().codeBorder })
             Row({ space: 8 }) {
-              Text(`const theme = "${themeStyle(this.store.themeId).id}";`)
+              Text(`theme = "${themeStyle(this.store.themeId).id}"`)
                 .fontSize(12).fontFamily('monospace').fontColor($r('app.color.pigo_text')).layoutWeight(1)
                 .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
               Text('发送').fontSize(11).fontWeight(FontWeight.Medium).fontColor(this.store.accentForeground())
@@ -734,7 +753,7 @@ export struct SettingsView {
           }
         }.width(38).height(38)
         Text(preset.label)
-          .fontSize(11)
+          .fontSize(12)
           .fontWeight(this.store.themeId === `${PURE_THEME_PREFIX}${preset.id}` ? FontWeight.Medium : FontWeight.Regular)
           .fontColor(this.store.themeId === `${PURE_THEME_PREFIX}${preset.id}` ? $r('app.color.pigo_text') : $r('app.color.pigo_muted'))
           .maxLines(1)
@@ -750,7 +769,7 @@ export struct SettingsView {
       Row({ space: 8 }) {
         Column({ space: 3 }) {
           Row({ space: 6 }) {
-            Text('纯色素雅').fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text'))
+            Text('纯色素雅').fontFamily($r('app.string.reading_font')).fontSize(17).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text'))
             Text('基本款').fontSize(10).fontWeight(FontWeight.Medium)
               .fontColor(this.store.accent())
               .padding({ left: 6, right: 6, top: 2, bottom: 2 })
@@ -819,7 +838,7 @@ export struct SettingsView {
   @Builder
   themeSettings() {
     Column({ space: 10 }) {
-      Text('显示模式').fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text')).width('100%')
+      Text('显示模式').fontFamily($r('app.string.reading_font')).fontSize(17).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text')).width('100%')
       Row({ space: 4 }) {
         ForEach(APPEARANCE_MODES, (mode: AppearanceMode) => {
           Button(mode.label, { type: ButtonType.Normal }).chatAction().layoutWeight(1).height(38).padding(4).borderRadius(10)
@@ -832,9 +851,9 @@ export struct SettingsView {
     }.width('100%').padding(16).attributeModifier(themedCardSurface(this.store.darkMode, this.store.themeId))
     Row({ space: 12 }) {
       Column({ space: 4 }) {
-        Text('动态主题效果').fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text'))
+        Text('动态主题效果').fontFamily($r('app.string.reading_font')).fontSize(17).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text'))
         Text(isPureTheme(this.store.themeId)
-          ? '纯色基本款默认零动效，切换风格主题时生效'
+          ? '仅在风格主题下生效'
           : '开启微风动效与轻点互动，关闭后切换为省电静态壁纸').fontSize(13).fontColor($r('app.color.pigo_muted'))
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
       Toggle({ type: ToggleType.Switch, isOn: this.store.themeMotionEnabled })
@@ -845,7 +864,7 @@ export struct SettingsView {
     this.pureThemeSection()
     Column({ space: 10 }) {
       Row() {
-        Text('精选风格主题').fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text')).layoutWeight(1)
+        Text('精选风格主题').fontFamily($r('app.string.reading_font')).fontSize(17).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text')).layoutWeight(1)
         Text(`${THEME_STYLES.length} 款`).fontSize(13).fontColor($r('app.color.pigo_muted'))
       }.width('100%')
       ForEach(THEME_STYLES, (style: ThemeStyle) => {
@@ -858,7 +877,7 @@ export struct SettingsView {
   systemPushSettings() {
     Row({ space: 12 }) {
       Column({ space: 4 }) {
-        Text('系统推送').fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text'))
+        Text('系统推送').fontFamily($r('app.string.reading_font')).fontSize(17).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text'))
         Text(this.store.runCenter.state.pushStatus || '通过系统通知接收任务结果、待处理请求和工作区提醒')
           .fontSize(13).fontColor($r('app.color.pigo_muted'))
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
@@ -873,7 +892,7 @@ export struct SettingsView {
   liveViewSettings() {
     Row({ space: 12 }) {
       Column({ space: 4 }) {
-        Text('任务实况窗').fontSize(16).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text'))
+        Text('任务实况窗').fontFamily($r('app.string.reading_font')).fontSize(17).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text'))
         Text(this.liveViewSummary()).fontSize(13).fontColor($r('app.color.pigo_muted'))
       }.layoutWeight(1).alignItems(HorizontalAlign.Start)
       Toggle({ type: ToggleType.Switch, isOn: this.store.liveViewsEnabled })
@@ -905,10 +924,6 @@ export struct SettingsView {
   private pairingComputerTitle(): string {
     const group = computerGroups(this.store.computers).find((item: ComputerGroup): boolean => item.id === this.store.pairingComputerId);
     return group ? computerGroupTitle(group) : '';
-  }
-  private computerTitle(): string {
-    const record = this.store.computers.find((item: Companion): boolean => item.address === this.store.base);
-    return record?.computerName || (validUsb(this.store.base) ? 'USB 电脑' : (this.store.base.split('://')[1] || '我的电脑'));
   }
   private liveViewSummary(): string {
     if (this.store.liveViewStatus === 'rights') return '当前设备或应用版本暂无实况窗权益';

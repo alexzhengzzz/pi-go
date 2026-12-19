@@ -3,7 +3,7 @@ import { canvasFadeStops, themeStyle } from '../Appearance';
 import { ChatContent } from '../ChatContent';
 import { ChatImage } from '../ChatImage';
 import { markdownWorkspacePath } from '../ChatPaths';
-import { glassCardSurface, hasImmersiveMaterial, immersiveFloatingTabs, immersiveSheetMaterial, immersiveSurface } from '../Immersive';
+import { themedCardSurface, hasImmersiveMaterial, immersiveFloatingTabs, immersiveSheetMaterial, immersiveSurface } from '../Immersive';
 import { DiffLine, RunEvent, RunFile, RunScreenshot } from '../RunResults';
 import { ChatComposer } from './ChatComposer';
 import { IncomingShareBanner, NewSessionDialog, PendingInteractionCard, ToolDetailsSheet } from './ChatDialogs';
@@ -15,7 +15,7 @@ import { InboxFeedPanel } from './InboxFeedPanel';
 import { ActionBoardView } from './ActionBoardView';
 import { ActionDraftOverlay } from './ActionDraftOverlay';
 import { DecisionOverlay } from './DecisionOverlay';
-import { bannerTransition, drawerSlideTransition, modalFadeTransition, pagePushTransition, subPageTransition } from './PageTransitions';
+import { bannerTransition, drawerSlideTransition, modalFadeTransition, pageEdgeShadow, pagePushTransition, sheetSlideTransition, sheetTopShadow, subPageTransition } from './PageTransitions';
 import { RunResultView } from './RunResultView';
 import { ScheduleOverlay } from './ScheduleOverlay';
 import { OfflineNotice, RunningSessionStrip, SessionSettings } from './SessionOverlays';
@@ -91,6 +91,8 @@ export struct TakeoverConsolePage {
     ChatContent({
       text: text,
       accent: this.store.accent(),
+      accentForeground: this.store.accentForeground(),
+      darkMode: this.store.darkMode,
       codeBg: this.store.palette().codeBg,
       codeBorder: this.store.palette().codeBorder,
       codeHeaderBg: this.store.palette().codeHeaderBg,
@@ -139,7 +141,7 @@ export struct TakeoverConsolePage {
         this.store.minePage === 'automation' ? '自动化设置' :
         this.store.minePage === 'notifications' ? '通知' :
         this.store.minePage === 'advanced' ? '高级' : '我的')
-        .fontSize(this.store.minePage ? 20 : 24).fontWeight(FontWeight.Bold).fontColor($r('app.color.pigo_text')).layoutWeight(1)
+        .fontSize(this.store.minePage ? 20 : 24).fontFamily($r('app.string.reading_font')).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text')).layoutWeight(1)
       if (this.store.minePage === 'automation' && this.store.isPaired) {
         Button({ type: ButtonType.Normal }) {
           headerSymbol($r('sys.symbol.arrow_clockwise'), $r('app.color.pigo_text'), 19)
@@ -166,7 +168,7 @@ export struct TakeoverConsolePage {
           .onClick(() => { this.store.setDrawer(true); })
       }
       Column({ space: 2 }) {
-        Text('动态').fontSize(22).fontWeight(FontWeight.Bold).fontColor($r('app.color.pigo_text'))
+        Text('动态').fontSize(22).fontFamily($r('app.string.reading_font')).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text'))
         if (this.store.isPaired) {
           Text(this.store.inboxBadgeCount() > 0 ? `${this.store.inboxBadgeCount()} 条未读 · 接管控制台` : '接管控制台 · 下拉刷新')
             .fontSize(12).fontColor($r('app.color.pigo_muted')).maxLines(1)
@@ -201,7 +203,7 @@ export struct TakeoverConsolePage {
           .onClick(() => { this.store.setDrawer(true); })
       }
       Column({ space: 2 }) {
-        Text('事项').fontSize(22).fontWeight(FontWeight.Bold).fontColor($r('app.color.pigo_text'))
+        Text('事项').fontSize(22).fontFamily($r('app.string.reading_font')).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text'))
         if (this.store.isPaired) {
           Text(this.store.actionTasks.openTaskCount() > 0
             ? `${this.store.actionTasks.openTaskCount()} 项待跟进 · 下拉刷新`
@@ -231,7 +233,7 @@ export struct TakeoverConsolePage {
           }.id('actions-new').consoleHeaderAction().attributeModifier(immersiveSurface(this.store.darkMode))
             .accessibilityText('新建事项')
             .onClick(() => {
-              this.store.actionTasks.openManualDraft(this.store.session.workspaceCwd);
+              this.store.actionTasks.openQuickDraft(this.store.session.workspaceCwd);
             })
         }
       }
@@ -317,7 +319,7 @@ export struct TakeoverConsolePage {
       }
       Column({ space: 3 }) {
         Text(this.store.showFiles ? '工作区文件' : this.store.session.showSettings ? '会话设置' : this.store.split.state.splitOpen ? '分屏会话' : this.store.chatTitle())
-          .fontSize(this.store.showFiles || this.store.session.showSettings ? 20 : 17).fontWeight(FontWeight.Bold).fontColor($r('app.color.pigo_text')).maxLines(1)
+          .fontSize(this.store.showFiles || this.store.session.showSettings ? 20 : 17).fontFamily($r('app.string.reading_font')).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text')).maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
         if (!this.store.session.showSettings) {
           Row({ space: 6 }) {
@@ -725,7 +727,7 @@ export struct TakeoverConsolePage {
               Text(action.label).fontSize(13).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text')).maxLines(1)
             }.padding({ left: 12, right: 12 })
           }.id(`quick-action-${action.id}`).height(34).padding(0).borderRadius(17)
-            .attributeModifier(glassCardSurface(this.store.darkMode, 17))
+            .attributeModifier(themedCardSurface(this.store.darkMode, this.store.themeId))
             .enabled(this.store.session.reachable && !this.store.session.busy && !this.store.session.openingSession)
             .onClick(() => { this.store.runQuickAction(action); })
         }, (action: WorkspaceAction) => `${action.id}:${action.label}:${action.mode}`)
@@ -763,7 +765,7 @@ export struct TakeoverConsolePage {
         SymbolGlyph($r('sys.symbol.code_square')).fontSize(31).fontColor([this.store.accent()])
       }.width(60).height(60).borderRadius(18).backgroundColor(this.store.accentTint()).accessibilityLevel('no')
       Text(!this.store.isPaired || this.store.loading ? '会话接管控制台' : inTranscript ? '开始新会话' : '选择一个会话')
-        .fontSize(this.store.isPaired && !this.store.loading ? 24 : 28).fontWeight(FontWeight.Bold)
+        .fontSize(this.store.isPaired && !this.store.loading ? 24 : 28).fontFamily($r('app.string.reading_font')).fontWeight(FontWeight.Medium)
         .fontColor($r('app.color.pigo_text')).textAlign(TextAlign.Center)
       Text(this.store.loading ? '正在读取已配对的电脑…' : !this.store.isPaired ? '配对电脑后，可在此接管 pi / codex / agy 任意 CLI 会话。' :
         this.store.session.noSession || (this.store.session.reachable ? '输入你的目标，或添加文件作为上下文。' : '电脑重新连接后即可发送消息。'))
@@ -819,23 +821,19 @@ export struct TakeoverConsolePage {
       }.width(30).height(30).padding(0).borderRadius(8).backgroundColor(Color.Transparent)
         .accessibilityText('关闭提示').onClick(() => { this.store.session.status = ''; })
     }.width('100%').padding({ left: 12, right: 6, top: 8, bottom: 8 })
-      .attributeModifier(glassCardSurface(this.store.darkMode, 14, true))
+      .attributeModifier(themedCardSurface(this.store.darkMode, this.store.themeId, true))
   }
 
   @Builder
-  textPreviewMarkdown() {
-    if (this.store.fileController.state.textFilePreview?.text !== undefined) {
-      this.richChatText(this.store.fileController.state.textFilePreview.text, this.store.fileController.state.textFilePreview.workspaceRoot ?? '',
-        this.store.fileController.state.textFilePreview.workspacePath ?? '')
+  textPreviewMarkdown(preview: ReceivedFilePreview) {
+    if (preview.text !== undefined) {
+      this.richChatText(preview.text, preview.workspaceRoot ?? '', preview.workspacePath ?? '')
     }
   }
 
   @Builder
-  tableReaderMarkdown() {
-    if (this.store.fileController.state.markdownTableReader) {
-      this.richChatText(this.store.fileController.state.markdownTableReader.source, this.store.fileController.state.markdownTableReader.cwd,
-        this.store.fileController.state.markdownTableReader.documentPath, false)
-    }
+  tableReaderMarkdown(source: string, cwd: string, documentPath: string) {
+    this.richChatText(source, cwd, documentPath, false)
   }
 
   @Builder
@@ -846,7 +844,7 @@ export struct TakeoverConsolePage {
           Column() {
             this.mineView()
           }.width('100%').height('100%').alignItems(HorizontalAlign.Start)
-            .transition(subPageTransition())
+            .transition(subPageTransition(this.store.themeMotionEnabled))
         } else {
           Tabs({ barPosition: BarPosition.End, index: this.store.activeTabIndex() }) {
             ForEach(this.store.rootTabs(), (tab: string) => {
@@ -963,7 +961,7 @@ export struct TakeoverConsolePage {
       } else if (this.store.drawerOpen()) {
         Column() {
           this.sessionDrawer()
-        }.height('100%').transition(drawerSlideTransition())
+        }.height('100%').transition(drawerSlideTransition(this.store.themeMotionEnabled))
       }
       if (this.store.dockedSessions()) this.sessionPaneHandle()
       if (this.store.voiceComposer.state.recording || this.store.voiceComposer.state.voicePreparing || (this.store.voiceComposer.state.voiceFinishing && !this.store.voiceComposer.state.voiceCancelling) || this.store.voiceComposer.state.voiceHint) {
@@ -991,8 +989,9 @@ export struct TakeoverConsolePage {
             saveFile: (): Promise<void> => this.store.fileController.saveFile()
           })
         }.width('100%').height('100%').backgroundColor(this.store.themeCanvas())
+          .shadow(pageEdgeShadow(this.store.darkMode))
           .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
-          .transition(pagePushTransition())
+          .transition(pagePushTransition(this.store.themeMotionEnabled))
       }
       if (this.store.fileController.state.textFilePreview) {
         Stack({ alignContent: Alignment.Top }) {
@@ -1016,22 +1015,27 @@ export struct TakeoverConsolePage {
             reopenSystemPreview: (preview: ReceivedFilePreview): Promise<void> => this.store.fileController.reopenSystemPreview(preview),
             imagePreviewError: (preview: ReceivedFilePreview): Promise<void> => this.store.fileController.imagePreviewError(preview),
             changePreviewPage: (forward: boolean): void => this.store.fileController.changePreviewPage(forward),
-            markdownBody: (): void => this.textPreviewMarkdown()
+            markdownBody: (preview: ReceivedFilePreview): void => this.textPreviewMarkdown(preview)
           })
         }.width('100%').height('100%').backgroundColor(this.store.themeCanvas())
+          .shadow(pageEdgeShadow(this.store.darkMode))
           .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
-          .transition(pagePushTransition())
+          .transition(pagePushTransition(this.store.themeMotionEnabled))
       }
       if (this.store.fileController.state.markdownTableReader) {
         MarkdownTableReaderPage({
+          source: this.store.fileController.state.markdownTableReader.source,
+          cwd: this.store.fileController.state.markdownTableReader.cwd,
+          documentPath: this.store.fileController.state.markdownTableReader.documentPath,
           markdownRotationUnavailable: this.store.fileController.state.markdownRotationUnavailable,
           darkMode: this.store.darkMode,
+          motionEnabled: this.store.themeMotionEnabled,
           headerHeight: this.store.headerHeight(),
           statusBarHeight: this.store.statusBarHeight,
           bottomPad: this.store.bottomPad(),
           canvas: this.store.themeCanvas(),
           close: (): void => this.store.fileController.closeMarkdownTableReader(),
-          markdownBody: (): void => this.tableReaderMarkdown()
+          markdownBody: (source: string, cwd: string, documentPath: string): void => this.tableReaderMarkdown(source, cwd, documentPath)
         })
       }
       if (this.store.sessionActions.creation.showNewSession) {
@@ -1092,7 +1096,7 @@ export struct TakeoverConsolePage {
             .fontSize(13).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text')).layoutWeight(1)
           Button('去查看 →', { type: ButtonType.Normal })
             .height(28).padding({ left: 10, right: 10 }).borderRadius(14)
-            .fontSize(12).fontWeight(FontWeight.Bold)
+            .fontSize(12).fontFamily($r('app.string.reading_font')).fontWeight(FontWeight.Medium)
             .fontColor(this.store.accentForeground()).backgroundColor(this.store.accent())
             .onClick(() => {
               this.store.actionTasks.state.postCommitBanner = '';
@@ -1103,12 +1107,17 @@ export struct TakeoverConsolePage {
           }.width(26).height(26).padding(0).backgroundColor(Color.Transparent)
             .onClick(() => { this.store.actionTasks.state.postCommitBanner = ''; })
         }.width('92%').padding({ left: 14, right: 10, top: 10, bottom: 10 })
-          .attributeModifier(glassCardSurface(this.store.darkMode, 16, true))
+          .attributeModifier(themedCardSurface(this.store.darkMode, this.store.themeId, true))
           .margin({ top: this.store.statusBarHeight + this.store.headerHeight() + 8 })
           .transition(bannerTransition())
       }
       if (this.store.actionTasks.state.draftVisible) {
         ActionDraftOverlay({ store: this.store })
+          .width('100%')
+          .height('100%')
+          .shadow(sheetTopShadow(this.store.darkMode))
+          .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
+          .transition(sheetSlideTransition(this.store.themeMotionEnabled))
       }
       if (this.store.activeDecisionCard) {
         DecisionOverlay({
@@ -1117,6 +1126,11 @@ export struct TakeoverConsolePage {
           close: (): void => { this.store.closeDecisionCard(); },
           submit: (replyText: string, sendNow: boolean): void => { this.store.submitDecision(replyText, sendNow); },
         })
+          .width('100%')
+          .height('100%')
+          .shadow(pageEdgeShadow(this.store.darkMode))
+          .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
+          .transition(pagePushTransition(this.store.themeMotionEnabled))
       }
       if (this.store.runCenter.state.reviewedRun) {
         RunResultView({

@@ -1,15 +1,16 @@
+import { registerReadingFont } from '../components/ReadingFont';
 import { UIContext } from '@kit.ArkUI';
 import { windowAppUiState } from '../AppUiState';
 import { canvasFadeStops, themeStyle } from '../Appearance';
 import { ChatContent } from '../ChatContent';
 import { markdownWorkspacePath } from '../ChatPaths';
-import { immersiveSurface } from '../Immersive';
 import { ActionDraftOverlay } from '../components/ActionDraftOverlay';
 import { FeedDetailPage } from '../components/FeedDetailPage';
 import { FeedHomePage } from '../components/FeedHomePage';
+import { feedReaderCanvas } from '../components/FeedTokens';
 import { MarkdownTableReaderPage, TextFilePreviewPage } from '../components/FilePreviewPages';
 import { headerSymbol } from '../components/HeaderSymbol';
-import { pagePushTransition, subPageTransition } from '../components/PageTransitions';
+import { pageEdgeShadow, pageParallaxAnimation, pagePushTransition, sheetSlideTransition, sheetTopShadow } from '../components/PageTransitions';
 import { SettingsView } from '../components/SettingsView';
 import { TakeoverConsolePage } from '../components/TakeoverConsolePage';
 import { ThemeBackdrop } from '../components/ThemeBackdrop';
@@ -24,6 +25,7 @@ struct Index {
   onBackPress(): boolean { return this.store.onBackPress(); }
 
   aboutToAppear(): void {
+    registerReadingFont(this.getUIContext());
     this.store.attachUIContext((): UIContext => this.getUIContext());
     this.store.aboutToAppear();
   }
@@ -96,6 +98,8 @@ struct Index {
     ChatContent({
       text: text,
       accent: this.store.accent(),
+      accentForeground: this.store.accentForeground(),
+      darkMode: this.store.darkMode,
       codeBg: this.store.palette().codeBg,
       codeBorder: this.store.palette().codeBorder,
       codeHeaderBg: this.store.palette().codeHeaderBg,
@@ -113,26 +117,31 @@ struct Index {
   }
 
   @Builder
-  textPreviewMarkdown() {
-    if (this.store.fileController.state.textFilePreview?.text !== undefined) {
+  textPreviewMarkdown(preview: ReceivedFilePreview) {
+    if (preview.text !== undefined) {
       this.richPreviewMarkdown(
-        this.store.fileController.state.textFilePreview.text,
-        this.store.fileController.state.textFilePreview.workspaceRoot ?? '',
-        this.store.fileController.state.textFilePreview.workspacePath ?? ''
+        preview.text,
+        preview.workspaceRoot ?? '',
+        preview.workspacePath ?? ''
       )
     }
   }
 
   @Builder
-  tableReaderMarkdown() {
-    if (this.store.fileController.state.markdownTableReader) {
-      this.richPreviewMarkdown(
-        this.store.fileController.state.markdownTableReader.source,
-        this.store.fileController.state.markdownTableReader.cwd,
-        this.store.fileController.state.markdownTableReader.documentPath,
-        false
-      )
-    }
+  tableReaderMarkdown(source: string, cwd: string, documentPath: string) {
+    this.richPreviewMarkdown(source, cwd, documentPath, false)
+  }
+
+  private hasFeedPushedPage(): boolean {
+    return this.store.takeoverConsoleOpen ||
+      this.store.showMine ||
+      !!this.store.feed.state.activeCard ||
+      !!this.store.fileController.state.textFilePreview ||
+      !!this.store.fileController.state.markdownTableReader;
+  }
+
+  private hasFeedOverlay(): boolean {
+    return this.hasFeedPushedPage() || this.store.actionTasks.state.draftVisible;
   }
 
   @Builder
@@ -143,7 +152,6 @@ struct Index {
       }
       .id('feed-mine-back')
       .width(44).height(44).padding(0).borderRadius(22).backgroundColor(Color.Transparent)
-      .attributeModifier(immersiveSurface(this.store.darkMode))
       .accessibilityText('返回')
       .enabled(!this.store.session.busy)
       .onClick(() => { this.store.mineBack(); })
@@ -153,8 +161,9 @@ struct Index {
         this.store.minePage === 'automation' ? '自动化设置' :
         this.store.minePage === 'notifications' ? '通知' :
         this.store.minePage === 'advanced' ? '高级' : '设置')
-        .fontSize(this.store.minePage ? 20 : 24)
-        .fontWeight(FontWeight.Bold)
+        .fontFamily($r('app.string.reading_font'))
+        .fontSize(this.store.minePage ? 22 : 26)
+        .fontWeight(FontWeight.Medium)
         .fontColor($r('app.color.pigo_text'))
         .layoutWeight(1)
     }
@@ -168,93 +177,148 @@ struct Index {
 
   build() {
     Stack({ alignContent: Alignment.Top }) {
-      if (this.store.takeoverConsoleOpen) {
-        TakeoverConsolePage({ store: this.store })
-      } else {
-        Stack({ alignContent: Alignment.Top }) {
-          ThemeBackdrop({
-            themeId: this.store.themeId,
-            darkMode: this.store.darkMode,
-            dimmed: true,
-            visible: this.store.visible && !this.store.feed.state.activeCard,
-            motionEnabled: this.store.themeMotionEnabled,
-            windowHeight: this.store.windowHeight,
-            girlTapSeq: this.store.toolCmd.state.sakuraGirlTapSeq,
-            celebrateSeq: this.store.toolCmd.state.sakuraCelebrateSeq,
-            burstSeq: this.store.toolCmd.state.sakuraBurstSeq,
-            burstKind: this.store.toolCmd.state.sakuraBurstKind,
-            bloomSeq: this.store.toolCmd.state.sakuraBloomSeq,
-            bloomX: this.store.toolCmd.state.sakuraBloomX,
-            bloomY: this.store.toolCmd.state.sakuraBloomY
-          })
+      Stack({ alignContent: Alignment.Top }) {
+        ThemeBackdrop({
+          themeId: this.store.themeId,
+          darkMode: this.store.darkMode,
+          dimmed: true,
+          visible: this.store.visible && !this.hasFeedPushedPage(),
+          motionEnabled: this.store.themeMotionEnabled,
+          windowHeight: this.store.windowHeight,
+          girlTapSeq: this.store.toolCmd.state.sakuraGirlTapSeq,
+          celebrateSeq: this.store.toolCmd.state.sakuraCelebrateSeq,
+          burstSeq: this.store.toolCmd.state.sakuraBurstSeq,
+          burstKind: this.store.toolCmd.state.sakuraBurstKind,
+          bloomSeq: this.store.toolCmd.state.sakuraBloomSeq,
+          bloomX: this.store.toolCmd.state.sakuraBloomX,
+          bloomY: this.store.toolCmd.state.sakuraBloomY
+        })
 
-          if (this.store.showMine) {
-            Stack({ alignContent: Alignment.Top }) {
-              Column() {
-                SettingsView({ store: this.store, active: this.store.visible && this.store.showMine })
-              }.width('100%').height('100%').constraintSize({ maxWidth: this.store.minePage === 'automation' ? 840 : 600 })
-              this.feedSettingsHeader()
-            }.width('100%').height('100%').transition(subPageTransition())
-          } else if (this.store.feed.state.activeCard) {
-            FeedDetailPage({ store: this.store }).transition(pagePushTransition())
-          } else {
-            FeedHomePage({ store: this.store })
+        Column() {
+          FeedHomePage({ store: this.store })
+        }
+        .width('100%')
+        .height('100%')
+        .translate({ x: this.hasFeedPushedPage() && this.store.themeMotionEnabled ? -44 : 0 })
+        .animation(this.store.themeMotionEnabled
+          ? pageParallaxAnimation(this.hasFeedPushedPage())
+          : { duration: 0 })
+        .hitTestBehavior(this.hasFeedOverlay() ? HitTestMode.None : HitTestMode.Default)
+        .accessibilityLevel(this.hasFeedOverlay() ? 'no-hide-descendants' : 'auto')
+
+        Column()
+          .width('100%')
+          .height('100%')
+          .backgroundColor(this.store.darkMode ? '#4A000000' : '#18000000')
+          .opacity(this.hasFeedOverlay() ? 1 : 0)
+          .animation(this.store.themeMotionEnabled
+            ? pageParallaxAnimation(this.hasFeedOverlay())
+            : { duration: 0 })
+          .hitTestBehavior(HitTestMode.None)
+
+        if (!this.store.takeoverConsoleOpen && !this.store.showMine && this.store.feed.state.activeCard) {
+          Stack({ alignContent: Alignment.Top }) {
+            FeedDetailPage({ store: this.store })
           }
+          .width('100%')
+          .height('100%')
+          .backgroundColor(feedReaderCanvas(this.store.themeId, this.store.darkMode))
+          .shadow(pageEdgeShadow(this.store.darkMode))
+          .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
+          .transition(pagePushTransition(this.store.themeMotionEnabled))
+        }
 
-          if (this.store.actionTasks.state.draftVisible) {
-            ActionDraftOverlay({ store: this.store })
+        if (!this.store.takeoverConsoleOpen && this.store.showMine) {
+          Stack({ alignContent: Alignment.Top }) {
+            Column() {
+              SettingsView({ store: this.store, active: this.store.visible && this.store.showMine })
+            }.width('100%').height('100%').constraintSize({ maxWidth: this.store.minePage === 'automation' ? 840 : 600 })
+            this.feedSettingsHeader()
           }
+          .width('100%')
+          .height('100%')
+          .backgroundColor(this.store.themeCanvas())
+          .shadow(pageEdgeShadow(this.store.darkMode))
+          .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
+          .transition(pagePushTransition(this.store.themeMotionEnabled))
+        }
 
-          if (this.store.fileController.state.textFilePreview) {
-            Stack({ alignContent: Alignment.Top }) {
-              TextFilePreviewPage({
-                preview: this.store.fileController.state.textFilePreview,
-                busy: this.store.session.busy,
-                savingPreview: this.store.fileController.state.savingPreview,
-                canEdit: false,
-                previewNotice: this.store.fileController.state.previewNotice,
-                previewScroller: this.store.previewScroller,
-                pageNumber: this.store.fileController.previewPageNumber(),
-                darkMode: this.store.darkMode,
-                headerHeight: this.store.headerHeight(),
-                statusBarHeight: this.store.statusBarHeight,
-                bottomPad: this.store.bottomPad(),
-                accent: this.store.accent(),
-                accentForeground: this.store.accentForeground(),
-                close: (): void => { this.store.fileController.state.textFilePreview = undefined; },
-                editPreview: (_preview: ReceivedFilePreview): void => {},
-                savePreviewLocally: (preview: ReceivedFilePreview): Promise<void> => this.store.fileController.savePreviewLocally(preview),
-                reopenSystemPreview: (preview: ReceivedFilePreview): Promise<void> => this.store.fileController.reopenSystemPreview(preview),
-                imagePreviewError: (preview: ReceivedFilePreview): Promise<void> => this.store.fileController.imagePreviewError(preview),
-                changePreviewPage: (forward: boolean): void => this.store.fileController.changePreviewPage(forward),
-                markdownBody: (): void => this.textPreviewMarkdown()
-              })
-            }.width('100%').height('100%').backgroundColor(this.store.themeCanvas())
-              .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
-              .transition(pagePushTransition())
-          }
+        if (!this.store.takeoverConsoleOpen && this.store.actionTasks.state.draftVisible) {
+          ActionDraftOverlay({ store: this.store })
+            .width('100%')
+            .height('100%')
+            .shadow(sheetTopShadow(this.store.darkMode))
+            .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
+            .transition(sheetSlideTransition(this.store.themeMotionEnabled))
+        }
 
-          if (this.store.fileController.state.markdownTableReader) {
-            MarkdownTableReaderPage({
-              markdownRotationUnavailable: this.store.fileController.state.markdownRotationUnavailable,
+        if (!this.store.takeoverConsoleOpen && this.store.fileController.state.textFilePreview) {
+          Stack({ alignContent: Alignment.Top }) {
+            TextFilePreviewPage({
+              preview: this.store.fileController.state.textFilePreview,
+              busy: this.store.session.busy,
+              savingPreview: this.store.fileController.state.savingPreview,
+              canEdit: false,
+              previewNotice: this.store.fileController.state.previewNotice,
+              previewScroller: this.store.previewScroller,
+              pageNumber: this.store.fileController.previewPageNumber(),
               darkMode: this.store.darkMode,
               headerHeight: this.store.headerHeight(),
               statusBarHeight: this.store.statusBarHeight,
               bottomPad: this.store.bottomPad(),
-              canvas: this.store.themeCanvas(),
-              close: (): void => this.store.fileController.closeMarkdownTableReader(),
-              markdownBody: (): void => this.tableReaderMarkdown()
+              accent: this.store.accent(),
+              accentForeground: this.store.accentForeground(),
+              close: (): void => { this.store.fileController.state.textFilePreview = undefined; },
+              editPreview: (_preview: ReceivedFilePreview): void => {},
+              savePreviewLocally: (preview: ReceivedFilePreview): Promise<void> => this.store.fileController.savePreviewLocally(preview),
+              reopenSystemPreview: (preview: ReceivedFilePreview): Promise<void> => this.store.fileController.reopenSystemPreview(preview),
+              imagePreviewError: (preview: ReceivedFilePreview): Promise<void> => this.store.fileController.imagePreviewError(preview),
+              changePreviewPage: (forward: boolean): void => this.store.fileController.changePreviewPage(forward),
+              markdownBody: (preview: ReceivedFilePreview): void => this.textPreviewMarkdown(preview)
             })
           }
+          .width('100%')
+          .height('100%')
+          .backgroundColor(this.store.themeCanvas())
+          .shadow(pageEdgeShadow(this.store.darkMode))
+          .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
+          .transition(pagePushTransition(this.store.themeMotionEnabled))
         }
-        .width('100%')
-        .height('100%')
-        .padding({ left: this.store.leftInset, right: this.store.rightInset })
-        .backgroundColor(this.store.themeCanvas())
-        .clip(true)
+
+        if (!this.store.takeoverConsoleOpen && this.store.fileController.state.markdownTableReader) {
+          MarkdownTableReaderPage({
+            source: this.store.fileController.state.markdownTableReader.source,
+            cwd: this.store.fileController.state.markdownTableReader.cwd,
+            documentPath: this.store.fileController.state.markdownTableReader.documentPath,
+            markdownRotationUnavailable: this.store.fileController.state.markdownRotationUnavailable,
+            darkMode: this.store.darkMode,
+            motionEnabled: this.store.themeMotionEnabled,
+            headerHeight: this.store.headerHeight(),
+            statusBarHeight: this.store.statusBarHeight,
+            bottomPad: this.store.bottomPad(),
+            canvas: this.store.themeCanvas(),
+            close: (): void => this.store.fileController.closeMarkdownTableReader(),
+            markdownBody: (source: string, cwd: string, documentPath: string): void => this.tableReaderMarkdown(source, cwd, documentPath)
+          })
+        }
+      }
+      .width('100%')
+      .height('100%')
+      .padding({ left: this.store.leftInset, right: this.store.rightInset })
+      .backgroundColor(this.store.themeCanvas())
+      .clip(true)
+
+      if (this.store.takeoverConsoleOpen) {
+        TakeoverConsolePage({ store: this.store })
+          .width('100%')
+          .height('100%')
+          .shadow(pageEdgeShadow(this.store.darkMode))
+          .hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
+          .transition(pagePushTransition(this.store.themeMotionEnabled))
       }
     }
     .width('100%')
     .height('100%')
+    .clip(true)
   }
 }

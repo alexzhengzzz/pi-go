@@ -278,7 +278,7 @@ export struct ChatTranscript {
               (message: QueuedSteering) => {
                 Row() {
                   Column({ space: 6 }) {
-                    if (message.text) Text(message.text).fontSize(16).lineHeight(26)
+                    if (message.text) Text(message.text).fontFamily($r('app.string.reading_font')).fontSize(16).lineHeight(26)
                       .copyOption(CopyOptions.LocalDevice).fontColor($r('app.color.pigo_text'))
                     if (message.imageCount) Text(`图片 × ${message.imageCount}`).fontSize(13).fontColor($r('app.color.pigo_muted'))
                     ForEach(message.files, (name: string) => {
@@ -358,7 +358,7 @@ export struct ChatTranscript {
     Row() {
       Column({ space: 8 }) {
         if (message.text) {
-          Text(message.text).fontSize(16).lineHeight(26)
+          Text(message.text).fontFamily($r('app.string.reading_font')).fontSize(16).lineHeight(26)
             .copyOption(CopyOptions.LocalDevice).fontColor($r('app.color.pigo_text'))
             // 只拖出用户选中的文字，避免自定义数据覆盖系统选区。
             .draggable(true)
@@ -550,12 +550,12 @@ export struct ChatTranscript {
         // 和 Mac 端一样直接跟随 thinking_delta 展示原文；不要只保留最后一行，
         // 否则首行尚未换行时看起来会一直停在同一个词。
         Text(this.liveThinking).id('live-thinking-stream')
-          .fontSize(12.5).lineHeight(20).fontStyle(FontStyle.Italic)
+          .fontSize(12.5).lineHeight(20)
           .fontColor($r('app.color.pigo_muted')).copyOption(CopyOptions.LocalDevice).width('100%')
           .onClick(() => { this.toggleProcess(turn.processId); })
       } else if (summary.latestThinking && !summary.latestNote) {
         Text(summary.latestThinking)
-          .fontSize(12).fontStyle(FontStyle.Italic).fontColor($r('app.color.pigo_muted'))
+          .fontSize(12).fontColor($r('app.color.pigo_muted'))
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
           .onClick(() => { this.toggleProcess(turn.processId); })
       }
@@ -622,12 +622,12 @@ export struct ChatTranscript {
       }.width('100%').onClick(() => { this.toggleThinking(step.id, !open); })
       if (open) {
         Scroll() {
-          Text(step.text).fontSize(12.5).fontStyle(FontStyle.Italic).fontColor($r('app.color.pigo_muted')).lineHeight(20)
+          Text(step.text).fontSize(12.5).fontColor($r('app.color.pigo_muted')).lineHeight(20)
             .copyOption(CopyOptions.LocalDevice).width('100%')
         }.constraintSize({ maxHeight: 280 }).width('100%').scrollBar(BarState.Off)
       } else {
         Text(step.text)
-          .fontSize(12.5).fontStyle(FontStyle.Italic).fontColor($r('app.color.pigo_muted')).lineHeight(19)
+          .fontSize(12.5).fontColor($r('app.color.pigo_muted')).lineHeight(19)
           .maxLines(2).textOverflow({ overflow: TextOverflow.Ellipsis }).width('100%')
           .onClick(() => { this.toggleThinking(step.id, true); })
       }
@@ -728,6 +728,7 @@ export struct ChatTranscript {
     ChatContent({
       text: text,
       accent: this.accent,
+      accentForeground: this.currentPalette().accentForeground,
       codeBg: this.currentPalette().codeBg,
       codeBorder: this.currentPalette().codeBorder,
       codeHeaderBg: this.currentPalette().codeHeaderBg,

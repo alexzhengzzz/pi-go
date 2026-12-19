@@ -1,5 +1,6 @@
 import { curves } from '@kit.ArkUI';
 import { ChatImage } from '../ChatImage';
+import { feedListSummary, feedListTitle } from '../model/FeedPreview';
 import { FeedCard } from '../model/PiGoTypes';
 import {
   FeedChangeMetric,
@@ -12,7 +13,7 @@ import {
   feedGroupSurfaceBg,
   feedProviderLabel,
   feedRadii,
-  feedReadTimeLabel,
+  feedWorkspaceShortName,
   feedRelativeTime,
   isFeedCardUnread
 } from './FeedTokens';
@@ -64,7 +65,7 @@ export struct FeedFocusCard {
   }
 
   private kickerColor(): string {
-    if (this.card.priority === 'live_view') return this.colors().up;
+    if (this.card.priority === 'live_view') return this.colors().unreadPip;
     if (this.card.priority === 'urgent') return this.colors().urgent;
     return this.colors().unreadPip;
   }
@@ -77,9 +78,7 @@ export struct FeedFocusCard {
   }
 
   private summaryLine(): string {
-    const base = (this.card.summary && this.card.summary !== this.card.title)
-      ? this.card.summary
-      : (this.card.markdown_preview || '');
+    const base = feedListSummary(this.card);
     const extras: string[] = [];
     if (this.card.session_ref && this.card.session_ref.session_id) {
       extras.push('可接管会话');
@@ -140,54 +139,52 @@ export struct FeedFocusCard {
           .animation(this.motionEnabled ? { duration: 900, curve: Curve.EaseInOut } : { duration: 0 })
 
         Text(this.kickerText())
-          .fontSize(11.5)
-          .fontWeight(FontWeight.Bold)
+          .fontSize(12)
+          .fontWeight(FontWeight.Medium)
           .fontFeature('"tnum" 1')
           .fontColor(this.kickerColor())
           .maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .layoutWeight(1)
 
-        if (this.changeMetric().text) {
+        if (this.card.channel === 'stock' && this.changeMetric().text) {
           Text(this.changeMetric().text)
             .fontSize(13)
-            .fontWeight(FontWeight.Bold)
+            .fontWeight(FontWeight.Medium)
             .fontFeature('"tnum" 1')
             .fontColor(this.changeMetric().direction === 'down' ? this.colors().down : this.colors().up)
         }
 
-        if (this.card.starred) {
-          Button({ type: ButtonType.Normal }) {
-            SymbolGlyph($r('sys.symbol.star_fill'))
-              .fontSize(13)
-              .fontColor([this.colors().star])
-              .scale(this.starPop ? { x: 1.24, y: 1.24 } : { x: 1, y: 1 })
-              .animation(this.motionEnabled ? { curve: curves.responsiveSpringMotion(0.28, 0.72) } : { duration: 0 })
-              .accessibilityLevel('no')
-          }
-          .width(22)
-          .height(22)
-          .padding(0)
-          .backgroundColor(Color.Transparent)
-          .responseRegion({ x: -11, y: -11, width: 44, height: 44 })
-          .accessibilityText('取消收藏')
-          .onClick(() => { this.triggerStar(); })
+        Button({ type: ButtonType.Normal }) {
+          SymbolGlyph(this.card.starred ? $r('sys.symbol.star_fill') : $r('sys.symbol.star'))
+            .fontSize(15)
+            .fontColor([this.card.starred ? this.colors().star : $r('app.color.pigo_muted')])
+            .scale(this.starPop ? { x: 1.24, y: 1.24 } : { x: 1, y: 1 })
+            .animation(this.motionEnabled ? { curve: curves.responsiveSpringMotion(0.28, 0.72) } : { duration: 0 })
+            .accessibilityLevel('no')
         }
+        .width(22)
+        .height(22)
+        .padding(0)
+        .backgroundColor(Color.Transparent)
+        .responseRegion({ x: -11, y: -11, width: 44, height: 44 })
+        .accessibilityText(this.card.starred ? '取消收藏' : '收藏')
+        .onClick(() => { this.triggerStar(); })
       }.width('100%')
 
-      Text(this.card.title)
-        .fontSize(16)
-        .fontWeight(FontWeight.Bold)
+      Text(feedListTitle(this.card)).fontFamily($r('app.string.reading_font'))
+        .fontSize(20).letterSpacing(0.2)
+        .fontWeight(FontWeight.Medium)
         .fontColor($r('app.color.pigo_text'))
-        .lineHeight(22)
+        .lineHeight(27).lineBreakStrategy(LineBreakStrategy.BALANCED)
         .maxLines(2)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .width('100%')
 
-      Text(this.summaryLine())
-        .fontSize(13)
+      Text(this.summaryLine()).fontFamily($r('app.string.reading_font'))
+        .fontSize(15)
         .fontColor(this.colors().unreadSummary)
-        .lineHeight(19)
+        .lineHeight(23)
         .maxLines(2)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .width('100%')
@@ -199,7 +196,6 @@ export struct FeedFocusCard {
     .borderRadius(feedRadii(this.themeId).outer)
     .backgroundColor(this.colors().spotlightBg)
     .border({ width: 1, radius: feedRadii(this.themeId).outer, color: this.colors().spotlightBorder })
-    .shadow({ radius: 14, offsetY: 3, color: this.colors().spotlightShadow })
     .opacity(this.pressed ? 0.94 : 1)
     .scale(this.motionEnabled && this.pressed ? { x: 0.988, y: 0.988 } : { x: 1, y: 1 })
     .animation(this.motionEnabled
@@ -224,6 +220,7 @@ export struct FeedCardItem {
   @Param motionEnabled: boolean = true;
   @Event onOpen: () => void = () => {};
   @Event onToggleStar: () => void = () => {};
+  @Event onSession: () => void = () => {};
   @Event onLoadImage: (index: number, url: string) => Promise<string> = async (): Promise<string> => '';
   @Event onOpenImage: (source: string, label: string) => void = () => {};
 
@@ -257,7 +254,7 @@ export struct FeedCardItem {
   }
 
   private pipColor(): string {
-    if (this.card.priority === 'live_view') return this.colors().up;
+    if (this.card.priority === 'live_view') return this.colors().unreadPip;
     if (this.card.priority === 'urgent') return this.colors().urgent;
     return this.colors().unreadPip;
   }
@@ -269,37 +266,20 @@ export struct FeedCardItem {
 
   private metaLineText(): string {
     const parts: string[] = [this.sourceLabel()];
+    if (this.card.channel === 'agent') {
+      const workspace = feedWorkspaceShortName(this.card.session_ref?.workspace);
+      if (workspace) parts.push(workspace);
+    }
     const time = (!this.compact && this.card.card_type === 'digest')
       ? feedCompactDate(this.card.created_at)
       : feedRelativeTime(this.card.updated_at ?? this.card.created_at);
     if (time) parts.push(time);
-    const readTime = feedReadTimeLabel(this.card);
-    if (readTime) parts.push(readTime);
-    if (this.card.session_ref && this.card.session_ref.session_id) {
-      parts.push('可接管');
-    } else if (this.card.actions && this.card.actions.length > 0) {
-      parts.push(`${this.card.actions.length} 动作`);
-    }
-    if (this.compact && this.card.image_urls && this.card.image_urls.length > 0) {
-      parts.push('含图');
-    }
+    if (this.compact && this.card.image_urls?.length) parts.push('含图');
     return parts.join(' · ');
   }
 
   private summaryText(): string {
-    if (this.card.card_type === 'digest') {
-      return this.card.markdown_preview || this.card.summary || '点击阅读完整日报';
-    }
-    if (this.card.summary && this.card.summary !== this.card.title) {
-      return this.card.summary;
-    }
-    if (this.card.markdown_preview && this.card.markdown_preview !== this.card.title) {
-      return this.card.markdown_preview;
-    }
-    if (this.card.tags && this.card.tags.length > 0) {
-      return this.card.tags.slice(0, 3).map((tag: string): string => `#${tag}`).join('  ');
-    }
-    return '';
+    return feedListSummary(this.card);
   }
 
   private handleTouch(event: TouchEvent): void {
@@ -338,20 +318,15 @@ export struct FeedCardItem {
     this.onToggleStar();
   }
 
-  private titleColor(): ResourceColor {
-    return this.unread() ? $r('app.color.pigo_text') : this.colors().readTitle;
-  }
-
   private summaryColor(): ResourceColor {
     return this.unread() ? this.colors().unreadSummary : this.colors().readSummary;
   }
 
   private metaColor(): ResourceColor {
-    return this.unread() ? $r('app.color.pigo_muted') : this.colors().readMeta;
+    return $r('app.color.pigo_muted');
   }
 
   private metricColor(): string {
-    if (!this.unread()) return this.colors().readMeta;
     return this.changeMetric().direction === 'down' ? this.colors().down : this.colors().up;
   }
 
@@ -376,15 +351,15 @@ export struct FeedCardItem {
           .backgroundColor(this.pipColor())
       }
 
-      if (this.unread() && (this.card.priority === 'live_view' || this.card.priority === 'urgent')) {
-        Text(this.card.priority === 'live_view' ? '实况' : '紧急')
+      if (this.card.priority === 'live_view' || this.card.priority === 'urgent') {
+        Text(this.card.priority === 'live_view' ? (this.card.channel === 'agent' ? '运行中' : '实况') : '紧急')
           .fontSize(11)
-          .fontWeight(FontWeight.Bold)
+          .fontWeight(FontWeight.Medium)
           .fontColor(this.pipColor())
       }
 
       Text(this.metaLineText())
-        .fontSize(11.5)
+        .fontSize(12)
         .fontFeature('"tnum" 1')
         .fontWeight(this.unread() ? FontWeight.Medium : FontWeight.Normal)
         .fontColor(this.metaColor())
@@ -392,19 +367,31 @@ export struct FeedCardItem {
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .layoutWeight(1)
 
-      if (this.changeMetric().text) {
+      if (this.card.channel === 'stock' && this.changeMetric().text) {
         Text(this.changeMetric().text)
           .fontSize(12)
-          .fontWeight(this.unread() ? FontWeight.Bold : FontWeight.Medium)
+          .fontWeight(this.unread() ? FontWeight.Medium : FontWeight.Normal)
           .fontFeature('"tnum" 1')
           .fontColor(this.metricColor())
       }
 
-      if (this.card.starred) {
+      if (this.card.channel === 'agent' && this.card.session_ref?.session_id) {
         Button({ type: ButtonType.Normal }) {
-          SymbolGlyph($r('sys.symbol.star_fill'))
-            .fontSize(12.5)
-            .fontColor([this.unread() ? this.colors().star : this.colors().readMeta])
+          Row({ space: 4 }) {
+            SymbolGlyph($r('sys.symbol.message')).fontSize(13).fontColor([this.colors().unreadPip])
+            Text(this.card.priority === 'live_view' ? '接管' : '跟进')
+              .fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.colors().unreadPip)
+          }
+        }.height(26).padding({ left: 8, right: 8 }).borderRadius(8)
+          .responseRegion({ x: 0, y: -9, width: '100%', height: 44 })
+          .backgroundColor(this.colors().tabActiveBg).accessibilityText('进入关联会话')
+          .onClick(() => { this.onSession(); })
+      }
+      if (this.card.channel !== 'agent' || this.card.starred) {
+        Button({ type: ButtonType.Normal }) {
+          SymbolGlyph(this.card.starred ? $r('sys.symbol.star_fill') : $r('sys.symbol.star'))
+            .fontSize(15)
+            .fontColor([this.card.starred ? this.colors().star : $r('app.color.pigo_muted')])
             .scale(this.starPop ? { x: 1.24, y: 1.24 } : { x: 1, y: 1 })
             .animation(this.motionEnabled ? { curve: curves.responsiveSpringMotion(0.28, 0.72) } : { duration: 0 })
             .accessibilityLevel('no')
@@ -415,7 +402,7 @@ export struct FeedCardItem {
         .borderRadius(10)
         .backgroundColor(Color.Transparent)
         .responseRegion({ x: -12, y: -12, width: 44, height: 44 })
-        .accessibilityText('取消收藏')
+        .accessibilityText(this.card.starred ? '取消收藏' : '收藏')
         .onClick(() => { this.triggerStarToggle(); })
       }
     }.width('100%')
@@ -427,20 +414,21 @@ export struct FeedCardItem {
       Column({ space: 4 }) {
         this.quietMetaRow()
 
-        Text(this.card.title)
-          .fontSize(15)
-          .fontWeight(this.unread() ? FontWeight.Bold : FontWeight.Normal)
-          .fontColor(this.titleColor())
-          .lineHeight(21)
-          .maxLines(1)
+        Text(feedListTitle(this.card)).fontFamily($r('app.string.reading_font'))
+          .fontSize(17)
+          .fontWeight(this.unread() ? FontWeight.Medium : FontWeight.Normal)
+          .fontColor(this.unread() ? $r('app.color.pigo_text') : this.colors().readTitle)
+          .lineHeight(24).lineBreakStrategy(LineBreakStrategy.BALANCED)
+          .wordBreak(WordBreak.BREAK_WORD)
+          .maxLines(2)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .width('100%')
 
         if (this.summaryText()) {
-          Text(this.summaryText())
-            .fontSize(12.5)
+          Text(this.summaryText()).fontFamily($r('app.string.reading_font'))
+            .fontSize(14)
             .fontColor(this.summaryColor())
-            .lineHeight(18)
+            .lineHeight(21)
             .maxLines(1)
             .textOverflow({ overflow: TextOverflow.Ellipsis })
             .width('100%')
@@ -465,25 +453,25 @@ export struct FeedCardItem {
 
   @Builder
   largeCardBody() {
-    Column({ space: 7 }) {
+    Column({ space: 5 }) {
       this.quietMetaRow()
 
-      Text(this.card.title)
-        .fontSize(16.5)
-        .fontWeight(this.unread() ? FontWeight.Bold : FontWeight.Normal)
-        .fontColor(this.titleColor())
-        .lineHeight(23)
-        .maxLines(2)
+      Text(feedListTitle(this.card)).fontFamily($r('app.string.reading_font'))
+        .fontSize(18)
+        .fontWeight(this.unread() ? FontWeight.Medium : FontWeight.Normal)
+        .fontColor(this.unread() ? $r('app.color.pigo_text') : this.colors().readTitle)
+        .lineHeight(25).lineBreakStrategy(LineBreakStrategy.BALANCED)
+        .maxLines(this.card.channel === 'agent' && this.summaryText() ? 1 : 2)
         .textOverflow({ overflow: TextOverflow.Ellipsis })
         .wordBreak(WordBreak.BREAK_WORD)
         .width('100%')
 
       if (this.summaryText()) {
-        Text(this.summaryText())
-          .fontSize(13.5)
+        Text(this.summaryText()).fontFamily($r('app.string.reading_font'))
+          .fontSize(14)
           .fontColor(this.summaryColor())
-          .lineHeight(20)
-          .maxLines(3)
+          .lineHeight(21)
+          .maxLines(this.card.channel === 'agent' ? 2 : 3)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
           .wordBreak(WordBreak.BREAK_WORD)
           .width('100%')

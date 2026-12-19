@@ -8,7 +8,6 @@ import {
   aiTaskDecomposeSystemPrompt,
   findTaskDraftBlock,
   isSelfOwner,
-  normalizeQuadrant,
   parseActionTaskDraft,
   shiftDueDate,
 } from '../ActionTasks';
@@ -16,12 +15,10 @@ import type { ActionDraftItem, ActionQuadrant, ActionTaskItem } from '../ActionT
 import { addTaskToHarmonyCalendar } from '../CalendarSync';
 import { buildPendingTaskFollowUpPrompt, isPendingDecisionPlan } from '../DecisionCards';
 import type { WidgetTaskToggle } from '../InboxWidget';
-import type { BridgeEndpoint, BridgeReply, Payload, TaskWireItem } from './PiGoTypes';
 import { aiQuickChat, aiQuickErrorText } from './AiQuickClient';
 
 const LOCAL_TASKS_KEY = 'action_tasks_local_v1';
 const LOCAL_OWNERS_KEY = 'action_owners_local_v1';
-const LOCAL_MIGRATED_KEY = 'action_tasks_migrated_v1';
 const TASK_LIMIT = 500;
 
 const QUADRANT_ORDER: Record<string, number> = {
@@ -33,15 +30,12 @@ const QUADRANT_ORDER: Record<string, number> = {
 
 export interface ActionTaskHost {
   computers: () => Companion[];
-  residentComputerId: () => string;
   foregroundComputerId: () => string;
   workspaceCwd: () => string;
   currentId: () => string;
   readSetting: (key: string) => string;
   saveSetting: (key: string, value: string) => Promise<void>;
-  scheduleEndpoint: (computer: Companion) => BridgeEndpoint;
   scheduleComputerName: (computer: Companion) => string;
-  request: (path: string, input?: Payload, endpoint?: BridgeEndpoint) => Promise<BridgeReply>;
   getUIContext: () => UIContext;
   openFollowUpSession: (computer: Companion, cwd: string, prompt: string) => Promise<boolean>;
   celebrate: () => void;
@@ -51,13 +45,17 @@ export interface ActionTaskHost {
 @ObservedV2
 export class ActionTaskState {
   @Trace tasks: ActionTaskItem[] = [];
-  @Trace loading: boolean = false;
   @Trace saving: boolean = false;
   @Trace error: string = '';
   @Trace notice: string = '';
   @Trace undoTaskId: string = '';
+  @Trace locateTaskId: string = '';
   @Trace recentlyDoneIds: string[] = [];
   @Trace postCommitBanner: string = '';
+  @Trace boardView: string = 'time';
+  @Trace boardNow: number = Date.now();
+  @Trace quickEntry: boolean = false;
+  @Trace editDate: boolean = false;
   @Trace showCompleted: boolean = false;
   @Trace draftVisible: boolean = false;
   @Trace draftTitle: string = '';
@@ -93,6 +91,7 @@ export class ActionTaskController {
     this.host.publishWidgets?.();
   }
 
+  // An empty list is authoritative too, including after deleting the last task.
   private loadLocal(): void {
     if (this.localLoaded) return;
     this.localLoaded = true;
@@ -100,14 +99,19 @@ export class ActionTaskController {
       const rawTasks = this.host.readSetting(LOCAL_TASKS_KEY);
       if (rawTasks) {
         const parsed = JSON.parse(rawTasks) as ActionTaskItem[];
-        if (Array.isArray(parsed)) {
-          this.state.tasks = this.sortTasks(parsed.filter((t: ActionTaskItem): boolean => !!t && !!t.id && !!t.title));
+        if (!Array.isArray(parsed) || parsed.some((t: ActionTaskItem): boolean => !t || !t.id || !t.title)) {
+          throw new Error('invalid_local_tasks');
         }
+        this.state.tasks = this.sortTasks(parsed);
       }
     } catch {
-      this.state.tasks = [];
+      this.localLoaded = false;
+      this.state.error = '本机待办读取失败，已暂停写入以保护原数据';
+      return;
     }
     try {
+      const view = this.host.readSetting('action_board_view');
+      if (view === 'owner' || view === 'quadrant') this.state.boardView = view;
       const rawOwners = this.host.readSetting(LOCAL_OWNERS_KEY);
       if (rawOwners) {
         const parsed = JSON.parse(rawOwners) as string[];
@@ -118,13 +122,25 @@ export class ActionTaskController {
     } catch {
       this.owners = ['我'];
     }
+    this.state.error = '';
     this.state.ownersList = [...this.owners];
   }
 
   private async persistTasks(next: ActionTaskItem[]): Promise<void> {
-    const sorted = this.sortTasks(next).slice(0, TASK_LIMIT);
-    this.state.tasks = sorted;
-    await this.host.saveSetting(LOCAL_TASKS_KEY, JSON.stringify(sorted));
+    if (!this.localLoaded) throw new Error('local_tasks_unavailable');
+    const previous = this.state.tasks;
+    this.state.tasks = this.sortTasks(next);
+    const pending = this.state.tasks;
+    try {
+      await this.host.saveSetting(LOCAL_TASKS_KEY, JSON.stringify(pending));
+      if (this.state.tasks === pending) this.state.error = '';
+    } catch (error) {
+      if (this.state.tasks === pending) {
+        this.state.tasks = previous;
+        this.state.error = '本机保存失败，请重试';
+      }
+      throw error as Error;
+    }
     this.host.publishWidgets?.();
   }
 
@@ -148,7 +164,7 @@ export class ActionTaskController {
     let changed = false;
     const next = this.state.tasks.map((t: ActionTaskItem): ActionTaskItem => {
       const toggle = toggleMap.get(t.id);
-      if (!toggle) return t;
+      if (!toggle || toggle.toggledAt < t.updatedAt) return t;
       const nextStatus = toggle.done ? 'done' : 'open';
       if (t.status === nextStatus) return t;
       changed = true;
@@ -224,81 +240,23 @@ export class ActionTaskController {
     return computer ? this.host.scheduleComputerName(computer) : '';
   }
 
+  // Historical imports can repeat the same task ID. Use one row per identity
+  // without rewriting local storage or merging unrelated tasks with equal titles.
+  boardTasks(): ActionTaskItem[] {
+    const unique = new Map<string, ActionTaskItem>();
+    for (const task of this.state.tasks) {
+      const prior = unique.get(task.id);
+      if (!prior || task.updatedAt > prior.updatedAt) unique.set(task.id, task);
+    }
+    return Array.from(unique.values());
+  }
+
   openTaskCount(): number {
-    return this.state.tasks.filter((t: ActionTaskItem): boolean => t.status !== 'done').length;
+    return this.boardTasks().filter((t: ActionTaskItem): boolean => t.status !== 'done').length;
   }
 
   pendingDraft(): boolean {
     return false;
-  }
-
-  async syncAll(): Promise<void> {
-    this.loadLocal();
-    this.state.error = '';
-    // Best-effort fetch team owners (and one-time import if local store was empty) from paired computers.
-    const computers = this.host.computers().filter((c: Companion): boolean => validCompanion(c));
-    if (!computers.length) return;
-    const alreadyMigrated = this.host.readSetting(LOCAL_MIGRATED_KEY) === '1';
-    const shouldImport = !alreadyMigrated && this.state.tasks.length === 0;
-    const imported: ActionTaskItem[] = [];
-    let ownersChanged = false;
-
-    for (const computer of computers) {
-      try {
-        const reply = await this.host.request('/tasks/sync', {}, this.host.scheduleEndpoint(computer));
-        if (!reply || reply.error) continue;
-        if (reply.ownersByCwd) {
-          const cwds = Object.keys(reply.ownersByCwd);
-          for (const cwd of cwds) {
-            const list = reply.ownersByCwd[cwd];
-            if (Array.isArray(list) && this.mergeOwners(list)) ownersChanged = true;
-          }
-        }
-        if (shouldImport && Array.isArray(reply.tasks) && reply.tasks.length > 0) {
-          const cid = computerGroupId(computer);
-          const cname = this.host.scheduleComputerName(computer);
-          for (const wire of reply.tasks) {
-            imported.push(this.fromWire(wire, cid, cname));
-          }
-        }
-      } catch {
-        // Offline computers never block phone-local tasks.
-      }
-    }
-
-    if (ownersChanged) {
-      await this.persistOwners().catch(() => {});
-    }
-    if (shouldImport && imported.length > 0) {
-      await this.persistTasks(imported).catch(() => {});
-      await this.host.saveSetting(LOCAL_MIGRATED_KEY, '1').catch(() => {});
-    } else if (!alreadyMigrated && this.state.tasks.length > 0) {
-      await this.host.saveSetting(LOCAL_MIGRATED_KEY, '1').catch(() => {});
-    }
-  }
-
-  private fromWire(raw: TaskWireItem, computerId: string, computerName: string): ActionTaskItem {
-    const owner = (raw.owner ?? '我').trim() || '我';
-    return {
-      id: raw.id,
-      title: raw.title,
-      plan: (raw.plan ?? '').trim(),
-      owner: owner,
-      quadrant: normalizeQuadrant(raw.quadrant),
-      dueAt: (raw.dueAt ?? '').trim(),
-      remindAt: (raw.remindAt ?? '').trim(),
-      addToCalendar: raw.addToCalendar === true,
-      calendarEventId: (raw.calendarEventId ?? '').trim(),
-      calendarSynced: raw.calendarSynced === true || !!(raw.calendarEventId ?? '').trim(),
-      status: raw.status === 'done' ? 'done' : 'open',
-      sourceSessionId: (raw.sourceSessionId ?? '').trim(),
-      cwd: (raw.cwd ?? '').trim(),
-      createdAt: raw.createdAt ?? Date.now(),
-      updatedAt: raw.updatedAt ?? Date.now(),
-      completedAt: raw.completedAt ?? 0,
-      computerId: computerId,
-      computerName: computerName,
-    };
   }
 
   openDraft(rawJson: string, cwd: string, sessionId: string): void {
@@ -308,6 +266,7 @@ export class ActionTaskController {
     if (!parsed) return;
     const computerId = this.host.foregroundComputerId();
     const resolvedCwd = cwd || this.host.workspaceCwd();
+    this.state.quickEntry = false;
     this.state.draftTitle = parsed.title;
     this.state.draftCwd = resolvedCwd;
     this.state.draftComputerId = computerId;
@@ -326,11 +285,29 @@ export class ActionTaskController {
     this.state.draftVisible = true;
   }
 
+  async selectBoardView(view: string): Promise<void> {
+    this.state.boardView = view;
+    try {
+      await this.host.saveSetting('action_board_view', view);
+    } catch {
+      this.state.error = '无法记住视图偏好';
+    }
+  }
+
+  openQuickDraft(cwd: string): void {
+    if (this.state.saving) return;
+    this.openManualDraft(cwd);
+    this.state.draftTitle = '新建待办';
+    this.state.quickEntry = true;
+    this.addBlankDraftItem();
+  }
+
   openManualDraft(cwd: string): void {
     this.loadLocal();
     if (this.state.saving) return;
     const computerId = this.host.foregroundComputerId();
     const activeWorkspace = cwd || this.host.workspaceCwd();
+    this.state.quickEntry = false;
     this.state.draftTitle = '新建行动事项';
     this.state.draftCwd = activeWorkspace;
     this.state.draftComputerId = computerId;
@@ -350,9 +327,11 @@ export class ActionTaskController {
     this.state.draftVisible = true;
   }
 
-  openTaskEditor(item: ActionTaskItem): void {
+  openTaskEditor(item: ActionTaskItem, editDate: boolean = false): void {
     this.loadLocal();
     if (this.state.saving) return;
+    this.state.quickEntry = false;
+    this.state.editDate = editDate;
     this.editingTask = item;
     this.state.editingTaskId = item.id;
     this.state.draftTitle = '事项详情与编辑';
@@ -504,6 +483,15 @@ export class ActionTaskController {
       return;
     }
 
+    if (!this.localLoaded) {
+      this.state.draftError = this.state.error;
+      return;
+    }
+    if (this.state.tasks.length + valid.length > TASK_LIMIT) {
+      this.state.draftError = `本机最多保存 ${TASK_LIMIT} 条事项，请先清理已完成的事项`;
+      return;
+    }
+
     this.state.saving = true;
     this.state.draftError = '';
     try {
@@ -521,7 +509,7 @@ export class ActionTaskController {
           quadrant: item.quadrant,
           dueAt: item.dueAt.trim().slice(0, 40),
           remindAt: item.remindAt.trim().slice(0, 40),
-          addToCalendar: item.addToCalendar,
+          addToCalendar: item.addToCalendar && item.dueAt.trim().length > 0,
           calendarEventId: '',
           calendarSynced: false,
           status: 'open',
@@ -555,13 +543,15 @@ export class ActionTaskController {
 
       if (ownersChanged) await this.persistOwners();
       await this.persistTasks(created.concat(this.state.tasks));
-      await this.host.saveSetting(LOCAL_MIGRATED_KEY, '1').catch(() => {});
 
       this.state.draftVisible = false;
-      this.state.postCommitBanner = `已落盘 ${created.length} 条事项`;
+      this.clearNotice();
+      this.state.locateTaskId = created.length === 1 ? created[0].id : '';
+      this.state.postCommitBanner = created.length === 1 && !created[0].dueAt
+        ? '已加入未排期' : `已保存 ${created.length} 条待办`;
       this.state.notice = calendarSynced > 0
         ? `已保存 ${created.length} 条事项，并写入 ${calendarSynced} 条系统日程`
-        : (calendarError ? `已保存 ${created.length} 条事项（${calendarError}）` : `已保存 ${created.length} 条事项`);
+        : (calendarError ? `已保存 ${created.length} 条事项（${calendarError}）` : this.state.postCommitBanner);
       this.host.celebrate();
     } catch {
       this.state.draftError = '本机保存失败，请重试';
@@ -590,7 +580,7 @@ export class ActionTaskController {
         quadrant: edited.quadrant,
         dueAt: edited.dueAt.trim().slice(0, 40),
         remindAt: edited.remindAt.trim().slice(0, 40),
-        addToCalendar: edited.addToCalendar,
+        addToCalendar: edited.addToCalendar && edited.dueAt.trim().length > 0,
         calendarEventId: target.calendarEventId,
         calendarSynced: target.calendarSynced,
         status: target.status,
@@ -625,6 +615,7 @@ export class ActionTaskController {
       this.state.draftVisible = false;
       this.state.editingTaskId = '';
       this.editingTask = undefined;
+      this.clearNotice();
       this.state.notice = calendarError ? `已保存事项修改（${calendarError}）` : '已保存事项修改';
     } catch {
       this.state.draftError = '保存失败，请重试';
@@ -668,7 +659,10 @@ export class ActionTaskController {
       this.state.draftVisible = false;
       this.state.editingTaskId = '';
       this.editingTask = undefined;
+      this.clearNotice();
       this.state.notice = '已删除事项';
+    } catch {
+      this.state.draftError = '删除失败，请重试';
     } finally {
       this.state.saving = false;
     }
@@ -676,6 +670,7 @@ export class ActionTaskController {
 
   clearNotice(): void {
     this.state.notice = '';
+    this.state.locateTaskId = '';
     this.state.undoTaskId = '';
   }
 
@@ -723,11 +718,17 @@ export class ActionTaskController {
         computerName: t.computerName,
       };
     });
-    await this.persistTasks(next);
+    if (nextStatus === 'done' && !this.state.recentlyDoneIds.includes(current.id)) {
+      this.state.recentlyDoneIds = this.state.recentlyDoneIds.concat([current.id]);
+    }
+    try {
+      await this.persistTasks(next);
+    } catch {
+      this.state.recentlyDoneIds = this.state.recentlyDoneIds.filter((id: string): boolean => id !== current.id);
+      return;
+    }
     if (nextStatus === 'done') {
-      if (!this.state.recentlyDoneIds.includes(current.id)) {
-        this.state.recentlyDoneIds = this.state.recentlyDoneIds.concat([current.id]);
-      }
+      this.clearNotice();
       this.state.undoTaskId = current.id;
       this.state.notice = `已闭环「${current.title}」`;
       this.host.celebrate();
@@ -768,6 +769,7 @@ export class ActionTaskController {
       };
     });
     await this.persistTasks(next);
+    this.clearNotice();
     this.state.notice = `已延期至 ${nextDue}`;
   }
 
@@ -804,6 +806,7 @@ export class ActionTaskController {
     if (!abilityCtx) return;
     const cal = await addTaskToHarmonyCalendar(abilityCtx, item);
     if (!cal.ok) {
+      this.clearNotice();
       this.state.notice = cal.error || '写入日历失败';
       return;
     }
@@ -832,6 +835,7 @@ export class ActionTaskController {
       };
     });
     await this.persistTasks(next);
+    this.clearNotice();
     this.state.notice = '已写入系统日历';
   }
 
@@ -852,6 +856,7 @@ export class ActionTaskController {
     const computer = this.host.computers().find((c: Companion): boolean =>
       validCompanion(c) && computerGroupId(c) === cid);
     if (!cwd || !computer) {
+      this.clearNotice();
       this.state.notice = '请先连接电脑并打开工作区后再进会话跟进';
       return;
     }

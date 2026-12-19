@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import './harmony-modules.mjs';
 import { harmonyFile } from './harmony-source.mjs';
 const { computerGroupId, computerGroups, computerGroupTitle, moveComputerConnection, renameComputerGroup } = await import('../harmony/entry/src/main/ets/ComputerGroups.ets');
-const { connectionLabel, validCompanion } = await import('../harmony/entry/src/main/ets/CompanionCheck.ets');
+const { connectionLabel, validCompanion, preferredConnections } = await import('../harmony/entry/src/main/ets/CompanionCheck.ets');
 const { SessionActions } = await import('../harmony/entry/src/main/ets/model/SessionActions.ets');
 const { ToolCommandController } = await import('../harmony/entry/src/main/ets/model/ToolCommandController.ets');
 const { SessionViewState, StreamSyncController } = await import('../harmony/entry/src/main/ets/model/StreamSyncController.ets');
@@ -48,7 +48,7 @@ const liveActivity = { sync: snapshot => liveViewCalls.push(snapshot) };
 const Page = new Function('Curve', 'BridgeFailure', 'validUsb', 'Edge', '$r', 'DialogAlignment',
   'openSettings', 'themeStyle', 'appearanceMode', 'liveActivity', 'util', 'SPLIT_WINDOW_WIDTH',
   'LIVE_VIEW_SETTING', 'THEME_MOTION_SETTING', 'workspaceName', 'computerGroupId', 'connectionLabel', 'validCompanion',
-  'appUiState', 'EXPANDED_COMPUTER_SECTIONS', 'computerGroupTitle', 'sessionScopeKey',
+  'appUiState', 'EXPANDED_COMPUTER_SECTIONS', 'computerGroupTitle', 'sessionScopeKey', 'preferredConnections',
   stripTypeScriptTypes(`class Harness {\n${methods.map(method).join('\n')}\n}`) + '; return Harness;')(
   { EaseOut: 0 },
   BridgeFailure,
@@ -62,7 +62,7 @@ const Page = new Function('Curve', 'BridgeFailure', 'validUsb', 'Edge', '$r', 'D
   liveActivity,
   { generateRandomUUID: randomUUID },
   SPLIT_WINDOW_WIDTH, LIVE_VIEW_SETTING, 'theme_motion_enabled', workspaceName, computerGroupId, connectionLabel, validCompanion,
-  () => ({}), 'expanded_computer_sections', computerGroupTitle, sessionScopeKey
+  () => ({}), 'expanded_computer_sections', computerGroupTitle, sessionScopeKey, preferredConnections
 );
 // Existing scenarios describe page and transport state together. Wire the real
 // controllers through the page's ports and allow scenarios to override their methods.
@@ -2612,4 +2612,41 @@ test('switching session scope with the same id keeps drafts and transcripts sepa
 
   state.applySession({ id: 'same', cwd: '/one', agent: 'pi', idle: true });
   assert.equal(state.draft, 'Pi draft');
+});
+
+test('a session fails over within its own computer and returns to Tailscale between turns', async () => {
+  const state = fixture();
+  const credentials = {
+    token: 'a'.repeat(64), computerId: 'air',
+    ca: '-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----', pin: 'A'.repeat(43) + '='
+  };
+  const lan = { ...credentials, address: 'https://192.168.1.8:18981' };
+  const tail = { ...credentials, address: 'https://100.70.0.8:18983' };
+  const other = { ...credentials, computerId: 'mini', address: 'https://100.70.0.9:18983' };
+  const remote = { ...credentials, address: 'https://93.184.216.34:8443' };
+  const calls = [];
+  Object.assign(state, {
+    computers: [remote, other, lan, tail], visible: true, isPaired: true, base: tail.address,
+    activeTab: 'tasks', reachable: false, currentId: 'one', lastNetworkFailover: 0,
+    tryPublicConnection: Page.prototype.tryPublicConnection,
+    request: async (path, input, endpoint) => {
+      assert.equal(path, '/session');
+      calls.push(endpoint.address);
+      return { session: { id: 'one' } };
+    },
+    leaveComputer(_forget, next) { this.base = next.address; },
+  });
+  await state.tryPublicConnection();
+  assert.equal(state.base, lan.address);
+  Object.assign(state, { reachable: true, lastNetworkFailover: 0, idle: false });
+  await state.tryPublicConnection();
+  assert.equal(state.base, lan.address);
+  state.idle = true;
+  state.pendingSend = { id: 'pending' };
+  await state.tryPublicConnection();
+  assert.equal(state.base, lan.address);
+  state.pendingSend = undefined;
+  await state.tryPublicConnection();
+  assert.equal(state.base, tail.address);
+  assert.deepEqual(calls, [lan.address, tail.address]);
 });

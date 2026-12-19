@@ -4,26 +4,11 @@ import { FeedCard } from '../model/PiGoTypes';
 
 export type FeedHapticKind = 'tick' | 'soft' | 'confirm';
 
-export interface FeedChannelPalette {
-  main: string;
-  soft: string;
-  border: string;
-  onMain: string;
-}
-
 export interface FeedSemanticColors {
   up: string;
-  upSoft: string;
-  upBorder: string;
   down: string;
-  downSoft: string;
-  downBorder: string;
   urgent: string;
-  urgentSoft: string;
-  urgentBorder: string;
   star: string;
-  starSoft: string;
-  starBorder: string;
   unreadPip: string;
   readTitle: string;
   readSummary: string;
@@ -37,7 +22,6 @@ export interface FeedSemanticColors {
   groupBorder: string;
   spotlightBg: string;
   spotlightBorder: string;
-  spotlightShadow: string;
   readerBg: string;
   editorialRule: string;
   capsuleBg: string;
@@ -72,162 +56,79 @@ export interface FeedChangeMetric {
 }
 
 const LIGHT_FEED_COLORS: FeedSemanticColors = {
-  up: '#D92D50',
-  upSoft: '#FFF2F4',
-  upBorder: '#FAD1D8',
-  down: '#0D8A62',
-  downSoft: '#EEFBF5',
-  downBorder: '#BCEAD5',
-  urgent: '#D95D16',
-  urgentSoft: '#FFF6F0',
-  urgentBorder: '#F9D8C2',
-  star: '#C87A12',
-  starSoft: '#FFFBEB',
-  starBorder: '#F7E1A8',
-  unreadPip: '#2B5FD9',
-  readTitle: '#758294',
-  readSummary: '#94A0B0',
-  readMeta: '#9CA7B6',
-  unreadSummary: '#465466',
-  tabActiveBg: '#1217212D',
-  tabActiveText: '#17212D',
-  tabInactiveText: '#667487',
-  tabCountText: '#8693A4',
-  groupBg: '#F5FFFFFF',
-  groupBorder: '#1417212D',
-  spotlightBg: '#FCFFFFFF',
-  spotlightBorder: '#1C17212D',
-  spotlightShadow: '#0D17212D',
-  readerBg: '#F8F7F4',
-  editorialRule: '#2417212D',
-  capsuleBg: '#EEFFFFFF',
-  capsuleBorder: '#1A17212D',
-  capsuleShadow: '#1617212D',
-  hairline: '#1417212D',
-  rowDivider: '#0F17212D',
-  skeleton: '#101E293B',
-  skeletonPulse: '#1E1E293B',
-  swipeReadBg: '#3B6CB7',
-  swipeStarBg: '#C47F1B',
-  swipeDeleteBg: '#C83A3A',
-  undoBg: '#F01A222D',
-  undoBorder: '#2AFFFFFF',
-  undoText: '#F8FAFC',
-  undoMuted: '#CBD5E1',
-  undoAction: '#7DB4FA',
-  undoTrack: '#26FFFFFF'
+  up: '#993E32',
+  down: '#38634E',
+  urgent: '#993E32',
+  star: '#1B365D',
+  unreadPip: '#1B365D',
+  readTitle: '#504E49',
+  readSummary: '#6B6A64',
+  readMeta: '#6B6A64',
+  unreadSummary: '#504E49',
+  tabActiveBg: '#E4ECF5',
+  tabActiveText: '#1B365D',
+  tabInactiveText: '#504E49',
+  tabCountText: '#6B6A64',
+  groupBg: '#FAF9F5',
+  groupBorder: '#E5E3D8',
+  spotlightBg: '#FAF9F5',
+  spotlightBorder: '#D0DCE9',
+  readerBg: '#F5F4ED',
+  editorialRule: '#1B365D',
+  capsuleBg: '#FAF9F5',
+  capsuleBorder: '#DBD8CB',
+  capsuleShadow: '#10141413',
+  hairline: '#E5E3D8',
+  rowDivider: '#E5E3D8',
+  skeleton: '#E8E6DC',
+  skeletonPulse: '#DEDBD0',
+  swipeReadBg: '#1B365D',
+  swipeStarBg: '#504E49',
+  swipeDeleteBg: '#993E32',
+  undoBg: '#30302E',
+  undoBorder: '#504E49',
+  undoText: '#FAF9F5',
+  undoMuted: '#D6D4C9',
+  undoAction: '#ACCAEE',
+  undoTrack: '#504E49'
 };
 
 const DARK_FEED_COLORS: FeedSemanticColors = {
-  up: '#F47288',
-  upSoft: '#293B1822',
-  upBorder: '#54F47288',
-  down: '#38C994',
-  downSoft: '#24123328',
-  downBorder: '#4C38C994',
-  urgent: '#F59342',
-  urgentSoft: '#293D2212',
-  urgentBorder: '#52F59342',
-  star: '#EEB634',
-  starSoft: '#293B2B10',
-  starBorder: '#50EEB634',
-  unreadPip: '#67A3F8',
-  readTitle: '#738091',
-  readSummary: '#5D6979',
-  readMeta: '#616D7E',
-  unreadSummary: '#AEBACC',
-  tabActiveBg: '#1FFFFFFF',
-  tabActiveText: '#EFF3F8',
-  tabInactiveText: '#8390A2',
-  tabCountText: '#6C798B',
-  groupBg: '#EB191D23',
-  groupBorder: '#16FFFFFF',
-  spotlightBg: '#F51E232B',
-  spotlightBorder: '#24FFFFFF',
-  spotlightShadow: '#38000000',
-  readerBg: '#13161A',
-  editorialRule: '#28FFFFFF',
-  capsuleBg: '#EB1E232B',
-  capsuleBorder: '#22FFFFFF',
-  capsuleShadow: '#48000000',
-  hairline: '#18FFFFFF',
-  rowDivider: '#12FFFFFF',
-  skeleton: '#14FFFFFF',
-  skeletonPulse: '#22FFFFFF',
-  swipeReadBg: '#3867AC',
-  swipeStarBg: '#B87718',
-  swipeDeleteBg: '#B83838',
-  undoBg: '#F41F2632',
-  undoBorder: '#30D8E8FA',
-  undoText: '#F8FAFC',
-  undoMuted: '#A8B7C9',
-  undoAction: '#7DB4FA',
-  undoTrack: '#24FFFFFF'
-};
-
-const LIGHT_CHANNEL_NEUTRAL: FeedChannelPalette = {
-  main: '#334155',
-  soft: '#F1F4F8',
-  border: '#DCE2EA',
-  onMain: '#FFFFFF'
-};
-const DARK_CHANNEL_NEUTRAL: FeedChannelPalette = {
-  main: '#CBD5E1',
-  soft: '#242B35',
-  border: '#36404E',
-  onMain: '#0F141C'
-};
-
-const LIGHT_CHANNEL_STOCK: FeedChannelPalette = {
-  main: '#C8284B',
-  soft: '#FDF2F4',
-  border: '#F7D4DC',
-  onMain: '#FFFFFF'
-};
-const DARK_CHANNEL_STOCK: FeedChannelPalette = {
-  main: '#F47288',
-  soft: '#2A3A1A23',
-  border: '#4CF47288',
-  onMain: '#220A10'
-};
-
-const LIGHT_CHANNEL_DAILY: FeedChannelPalette = {
-  main: '#2E5BB8',
-  soft: '#F0F5FC',
-  border: '#D2E0F5',
-  onMain: '#FFFFFF'
-};
-const DARK_CHANNEL_DAILY: FeedChannelPalette = {
-  main: '#7AAEF8',
-  soft: '#281A2C47',
-  border: '#4C7AAEF8',
-  onMain: '#0B1628'
-};
-
-const LIGHT_CHANNEL_AGENT: FeedChannelPalette = {
-  main: '#475569',
-  soft: '#F2F4F7',
-  border: '#DCE1E8',
-  onMain: '#FFFFFF'
-};
-const DARK_CHANNEL_AGENT: FeedChannelPalette = {
-  main: '#B4C0D0',
-  soft: '#252B34',
-  border: '#3A4350',
-  onMain: '#11161E'
-};
-
-const LIGHT_CHANNEL_STARRED: FeedChannelPalette = {
-  main: '#B87010',
-  soft: '#FDF8EC',
-  border: '#F4E2B8',
-  onMain: '#FFFFFF'
-};
-const DARK_CHANNEL_STARRED: FeedChannelPalette = {
-  main: '#EEB634',
-  soft: '#2A362812',
-  border: '#4CEEB634',
-  onMain: '#231604'
+  up: '#F2AAA0',
+  down: '#9CCCAF',
+  urgent: '#F2AAA0',
+  star: '#ACCAEE',
+  unreadPip: '#ACCAEE',
+  readTitle: '#D6D4C9',
+  readSummary: '#BDBBB1',
+  readMeta: '#BDBBB1',
+  unreadSummary: '#D6D4C9',
+  tabActiveBg: '#253346',
+  tabActiveText: '#ACCAEE',
+  tabInactiveText: '#D6D4C9',
+  tabCountText: '#BDBBB1',
+  groupBg: '#21211F',
+  groupBorder: '#3D3D3A',
+  spotlightBg: '#21211F',
+  spotlightBorder: '#384B65',
+  readerBg: '#141413',
+  editorialRule: '#ACCAEE',
+  capsuleBg: '#21211F',
+  capsuleBorder: '#504E49',
+  capsuleShadow: '#18000000',
+  hairline: '#3D3D3A',
+  rowDivider: '#3D3D3A',
+  skeleton: '#30302E',
+  skeletonPulse: '#3D3D3A',
+  swipeReadBg: '#2D5A8A',
+  swipeStarBg: '#504E49',
+  swipeDeleteBg: '#993E32',
+  undoBg: '#30302E',
+  undoBorder: '#504E49',
+  undoText: '#FAF9F5',
+  undoMuted: '#D6D4C9',
+  undoAction: '#ACCAEE',
+  undoTrack: '#504E49'
 };
 
 export function feedColors(darkMode: boolean): FeedSemanticColors {
@@ -248,14 +149,6 @@ export function feedGroupSurfaceBg(themeId: string, darkMode: boolean): string {
   return feedColors(darkMode).groupBg;
 }
 
-export function feedChannelPalette(channel: string, darkMode: boolean): FeedChannelPalette {
-  if (channel === 'stock') return darkMode ? DARK_CHANNEL_STOCK : LIGHT_CHANNEL_STOCK;
-  if (channel === 'daily') return darkMode ? DARK_CHANNEL_DAILY : LIGHT_CHANNEL_DAILY;
-  if (channel === 'agent') return darkMode ? DARK_CHANNEL_AGENT : LIGHT_CHANNEL_AGENT;
-  if (channel === 'starred') return darkMode ? DARK_CHANNEL_STARRED : LIGHT_CHANNEL_STARRED;
-  return darkMode ? DARK_CHANNEL_NEUTRAL : LIGHT_CHANNEL_NEUTRAL;
-}
-
 export function feedChannelSymbol(channel: string): Resource {
   if (channel === 'stock') return $r('sys.symbol.arrow_up');
   if (channel === 'daily') return $r('sys.symbol.doc');
@@ -265,7 +158,7 @@ export function feedChannelSymbol(channel: string): Resource {
 }
 
 export function feedRadii(themeId: string): FeedConcentricRadii {
-  const outer = Math.min(18, Math.max(14, themeStyle(themeId).cardRadius));
+  const outer = Math.min(18, themeStyle(themeId).cardRadius);
   return {
     outer: outer,
     inner: Math.max(8, outer - 5),

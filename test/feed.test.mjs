@@ -458,6 +458,9 @@ test('End-to-end broker /api/feed/* + image streaming + pi-go push CLI + alert b
   assert.equal(listRes.data.cards.length, 3);
   assert.equal(listRes.data.unread_counts.stock, 2);
   assert.equal(listRes.data.unread_counts.daily, 1);
+  const inline = await requestHttp(port, 'GET', '/api/feed?channel=info&include_markdown=auto', undefined, token);
+  assert.equal(inline.status, 200);
+  assert.equal(inline.data.cards.find(card => card.title === 'CLI 每日早报')?.markdown, '# 早报\n\n- 第一条');
 
   const detailRes = await requestHttp(port, 'GET', `/api/feed/${cardId}`, undefined, token);
   assert.equal(detailRes.status, 200);
@@ -647,4 +650,40 @@ test('FeedService supports virtual info (stock+daily) and ai (agent) channel gro
   assert.equal(readAi.updated, 1);
   assert.equal(readAi.unread_counts.agent, 0);
   assert.equal(readAi.unread_counts.system, 1);
+});
+
+test('auto list bodies fit a shared wire budget and skip live cards and history', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'pigo-feed-auto-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  let now = Date.now();
+  const feed = new FeedService(join(dir, 'feed.json'), { now: () => ++now });
+  for (const [title, markdown, priority] of [
+    ['small', '完整正文', 'normal'],
+    ['second', '乙'.repeat(12000), 'normal'],
+    ['first', '甲'.repeat(12000), 'normal'],
+    ['live', 'live', 'live_view'],
+  ]) {
+    assert.equal(feed.push({ title, markdown, channel: 'stock', card_type: 'signal', priority })[0], 200);
+  }
+  const list = query => feed.list(query)[1].cards;
+  const plain = list({});
+  const auto = list({ include_markdown: 'auto' });
+  assert.ok(plain.every(card => card.markdown === undefined));
+  assert.deepEqual(auto.map(card => card.markdown?.length), [undefined, 12000, undefined, 4]);
+  assert.deepEqual(auto.map(({ markdown, ...card }) => card), plain);
+  assert.ok(list({ include_markdown: 'auto', cursor: '1' }).every(card => card.markdown === undefined));
+  assert.ok(list({ include_markdown: '1' }).every(card => card.markdown));
+});
+
+test('list preview follows a deduplicated edit after repeated reads', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'pigo-preview-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const feed = new FeedService(join(dir, 'feed.json'));
+  const input = { title: '日报', dedup_key: 'preview', cooldown_sec: 600 };
+  feed.push({ ...input, markdown: '旧内容' });
+  const preview = () => feed.list({ include_markdown: 'auto' })[1].cards[0].markdown_preview;
+  assert.equal(preview(), '旧内容');
+  assert.equal(preview(), '旧内容');
+  assert.equal(feed.push({ ...input, markdown: '新内容' })[1].deduplicated, true);
+  assert.equal(preview(), '新内容');
 });

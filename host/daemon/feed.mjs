@@ -19,7 +19,7 @@ function matchesChannelFilter(card, channel) {
 }
 export const FEED_PRIORITIES = new Set(['silent', 'normal', 'urgent', 'live_view']);
 export const FEED_CARD_TYPES = new Set(['signal', 'digest', 'status']);
-export const FEED_PROVIDERS = new Set(['pi', 'codex', 'agy', 'dsh']);
+export const FEED_PROVIDERS = new Set(['pi', 'codex', 'agy', 'dsh', 'orca']);
 
 const CARD_LIMIT = 500;
 const CARD_ID_PATTERN = /^card_[a-f0-9]{16,48}$/;
@@ -142,6 +142,18 @@ function imageUrlsFor(card) {
   ));
 }
 
+// Edits replace the stored card object. Reuse its preview across list reads
+// without retaining deleted cards or caching mutable read/star metadata.
+const listPreviews = new WeakMap();
+function listPreview(card) {
+  let preview = listPreviews.get(card);
+  if (preview === undefined) {
+    preview = deriveSummary(card.markdown || card.summary, 240);
+    listPreviews.set(card, preview);
+  }
+  return preview;
+}
+
 function publicCard(card, includeMarkdown = true) {
   const result = {
     id: card.id,
@@ -151,7 +163,7 @@ function publicCard(card, includeMarkdown = true) {
     title: card.title,
     summary: card.summary,
     ...(includeMarkdown ? { markdown: card.markdown } : {
-      markdown_preview: deriveSummary(card.markdown || card.summary, 240),
+      markdown_preview: listPreview(card),
       has_markdown: Boolean(card.markdown),
     }),
     images: card.images ?? [],
@@ -466,8 +478,23 @@ export class FeedService {
     const last = page[page.length - 1];
     const nextCursor = hasMore && last ? `${last.created_at}:${last.id}` : null;
 
+    // Keep previews for list rendering. Only attach whole bodies that fit,
+    // accounting for UTF-8 and JSON escaping on the wire.
+    let remaining = query.include_markdown === 'auto' && !cursor ? 64 * 1024 : 0;
+    const cards = page.map((card) => {
+      const row = publicCard(card, includeMarkdown);
+      if (remaining && card.priority !== 'live_view' && typeof card.markdown === 'string' &&
+          card.markdown.length <= remaining) {
+        const bytes = Buffer.byteLength(JSON.stringify(card.markdown)) + ',"markdown":'.length;
+        if (bytes <= remaining) {
+          row.markdown = card.markdown;
+          remaining -= bytes;
+        }
+      }
+      return row;
+    });
     return [200, {
-      cards: page.map((card) => publicCard(card, includeMarkdown)),
+      cards,
       next_cursor: nextCursor,
       total: filtered.length,
       unread_counts: this.unreadCounts(),
@@ -825,6 +852,7 @@ function extractDailyAgentTitle(rawTitle, body, finishedAt) {
 
 export function bridgeAgentRunToCard(row) {
   const provider = FEED_PROVIDERS.has(row.agent) ? row.agent : 'pi';
+  // Orca-run results keep their provider so the phone routes the takeover.
   const statusLabels = {
     completed: '任务已完成',
     failed: '任务运行失败',

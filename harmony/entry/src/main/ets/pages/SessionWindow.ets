@@ -1,3 +1,4 @@
+import { registerReadingFont } from '../components/ReadingFont';
 import { KeyboardAvoidMode } from '@kit.ArkUI';
 import { pasteboard } from '@kit.BasicServicesKit';
 import { AppUiState, appUiState, windowAppUiState } from '../AppUiState';
@@ -26,6 +27,7 @@ struct SessionWindow {
   private transcriptHeight: number = 0;
 
   aboutToAppear(): void {
+    registerReadingFont(this.getUIContext());
     this.model = LocalStorage.getShared().get<WindowConversation>(WINDOW_CONVERSATION_STORAGE);
     if (!this.model) return;
     this.session = this.model.session;
@@ -130,7 +132,7 @@ struct SessionWindow {
   header() {
     Row({ space: 8 }) {
       Column({ space: 3 }) {
-        Text(this.title()).id('native-session-title').fontSize(18).fontWeight(FontWeight.Bold).maxLines(1)
+        Text(this.title()).id('native-session-title').fontFamily($r('app.string.reading_font')).fontSize(18).fontWeight(FontWeight.Medium).maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis }).fontColor($r('app.color.pigo_text')).width('100%')
         if (this.status()) {
           Text(this.status()).fontSize(12).fontColor(this.accent()).width('100%')
@@ -224,10 +226,12 @@ struct SessionWindow {
           .onChange((value: string): void => { this.model?.setDraft(value); })
         if (!this.session.idle && !this.session.draft.trim() && !this.session.attachments.length) {
           Button('停止').id('native-session-stop').height(42).fontSize(13)
+            .backgroundColor(this.accent()).fontColor(themePalette(this.app.themeId, this.app.darkMode).accentForeground)
             .enabled(this.session.reachable && !this.session.busy)
             .onClick(() => { void this.model?.actions.requestAction('/abort', { id: this.session.currentId, runId: this.session.runId }); })
         } else {
           Button('发送').id('native-session-send').height(42).fontSize(13)
+            .backgroundColor(this.accent()).fontColor(themePalette(this.app.themeId, this.app.darkMode).accentForeground)
             .enabled(this.session.reachable && !this.session.busy && !this.session.pendingSend &&
               !!(this.session.draft.trim() || this.session.attachments.length) && (this.session.idle || !!this.session.runId))
             .onClick(() => { void this.model?.actions.send(); })
@@ -260,7 +264,7 @@ struct SessionWindow {
               busy: this.session.busy,
               openingSession: false,
               accent: this.accent(),
-              accentForeground: '#FFFFFF',
+              accentForeground: themePalette(this.app.themeId, this.app.darkMode).accentForeground,
               answerInteraction: (id: string, answer: string | boolean): Promise<void> => this.model?.answer(id, answer) ?? Promise.resolve(),
               changeDraft: (id: string, value: string): void => {
                 if (id === this.session.interaction?.id) this.session.interactionDraft = value;
@@ -277,7 +281,8 @@ struct SessionWindow {
         this.transcript()
         this.composer()
       }
-    }.id('native-session-window').width('100%').height('100%').backgroundColor($r('app.color.pigo_panel'))
+    }.id('native-session-window').width('100%').height('100%')
+      .backgroundColor(themePalette(this.app.themeId, this.app.darkMode).canvas)
       .padding({ top: Math.max(0, this.win.statusBarHeight), bottom: Math.max(0, this.win.navBarHeight),
         left: Math.max(0, this.win.leftInset), right: Math.max(0, this.win.rightInset) })
   }

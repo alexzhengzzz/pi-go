@@ -58,23 +58,23 @@ export const DEFAULT_PURE_THEME_ID = 'pure:porcelain';
 export const PURE_COLOR_PRESETS: PureColorPreset[] = [
   {
     id: 'porcelain',
-    label: '素瓷白',
-    hue: 210,
-    swatchLight: '#ECEEEB',
-    swatchDark: '#3A4048',
+    label: '纸墨',
+    hue: 215,
+    swatchLight: '#F5F4ED',
+    swatchDark: '#30302E',
     light: {
-      accent: '#4A607A', accentForeground: '#FFFFFF', accentTint: '#E6ECF2',
-      canvas: '#F7F7F5', auraTop: '#00000000', auraBottom: '#00000000',
-      bubbleStart: '#E8EEF3', bubbleEnd: '#E8EEF3', bubbleBorder: '#D3DCE4',
-      codeBg: '#FCFBF9', codeBorder: '#DFE2E5', codeHeaderBg: '#F1F2F0',
-      cardBg: '#F7FFFFFF', cardBorder: '#E2E4E1', cardShadow: '#0E24303C'
+      accent: '#1B365D', accentForeground: '#FAF9F5', accentTint: '#E4ECF5',
+      canvas: '#F5F4ED', auraTop: '#00000000', auraBottom: '#00000000',
+      bubbleStart: '#E4ECF5', bubbleEnd: '#E4ECF5', bubbleBorder: '#D0DCE9',
+      codeBg: '#FAF9F5', codeBorder: '#E5E3D8', codeHeaderBg: '#E8E6DC',
+      cardBg: '#FFFAF9F5', cardBorder: '#E5E3D8', cardShadow: '#00000000'
     },
     dark: {
-      accent: '#9EB7D4', accentForeground: '#11161C', accentTint: '#232B34',
-      canvas: '#131518', auraTop: '#00000000', auraBottom: '#00000000',
-      bubbleStart: '#232A33', bubbleEnd: '#232A33', bubbleBorder: '#394350',
-      codeBg: '#191C21', codeBorder: '#2C323B', codeHeaderBg: '#20242B',
-      cardBg: '#EB1A1D22', cardBorder: '#2E343D', cardShadow: '#32000000'
+      accent: '#ACCAEE', accentForeground: '#141413', accentTint: '#253346',
+      canvas: '#141413', auraTop: '#00000000', auraBottom: '#00000000',
+      bubbleStart: '#253346', bubbleEnd: '#253346', bubbleBorder: '#384B65',
+      codeBg: '#21211F', codeBorder: '#3D3D3A', codeHeaderBg: '#30302E',
+      cardBg: '#FF21211F', cardBorder: '#3D3D3A', cardShadow: '#00000000'
     }
   },
   {
@@ -518,16 +518,18 @@ export function pureColorHue(id: string): number {
 function resolvePureThemeStyle(id: string): ThemeStyle | undefined {
   const preset = purePresetForId(id);
   if (preset) {
+    // Preserve the synced porcelain id when upgrading the default paper style.
+    const kami = id === DEFAULT_PURE_THEME_ID;
     return {
       id: `${PURE_THEME_PREFIX}${preset.id}`,
-      label: `纯色素雅 · ${preset.label}`,
-      subtitle: '淡雅纯色 · 无壁纸干扰',
+      label: kami ? '纸墨 · Kami' : `纯色素雅 · ${preset.label}`,
+      subtitle: kami ? '暖纸底 · 墨蓝与宋体' : '淡雅纯色 · 无壁纸干扰',
       styleTag: '纯色',
       surface: 'paper',
       bubble: 'tinted',
-      bubbleRadius: 18,
-      cardRadius: 16,
-      codeRadius: 12,
+      bubbleRadius: kami ? 10 : 18,
+      cardRadius: kami ? 8 : 16,
+      codeRadius: kami ? 6 : 12,
       light: preset.light,
       dark: preset.dark
     };

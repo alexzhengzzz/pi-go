@@ -1,5 +1,6 @@
+import { themeStyle } from '../Appearance';
 import { PiGoPageStore } from '../model/PiGoPageStore';
-import { glassComposerSurface, hasImmersiveMaterial, immersiveSheetMaterial } from '../Immersive';
+import { themedCardSurface, hasImmersiveMaterial, immersiveSheetMaterial } from '../Immersive';
 import { skillCommands } from '../model/CommandState';
 import { ModelOption, DraftAttachment, CommandRow, Payload, WorkspaceAction } from '../model/PiGoTypes';
 import { setImageDragData, setPixelMapDragData } from '../DragDrop';
@@ -141,7 +142,7 @@ export struct ChatComposer {
         }
       }.width('100%')
       }.width('100%').padding({ left: 8, right: 8, top: 6, bottom: 6 })
-        .attributeModifier(glassComposerSurface(this.store.darkMode))
+        .attributeModifier(themedCardSurface(this.store.darkMode, this.store.themeId, true))
     }.id('composer-drop-target').width('100%').clip(true)
       .allowDrop([utd.UniformDataType.PLAIN_TEXT, utd.UniformDataType.TEXT,
         utd.UniformDataType.HYPERLINK, utd.UniformDataType.IMAGE, utd.UniformDataType.OPENHARMONY_PIXEL_MAP])
@@ -149,7 +150,7 @@ export struct ChatComposer {
       .onDragMove((event: DragEvent) => { this.updateDropState(event, true); })
       .onDragLeave(() => { this.dropActive = false; })
       .onDrop((event: DragEvent) => { this.acceptDrop(event); })
-      .border({ width: this.dropActive ? 2 : 0, radius: 22,
+      .border({ width: this.dropActive ? 2 : 0, radius: themeStyle(this.store.themeId).cardRadius,
         color: this.dropActive ? this.store.accent() : Color.Transparent })
   }
 

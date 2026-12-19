@@ -23,3 +23,17 @@ export function connectionLabel(record: Companion): string {
     default: return 'Wi-Fi';
   }
 }
+
+// Order a copy of one computer's connections. Never change the saved order
+// or transfer an endpoint's authentication material to another address.
+export function preferredConnections(records: Companion[], previous: string = ''): Companion[] {
+  const rank = (record: Companion): number => {
+    const mode = connectionMode(record.address);
+    if (mode === 'tailscale') return 0;
+    if (record.address === previous) return 1;
+    if (mode === 'lan') return 2;
+    if (mode === 'remote') return 3;
+    return 4;
+  };
+  return records.slice().sort((a: Companion, b: Companion): number => rank(a) - rank(b));
+}

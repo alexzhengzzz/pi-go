@@ -1,3 +1,4 @@
+import { feedReadingRows, FeedReadingRow } from './model/FeedReading';
 import { ChatImage } from './ChatImage';
 import {
   ActionDraftItem,
@@ -41,7 +42,7 @@ const DESTINATION = /!?\[([^\[\]\n]*)\]\(\s*(?:<([^>\n]+)>|((?:[^()\s]|\([^()\n]
 const INLINE = new RegExp('\\\\[\\\\`*_~!\\[\\]#|>+.-]|(`+)([^\\n]+?)\\1(?!`)|' +
   DESTINATION.source + '|\\*\\*([^*\\n]+)\\*\\*|__([^_\\n]+)__|~~([^~\\n]+)~~|\\*([^*\\n]+)\\*|\\b_([^_\\n]+)_\\b', 'g');
 
-function inlineParts(value: string): InlinePart[] {
+function inlineParts(value: string, feedReading: boolean = false): InlinePart[] {
   const parts: InlinePart[] = [];
   const matcher = new RegExp(INLINE.source, 'g');
   let cursor = 0;
@@ -52,8 +53,13 @@ function inlineParts(value: string): InlinePart[] {
     else if (match[1]) parts.push({ kind: 'code', text: match[2] });
     else if (match[4] || match[5]) {
       parts.push({ kind: match[0].startsWith('!') ? 'image' : 'link', text: match[3], target: match[4] ?? match[5] });
-    } else if (match[6] || match[7]) parts.push({ kind: 'bold', text: match[6] ?? match[7] });
-    else if (match[8]) parts.push({ kind: 'strike', text: match[8] });
+    } else if (match[6] || match[7]) {
+      const bold = match[6] ?? match[7];
+      const link = feedReading && bold.startsWith('[') ? DESTINATION.exec(bold) : null;
+      if (link && link[0] === bold) {
+        parts.push({ kind: 'link', text: link[1], target: link[2] ?? link[3] });
+      } else parts.push({ kind: 'bold', text: bold });
+    } else if (match[8]) parts.push({ kind: 'strike', text: match[8] });
     else parts.push({ kind: 'italic', text: match[9] ?? match[10] });
     cursor = matcher.lastIndex;
     match = matcher.exec(value);
@@ -175,7 +181,9 @@ function contentBlocks(source: string): ContentBlock[] {
 @ComponentV2
 export struct ChatContent {
   @Param text: string = '';
-  @Param accent: string = '#9EE2CE';
+  @Param feedReading: boolean = false;
+  @Param @Require accent: string;
+  @Param @Require accentForeground: string;
   @Param codeBg: string = '';
   @Param codeBorder: string = '';
   @Param codeHeaderBg: string = '';
@@ -234,7 +242,7 @@ export struct ChatContent {
     Column({ space: 12 }) {
       Column({ space: 6 }) {
         Row({ space: 8 }) {
-          Text('决策卡').fontSize(12).fontWeight(FontWeight.Bold).fontColor(this.accent)
+          Text('决策卡').fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.accent)
           Blank().layoutWeight(1)
           if (this.openDecisionCard) {
             Button('全屏精读', { type: ButtonType.Normal })
@@ -244,7 +252,7 @@ export struct ChatContent {
           }
         }.width('100%').alignItems(VerticalAlign.Center)
 
-        Text(card.items[0].topic).fontSize(16).fontWeight(FontWeight.Bold).lineHeight(23)
+        Text(card.items[0].topic).fontFamily($r('app.string.reading_font')).fontSize(16).fontWeight(FontWeight.Medium).lineHeight(23)
           .fontColor($r('app.color.pigo_text')).width('100%')
 
         if (card.items[0].context) {
@@ -257,7 +265,7 @@ export struct ChatContent {
           (card.items[0].thinking || card.items[0].assumptions || card.items[0].firstStep)) {
         Column({ space: 8 }) {
           Text(card.items[0].preferred ? `推荐方案 ${card.items[0].preferred} · 核心推演` : '综合推演与判断依据')
-            .fontSize(12).fontWeight(FontWeight.Bold).fontColor(this.accent)
+            .fontSize(12).fontWeight(FontWeight.Medium).fontColor(this.accent)
           if (card.items[0].thinking) {
             Text(card.items[0].thinking).fontSize(13.5).lineHeight(21).fontColor($r('app.color.pigo_text')).width('100%')
           }
@@ -279,10 +287,10 @@ export struct ChatContent {
         ForEach(card.items[0].options, (opt: DecisionOption) => {
           Column({ space: 7 }) {
             Row({ space: 8 }) {
-              Text(`方案 ${opt.key}`).fontSize(12).fontWeight(FontWeight.Bold)
+              Text(`方案 ${opt.key}`).fontSize(12).fontWeight(FontWeight.Medium)
                 .fontColor(this.inlineSelected(rawJson, card.items[0].id) === opt.key ? this.accent : $r('app.color.pigo_muted'))
               if (card.items[0].preferred === opt.key) {
-                Text('推荐').fontSize(11).fontWeight(FontWeight.Bold)
+                Text('推荐').fontSize(11).fontWeight(FontWeight.Medium)
                   .fontColor(this.accent).backgroundColor($r('app.color.pigo_panel'))
                   .padding({ left: 7, right: 7, top: 2, bottom: 2 }).borderRadius(6)
               }
@@ -294,7 +302,7 @@ export struct ChatContent {
                 .fontColor([this.inlineSelected(rawJson, card.items[0].id) === opt.key ? this.accent : $r('app.color.pigo_muted')])
             }.width('100%').alignItems(VerticalAlign.Center)
 
-            Text(opt.label).fontSize(14.5).fontWeight(FontWeight.Bold).lineHeight(21)
+            Text(opt.label).fontFamily($r('app.string.reading_font')).fontSize(14.5).fontWeight(FontWeight.Medium).lineHeight(21)
               .fontColor($r('app.color.pigo_text')).width('100%')
 
             if (opt.summary) {
@@ -377,8 +385,8 @@ export struct ChatContent {
             ? `确认选 ${this.inlineSelected(rawJson, card.items[0].id)} 并发送`
             : '暂缓并发送', { type: ButtonType.Normal })
             .layoutWeight(1).height(40).borderRadius(11)
-            .fontSize(14).fontWeight(FontWeight.Bold)
-            .fontColor(Color.White).backgroundColor(this.accent)
+            .fontSize(14).fontWeight(FontWeight.Medium)
+            .fontColor(this.accentForeground).backgroundColor(this.accent)
             .onClick(() => {
               const sel: Record<string, string> = {};
               sel[card.items[0].id] = this.inlineSelected(rawJson, card.items[0].id);
@@ -396,7 +404,7 @@ export struct ChatContent {
   decisionSummaryCard(card: DecisionCard, rawJson: string) {
     Column({ space: 12 }) {
       Row({ space: 8 }) {
-        Text(card.title).fontSize(16).fontWeight(FontWeight.Bold)
+        Text(card.title).fontFamily($r('app.string.reading_font')).fontSize(16).fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.pigo_text')).layoutWeight(1).maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
         Text(`${card.items.length} 项待决策`).fontSize(12).fontWeight(FontWeight.Medium)
@@ -428,8 +436,8 @@ export struct ChatContent {
       if (this.openDecisionCard) {
         Button(`展开逐项拍板 (${card.items.length} 项)`, { type: ButtonType.Normal })
           .width('100%').height(40).borderRadius(11)
-          .fontSize(14).fontWeight(FontWeight.Bold)
-          .fontColor(Color.White).backgroundColor(this.accent)
+          .fontSize(14).fontWeight(FontWeight.Medium)
+          .fontColor(this.accentForeground).backgroundColor(this.accent)
           .onClick(() => { this.openDecisionCard?.(rawJson); })
       }
     }.width('100%').padding(14).alignItems(HorizontalAlign.Start)
@@ -442,7 +450,7 @@ export struct ChatContent {
   taskDraftCard(draft: ActionTaskDraft, rawJson: string) {
     Column({ space: 10 }) {
       Row({ space: 8 }) {
-        Text(draft.title).fontSize(15).fontWeight(FontWeight.Bold)
+        Text(draft.title).fontFamily($r('app.string.reading_font')).fontSize(15).fontWeight(FontWeight.Medium)
           .fontColor($r('app.color.pigo_text')).layoutWeight(1).maxLines(1)
           .textOverflow({ overflow: TextOverflow.Ellipsis })
         Text(`${draft.items.length} 条待办`).fontSize(12).fontWeight(FontWeight.Medium)
@@ -452,11 +460,11 @@ export struct ChatContent {
       Column({ space: 6 }) {
         ForEach(draft.items.slice(0, 4), (item: ActionDraftItem) => {
           Row({ space: 6 }) {
-            Text(quadrantShortLabel(item.quadrant)).fontSize(10).fontWeight(FontWeight.Bold)
-              .fontColor(quadrantColorHex(item.quadrant))
+            Text(quadrantShortLabel(item.quadrant)).fontSize(10).fontWeight(FontWeight.Medium)
+              .fontColor(quadrantColorHex(item.quadrant, this.darkMode))
               .backgroundColor(quadrantTintHex(item.quadrant, this.darkMode))
               .padding({ left: 6, right: 6, top: 2, bottom: 2 }).borderRadius(5)
-            Text(item.title).fontSize(13).fontColor($r('app.color.pigo_text'))
+            Text(item.title).fontFamily($r('app.string.reading_font')).fontSize(13).fontColor($r('app.color.pigo_text'))
               .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).layoutWeight(1)
             Text(item.owner).fontSize(11).fontColor($r('app.color.pigo_muted')).maxLines(1)
           }.width('100%').alignItems(VerticalAlign.Center)
@@ -469,8 +477,8 @@ export struct ChatContent {
       if (this.openTaskDraft) {
         Button(`编辑并落盘 (${draft.items.length} 条)`, { type: ButtonType.Normal })
           .width('100%').height(38).borderRadius(10)
-          .fontSize(14).fontWeight(FontWeight.Bold)
-          .fontColor(Color.White).backgroundColor(this.accent)
+          .fontSize(14).fontWeight(FontWeight.Medium)
+          .fontColor(this.accentForeground).backgroundColor(this.accent)
           .onClick(() => { this.openTaskDraft?.(rawJson); })
       }
     }.width('100%').padding(12).alignItems(HorizontalAlign.Start)
@@ -482,25 +490,60 @@ export struct ChatContent {
   @Builder
   inlineText(value: string, heading: boolean, tableCell: boolean = false, headingLevel: number = 0) {
     Text() {
-      ForEach(inlineParts(value), (part: InlinePart) => {
+      ForEach(inlineParts(value, this.feedReading), (part: InlinePart) => {
         if (part.kind === 'code') {
           Span(part.text).fontFamily('monospace').fontSize(14)
             .textBackgroundStyle({ color: $r('app.color.pigo_control'), radius: 4 })
         } else if (part.kind === 'link' || part.kind === 'image') {
-          Span(part.text || part.target || '').fontColor(this.accent).decoration({ type: TextDecorationType.Underline })
+          Span(part.text || part.target || '').fontColor(this.accent).decoration({ type: this.feedReading && heading ? TextDecorationType.None : TextDecorationType.Underline })
             .onClick(() => { if (part.target) this.openLink(part.target); })
         } else {
-          Span(part.text).fontWeight(heading || part.kind === 'bold' ? FontWeight.Bold : FontWeight.Normal)
+          Span(part.text).fontWeight(part.kind === 'bold' ? FontWeight.Bold : (heading ? FontWeight.Medium : FontWeight.Normal))
             .fontStyle(part.kind === 'italic' ? FontStyle.Italic : FontStyle.Normal)
             .decoration({ type: part.kind === 'strike' ? TextDecorationType.LineThrough : TextDecorationType.None })
         }
       }, (part: InlinePart, index: number) => `${index}-${part.kind}-${part.text}-${part.target ?? ''}`)
-    }.fontSize(heading ? (headingLevel === 1 ? 21 : headingLevel === 2 ? 19 : 17) : 16)
+    }.fontFamily($r('app.string.reading_font'))
+      .fontSize(heading ? (headingLevel === 1 ? 21 : headingLevel === 2 ? 19 : 17) : 16)
       .fontColor($r('app.color.pigo_text'))
-      .lineHeight(heading ? (headingLevel === 1 ? 29 : headingLevel === 2 ? 27 : 25) : 27)
+      .lineHeight(heading ? (headingLevel === 1 ? 29 : headingLevel === 2 ? 27 : 25) : 26)
+      .lineBreakStrategy(!this.feedReading || tableCell ? LineBreakStrategy.GREEDY :
+        (heading ? LineBreakStrategy.BALANCED : LineBreakStrategy.HIGH_QUALITY))
       .wordBreak(tableCell ? WordBreak.BREAK_ALL : WordBreak.BREAK_WORD).copyOption(CopyOptions.LocalDevice).width('100%')
       // Text 的选中文字拖拽由系统管理；自定义 onDragStart 会与选区手势冲突。
       .draggable(true)
+  }
+
+  @Builder
+  feedParagraph(text: string) {
+    Column({ space: 7 }) {
+      ForEach(feedReadingRows(text), (row: FeedReadingRow) => {
+        if (row.kind === 'heading') {
+          this.inlineText(row.text, true, false, 2)
+        } else if (row.kind === 'text') {
+          this.inlineText(row.text, false)
+        } else {
+          Row({ space: 7 }) {
+            Text(row.marker)
+              .fontSize(row.kind === 'field' ? 14 : 15)
+              .fontWeight(FontWeight.Medium)
+              .fontColor(row.kind === 'item' ? $r('app.color.pigo_muted') : this.accent)
+              .lineHeight(26)
+              .constraintSize({ minWidth: row.kind === 'field' ? 60 : 9 })
+            Column({ space: 4 }) {
+              this.inlineText(row.text, row.kind === 'story' || row.kind === 'signal', false, 3)
+              if (row.meta) {
+                Text(row.meta).fontSize(13).lineHeight(20).fontColor($r('app.color.pigo_muted'))
+                  .wordBreak(WordBreak.BREAK_WORD).width('100%').copyOption(CopyOptions.LocalDevice)
+              }
+              if (row.detail) {
+                this.inlineText(row.detail, false)
+              }
+            }.layoutWeight(1).alignItems(HorizontalAlign.Start)
+          }.width('100%').alignItems(VerticalAlign.Top)
+        }
+      }, (row: FeedReadingRow, index: number): string => `${index}-${row.kind}-${row.marker}-${row.text}-${row.meta}-${row.detail}`)
+    }.width('100%').alignItems(HorizontalAlign.Start)
   }
 
   @Builder
@@ -627,6 +670,8 @@ export struct ChatContent {
             this.inlineText(block.text, false)
           }.padding({ left: 12 }).width('100%')
             .border({ width: { left: 3 }, color: this.accent })
+        } else if (this.feedReading && block.kind === 'paragraph') {
+          this.feedParagraph(block.text)
         } else {
           this.inlineText(block.text, block.kind === 'heading', false, block.level ?? 2)
         }

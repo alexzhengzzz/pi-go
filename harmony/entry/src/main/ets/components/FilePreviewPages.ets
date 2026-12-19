@@ -2,7 +2,7 @@ import { glassButtonSurface } from '../Immersive';
 import { ReceivedFilePreview } from '../model/PiGoTypes';
 import { unboundAction } from './ComponentAction';
 import { headerSymbol } from './HeaderSymbol';
-import { pagePushTransition } from './PageTransitions';
+import { pageEdgeShadow, pagePushTransition } from './PageTransitions';
 
 @Extend(Button)
 function chatAction() {
@@ -39,7 +39,7 @@ export struct TextFilePreviewPage {
   @Event reopenSystemPreview: (preview: ReceivedFilePreview) => Promise<void> = unboundAction;
   @Event imagePreviewError: (preview: ReceivedFilePreview) => Promise<void> = unboundAction;
   @Event changePreviewPage: (forward: boolean) => void = unboundAction;
-  @BuilderParam markdownBody: () => void;
+  @BuilderParam markdownBody: (preview: ReceivedFilePreview) => void;
 
   build() {
     Column({ space: 12 }) {
@@ -85,7 +85,7 @@ export struct TextFilePreviewPage {
             } else if (!this.preview.text.length) {
               Text('空文件').fontSize(15).fontColor($r('app.color.pigo_muted'))
             } else if (this.preview.markdown) {
-              this.markdownBody()
+              this.markdownBody(this.preview)
             } else {
               Text(this.preview.text).fontSize(15).lineHeight(24).fontFamily('monospace').fontColor($r('app.color.pigo_text'))
                 .width('100%').wordBreak(WordBreak.BREAK_ALL).copyOption(CopyOptions.LocalDevice)
@@ -112,14 +112,18 @@ export struct TextFilePreviewPage {
 
 @ComponentV2
 export struct MarkdownTableReaderPage {
+  @Param @Require source: string;
+  @Param cwd: string = '';
+  @Param documentPath: string = '';
   @Param @Require markdownRotationUnavailable: boolean;
   @Param @Require canvas: ResourceColor;
   @Param @Require darkMode: boolean;
+  @Param motionEnabled: boolean = true;
   @Param @Require headerHeight: number;
   @Param @Require statusBarHeight: number;
   @Param @Require bottomPad: number;
   @Event close: () => void = unboundAction;
-  @BuilderParam markdownBody: () => void;
+  @BuilderParam markdownBody: (source: string, cwd: string, documentPath: string) => void;
 
   build() {
     Column({ space: 8 }) {
@@ -136,13 +140,13 @@ export struct MarkdownTableReaderPage {
       }
       Scroll() {
         Column() {
-          this.markdownBody()
+          this.markdownBody(this.source, this.cwd, this.documentPath)
         }.width('100%')
       }.width('100%').layoutWeight(1).align(Alignment.TopStart).scrollBar(BarState.Off)
     }.width('100%').height('100%').padding({
       left: 16, right: 16, top: this.statusBarHeight + 8, bottom: this.bottomPad + 4
-    }).backgroundColor(this.canvas).hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
-      .transition(pagePushTransition())
+    }).backgroundColor(this.canvas).shadow(pageEdgeShadow(this.darkMode)).hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
+      .transition(pagePushTransition(this.motionEnabled))
   }
 }
 

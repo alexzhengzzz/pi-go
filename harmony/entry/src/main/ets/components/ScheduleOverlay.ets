@@ -7,7 +7,7 @@ import { headerSymbol } from './HeaderSymbol';
 import { runStatusMark } from './RunStatusMark';
 import { canvasFadeStops } from '../Appearance';
 import { ComputerGroup, computerGroups, computerGroupTitle } from '../ComputerGroups';
-import { pagePushTransition, subPageTransition } from './PageTransitions';
+import { pageEdgeShadow, pagePushTransition, subPageTransition } from './PageTransitions';
 
 @Extend(Button)
 function chatAction() {
@@ -29,6 +29,58 @@ export struct ScheduleOverlay {
   @BuilderParam resultMarkdown: (text: string, cwd: string) => void;
   @Local private selectingRuns: boolean = false;
   @Local private selectedRunKeys: string[] = [];
+  private cachedPage: string = '';
+  private cachedAlert: InboxRun | undefined = undefined;
+  private cachedSessionRun: InboxRun | undefined = undefined;
+  private cachedDetail: RunMessage | undefined = undefined;
+  private cachedAlertSource: string = '';
+  private cachedEditing: boolean = false;
+
+  private activePage(): string {
+    const page = this.store.scheduleController.state.schedulePage;
+    if (page) {
+      this.cachedPage = page;
+      if (page === 'editor') this.cachedEditing = !!this.store.scheduleController.state.scheduleEditing;
+      return page;
+    }
+    return this.cachedPage;
+  }
+
+  private activeAlert(): InboxRun | undefined {
+    const alert = this.store.scheduleController.state.scheduleAlert;
+    if (alert) {
+      this.cachedAlert = alert;
+      return alert;
+    }
+    return this.cachedAlert;
+  }
+
+  private activeSessionRun(): InboxRun | undefined {
+    const run = this.store.scheduleController.state.sessionRunDetail;
+    if (run) {
+      this.cachedSessionRun = run;
+      return run;
+    }
+    return this.cachedSessionRun;
+  }
+
+  private activeDetail(): RunMessage | undefined {
+    const detail = this.store.scheduleController.state.scheduleDetail;
+    if (detail) {
+      this.cachedDetail = detail;
+      return detail;
+    }
+    return this.cachedDetail;
+  }
+
+  private activeAlertSource(): string {
+    const source = this.store.scheduleController.state.scheduleAlertSource;
+    if (source) {
+      this.cachedAlertSource = source;
+      return source;
+    }
+    return this.cachedAlertSource;
+  }
 
   private historyRuns(): RunMessage[] {
     return this.store.scheduleController.state.scheduleMessages.filter((message: RunMessage): boolean =>
@@ -91,12 +143,12 @@ export struct ScheduleOverlay {
       }.headerAction().attributeModifier(immersiveSurface(this.store.darkMode)).accessibilityText('返回')
         .enabled(!(this.store.scheduleController.state.scheduleSaving || this.store.runCenter.state.inboxCleaning))
         .onClick(() => { this.store.scheduleController.backFromSchedule(); })
-      Text(this.store.scheduleController.state.schedulePage === 'alert' ? '提醒详情' :
-        this.store.scheduleController.state.schedulePage === 'source_history' ? (this.store.scheduleController.state.scheduleAlertSource || '提醒源历史') :
-        (this.store.scheduleController.state.schedulePage === 'detail' ||
-          this.store.scheduleController.state.schedulePage === 'session-run') ? '运行详情' :
-        this.store.scheduleController.state.schedulePage === 'editor' ?
-          (this.store.scheduleController.state.scheduleEditing ? '编辑定时任务' : '新建定时任务') : '运行历史')
+      Text(this.activePage() === 'alert' ? '提醒详情' :
+        this.activePage() === 'source_history' ? (this.activeAlertSource() || '提醒源历史') :
+        (this.activePage() === 'detail' ||
+          this.activePage() === 'session-run') ? '运行详情' :
+        this.activePage() === 'editor' ?
+          ((this.store.scheduleController.state.schedulePage ? !!this.store.scheduleController.state.scheduleEditing : this.cachedEditing) ? '编辑定时任务' : '新建定时任务') : '运行历史')
         .layoutWeight(1).fontSize(20).fontWeight(FontWeight.Bold).fontColor($r('app.color.pigo_text'))
     }.width('100%').padding({ left: 16, right: 16, top: this.store.statusBarHeight + 8, bottom: 12 })
       .linearGradient({
@@ -109,41 +161,39 @@ export struct ScheduleOverlay {
     Navigation() {
       Column({ space: 10 }) {
         Stack({ alignContent: Alignment.TopStart }) {
-          if (this.store.scheduleController.state.schedulePage === 'alert' && this.store.scheduleController.state.scheduleAlert) {
+          if (this.activePage() === 'alert' && this.activeAlert()) {
             Scroll() {
               Column({ space: 14 }) {
-                this.alertDetailView(this.store.scheduleController.state.scheduleAlert)
+                this.alertDetailView(this.activeAlert()!)
               }.width('100%').alignItems(HorizontalAlign.Start)
                 .padding({ left: 16, right: 16, top: this.store.statusBarHeight + this.store.headerHeight() + 14, bottom: 24 })
             }.width('100%').height('100%').align(Alignment.TopStart).scrollBar(BarState.Off)
-              .transition(subPageTransition())
-          } else if (this.store.scheduleController.state.schedulePage === 'session-run' &&
-            this.store.scheduleController.state.sessionRunDetail) {
+              .transition(subPageTransition(this.store.themeMotionEnabled))
+          } else if (this.activePage() === 'session-run' && this.activeSessionRun()) {
             Scroll() {
-              this.sessionRunDetail(this.store.scheduleController.state.sessionRunDetail)
+              this.sessionRunDetail(this.activeSessionRun()!)
             }.width('100%').height('100%').align(Alignment.TopStart).scrollBar(BarState.Off)
-              .transition(subPageTransition())
-          } else if (this.store.scheduleController.state.schedulePage === 'source_history' &&
-            this.store.scheduleController.state.scheduleAlertSource) {
+              .transition(subPageTransition(this.store.themeMotionEnabled))
+          } else if (this.activePage() === 'source_history' && this.activeAlertSource()) {
             Column() {
-              this.alertSourceHistoryView(this.store.scheduleController.state.scheduleAlertSource)
-            }.width('100%').height('100%').transition(subPageTransition())
-          } else if (this.store.scheduleController.state.schedulePage === 'history') {
+              this.alertSourceHistoryView(this.activeAlertSource())
+            }.width('100%').height('100%').transition(subPageTransition(this.store.themeMotionEnabled))
+          } else if (this.activePage() === 'history') {
             Column() {
               this.scheduleHistoryList()
-            }.width('100%').height('100%').transition(subPageTransition())
-          } else if (this.store.scheduleController.state.schedulePage === 'detail') {
+            }.width('100%').height('100%').transition(subPageTransition(this.store.themeMotionEnabled))
+          } else if (this.activePage() === 'detail') {
             Scroll() {
               Column({ space: 12 }) {
                 if (this.store.scheduleController.state.scheduleError) Text(this.store.scheduleController.state.scheduleError).fontSize(14).fontColor($r('app.color.pigo_error'))
-                if (this.store.scheduleController.state.scheduleDetail) {
-                  this.scheduledRunDetail(this.store.scheduleController.state.scheduleDetail)
+                if (this.activeDetail()) {
+                  this.scheduledRunDetail(this.activeDetail()!)
                 }
               }.width('100%').alignItems(HorizontalAlign.Start)
                 .padding({ left: 16, right: 16, top: this.store.statusBarHeight + this.store.headerHeight() + 14, bottom: 16 })
             }.width('100%').height('100%').align(Alignment.TopStart).scrollBar(BarState.Off)
-              .transition(subPageTransition())
-          } else if (this.store.scheduleController.state.schedulePage === 'editor') {
+              .transition(subPageTransition(this.store.themeMotionEnabled))
+          } else if (this.activePage() === 'editor') {
             Scroll() {
               Column({ space: 12 }) {
                 if (this.store.scheduleController.state.scheduleError) Text(this.store.scheduleController.state.scheduleError).fontSize(14).fontColor($r('app.color.pigo_error'))
@@ -152,7 +202,7 @@ export struct ScheduleOverlay {
                 .padding({ left: 16, right: 16, top: this.store.statusBarHeight + this.store.headerHeight() + 14,
                   bottom: this.store.bottomPad() + 16 })
             }.width('100%').height('100%').align(Alignment.Top).scrollBar(BarState.Off)
-              .transition(subPageTransition())
+              .transition(subPageTransition(this.store.themeMotionEnabled))
           }
         }.layoutWeight(1).width('100%')
         if (this.store.scheduleController.state.schedulePage === 'alert' && this.store.scheduleController.state.scheduleAlert) {
@@ -214,8 +264,8 @@ export struct ScheduleOverlay {
         backgroundColor: Color.Transparent,
         barStyle: BarStyle.STACK
       })
-      .backgroundColor(this.store.themeCanvas()).hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
-      .transition(pagePushTransition())
+      .backgroundColor(this.store.themeCanvas()).shadow(pageEdgeShadow(this.store.darkMode)).hitTestBehavior(HitTestMode.BLOCK_HIERARCHY)
+      .transition(pagePushTransition(this.store.themeMotionEnabled))
   }
 
   @Builder

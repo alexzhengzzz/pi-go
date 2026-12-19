@@ -8,18 +8,22 @@ import { FeedService } from '../host/daemon/feed.mjs';
 import { OrcaLiveMonitor } from '../host/daemon/orca-live.mjs';
 
 const fakeOrca = new URL('./fake-orca.mjs', import.meta.url).pathname;
+const folderWorktreeId = 'folder:11111111-2222-3333-4444-555555555555';
+const folderWorkspacePath = '/Users/fake/orca-workspace';
 
 async function makeState(root, agents) {
   const orcaHome = join(root, 'orca-home');
   await mkdir(orcaHome, { recursive: true });
   await writeFile(join(orcaHome, 'state.json'), JSON.stringify({
-    worktrees: [], agents, entries: {}, turns: {},
+    worktrees: [{ id: folderWorktreeId, path: folderWorkspacePath, displayName: 'folder-ws' }],
+    agents, entries: {}, turns: {},
   }));
   return orcaHome;
 }
 
 function makeFeed(root, name) {
-  return new FeedService(join(root, `${name}.json`), { now: () => 1_797_200_000_000 });
+  // Match the monitor's wall clock so a newly pushed worker card is inside its 30-minute TTL.
+  return new FeedService(join(root, `${name}.json`));
 }
 
 async function withEnvironment(agents, run) {
@@ -48,7 +52,7 @@ test('OrcaLiveMonitor pushes live_view cards for working agents and retracts the
   await withEnvironment([
     {
       orcaSessionId: chatId, kind: 'chat', agent: 'pi', state: 'working', hostId: 'local',
-      worktreeId: 'folder:11111111-2222-3333-4444-555555555555', workspace: 'folder-ws', title: '运行中的任务',
+      worktreeId: folderWorktreeId, workspace: 'folder-ws', title: '运行中的任务',
       updatedAt: Date.now(),
     },
   ], async (feed, orcaHome) => {
@@ -61,6 +65,11 @@ test('OrcaLiveMonitor pushes live_view cards for working agents and retracts the
     assert.match(cards[0].summary, /正在运行 · pi/);
     assert.deepEqual(cards[0].tags, ['run', 'orca', 'pi']);
     assert.equal(cards[0].card_type, 'status');
+    // Tapping the card opens the session: session_ref must carry the real
+    // workspace directory, not the Orca workspace display name.
+    assert.equal(cards[0].session_ref?.provider, 'orca');
+    assert.equal(cards[0].session_ref?.session_id, chatId);
+    assert.equal(cards[0].session_ref?.workspace, folderWorkspacePath);
 
     // A second tick with the same state does not duplicate the card.
     await monitor.tick();
@@ -80,7 +89,7 @@ test('OrcaLiveMonitor clears stranded orca live cards but keeps worker-owned one
   await withEnvironment([
     {
       orcaSessionId: chatId, kind: 'chat', agent: 'pi', state: 'done', hostId: 'local',
-      worktreeId: 'folder:11111111-2222-3333-4444-555555555555', workspace: 'folder-ws', title: '已结束',
+      worktreeId: folderWorktreeId, workspace: 'folder-ws', title: '已结束',
       updatedAt: Date.now(),
     },
   ], async (feed) => {
@@ -105,7 +114,7 @@ test('OrcaLiveMonitor tolerates transient CLI failures and clears cards only aft
   await withEnvironment([
     {
       orcaSessionId: chatId, kind: 'chat', agent: 'pi', state: 'working', hostId: 'local',
-      worktreeId: 'folder:11111111-2222-3333-4444-555555555555', workspace: 'folder-ws', title: '运行中的任务',
+      worktreeId: folderWorktreeId, workspace: 'folder-ws', title: '运行中的任务',
       updatedAt: Date.now(),
     },
   ], async (feed, orcaHome, root) => {

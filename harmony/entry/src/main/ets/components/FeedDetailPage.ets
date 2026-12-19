@@ -2,16 +2,15 @@ import { curves } from '@kit.ArkUI';
 import { themeStyle } from '../Appearance';
 import { ChatContent } from '../ChatContent';
 import { ChatImage } from '../ChatImage';
-import { glassCardSurface } from '../Immersive';
+import { themedCardSurface } from '../Immersive';
 import { PiGoPageStore } from '../model/PiGoPageStore';
+import { feedDetailBody, showFeedSummary } from '../model/FeedReading';
 import { FeedCard, FeedCardAction } from '../model/PiGoTypes';
 import { FeedSkeletonCard } from './FeedCardItem';
 import {
   FeedChangeMetric,
-  FeedChannelPalette,
   FeedSemanticColors,
   feedChannelLabel,
-  feedChannelPalette,
   feedColors,
   feedCompactDate,
   feedExtractChange,
@@ -32,10 +31,20 @@ export struct FeedDetailPage {
   @Local private readProgress: number = 0;
   @Local private copiedRecently: boolean = false;
   @Local private starPop: boolean = false;
+  private cachedCard: FeedCard | undefined = undefined;
   private viewportHeight: number = 0;
   private contentHeight: number = 0;
   private copyTimer: number = -1;
   private starPopTimer: number = -1;
+
+  private currentCard(): FeedCard | undefined {
+    const live = this.store.feed.state.activeCard;
+    if (live) {
+      this.cachedCard = live;
+      return live;
+    }
+    return this.cachedCard;
+  }
 
   aboutToDisappear(): void {
     if (this.copyTimer !== -1) {
@@ -50,10 +59,6 @@ export struct FeedDetailPage {
 
   private colors(): FeedSemanticColors {
     return feedColors(this.store.darkMode);
-  }
-
-  private channelPalette(card: FeedCard): FeedChannelPalette {
-    return feedChannelPalette(card.channel, this.store.darkMode);
   }
 
   private readerBg(): string {
@@ -95,19 +100,6 @@ export struct FeedDetailPage {
       }
     });
     return items;
-  }
-
-  private shouldShowSummary(card: FeedCard): boolean {
-    if (!card.summary || card.summary === card.title) return false;
-    const body = (card.markdown ?? '').trim();
-    if (!body) return false;
-    if (card.summary.length > 180) return false;
-    const normSummary = card.summary.replace(/\s+/g, '');
-    const normBody = body.replace(/[#*_`>~\-\s]/g, '');
-    if (normSummary.length >= 12 && normBody.startsWith(normSummary.slice(0, Math.min(20, normSummary.length)))) {
-      return false;
-    }
-    return true;
   }
 
   private editorialByline(card: FeedCard): string {
@@ -167,11 +159,11 @@ export struct FeedDetailPage {
     return $r('sys.symbol.wand_and_stars');
   }
 
-  private actionNoticeColor(card: FeedCard): ResourceColor {
+  private actionNoticeColor(): ResourceColor {
     const status = this.store.feed.state.actionStatus;
     if (status === 'completed' || status === 'queued') return this.colors().down;
     if (status === 'error') return this.colors().urgent;
-    return this.channelPalette(card).main;
+    return this.store.accent();
   }
 
   private bottomClearance(card: FeedCard): number {
@@ -303,7 +295,7 @@ export struct FeedDetailPage {
         Row({ space: 8 }) {
           SymbolGlyph(this.actionNoticeIcon())
             .fontSize(15)
-            .fontColor([this.actionNoticeColor(card)])
+            .fontColor([this.actionNoticeColor()])
             .accessibilityLevel('no')
           Text(this.store.feed.state.actionNotice)
             .fontSize(12)
@@ -321,7 +313,7 @@ export struct FeedDetailPage {
         .width('100%')
         .constraintSize({ maxWidth: 440 })
         .padding({ left: 12, right: 6, top: 7, bottom: 7 })
-        .attributeModifier(glassCardSurface(this.store.darkMode, 14, true))
+        .attributeModifier(themedCardSurface(this.store.darkMode, this.store.themeId, true))
       }
 
       if (card.actions && card.actions.length > 0) {
@@ -351,11 +343,10 @@ export struct FeedDetailPage {
                 }.padding({ left: 13, right: 13 })
               }
               .id(`feed-action-${action.id}`)
-              .height(34).padding(0).borderRadius(17)
+              .height(34).padding(0).borderRadius(7)
               .responseRegion({ x: 0, y: -5, width: '100%', height: 44 })
               .backgroundColor(this.colors().capsuleBg)
-              .backdropBlur(24)
-              .border({ width: 1, radius: 17, color: this.colors().capsuleBorder })
+              .border({ width: 1, radius: 7, color: this.colors().capsuleBorder })
               .opacity(this.store.feed.state.runningActionId && this.store.feed.state.runningActionId !== action.id ? 0.5 : 1)
               .enabled(!this.store.feed.state.runningActionId)
               .onClick(() => { void this.store.feed.triggerAction(card, action); })
@@ -375,14 +366,14 @@ export struct FeedDetailPage {
               .accessibilityLevel('no')
             Text(this.store.feed.state.speakingCardId === card.id ? '停止' : '朗读')
               .fontSize(12.5)
-              .fontWeight(this.store.feed.state.speakingCardId === card.id ? FontWeight.Bold : FontWeight.Medium)
+              .fontWeight(FontWeight.Medium)
               .fontColor(this.store.feed.state.speakingCardId === card.id ? this.colors().unreadPip : $r('app.color.pigo_text'))
           }.padding({ left: 14, right: 14 })
         }
         .id('feed-detail-tts')
         .height(38)
         .padding(0)
-        .borderRadius(19)
+        .borderRadius(7)
         .responseRegion({ x: 0, y: -3, width: '100%', height: 44 })
         .backgroundColor(this.store.feed.state.speakingCardId === card.id ? this.colors().tabActiveBg : Color.Transparent)
         .onClick(() => { this.store.feed.toggleSpeech(card); })
@@ -408,17 +399,16 @@ export struct FeedDetailPage {
         .id('feed-detail-copy')
         .height(38)
         .padding(0)
-        .borderRadius(19)
+        .borderRadius(7)
         .responseRegion({ x: 0, y: -3, width: '100%', height: 44 })
         .backgroundColor(Color.Transparent)
         .onClick(() => { this.triggerCopy(card); })
       }
       .padding({ left: 4, right: 4, top: 2, bottom: 2 })
-      .borderRadius(22)
+      .borderRadius(11)
       .backgroundColor(this.colors().capsuleBg)
-      .backdropBlur(28)
-      .border({ width: 1, radius: 22, color: this.colors().capsuleBorder })
-      .shadow({ radius: 16, offsetY: 4, color: this.colors().capsuleShadow })
+      .border({ width: 1, radius: 11, color: this.colors().capsuleBorder })
+      .shadow({ radius: 10, offsetY: 2, color: this.colors().capsuleShadow })
     }
     .width('100%')
     .alignItems(HorizontalAlign.Center)
@@ -430,197 +420,204 @@ export struct FeedDetailPage {
     .hitTestBehavior(HitTestMode.Transparent)
   }
 
-  build() {
-    if (this.store.feed.state.activeCard) {
-      Stack({ alignContent: Alignment.Bottom }) {
-        Column() {
-          this.detailHeader(this.store.feed.state.activeCard)
+  @Builder
+  detailBody(card: FeedCard) {
+    Stack({ alignContent: Alignment.Bottom }) {
+      Column() {
+        this.detailHeader(card)
 
-          Scroll(this.bodyScroller) {
-            Column({ space: 18 }) {
-              Column({ space: 10 }) {
-                Row({ space: 6 }) {
-                  if (this.store.feed.state.activeCard.priority === 'live_view' ||
-                    this.store.feed.state.activeCard.priority === 'urgent') {
-                    Blank()
-                      .width(6)
-                      .height(6)
-                      .borderRadius(3)
-                      .backgroundColor(this.store.feed.state.activeCard.priority === 'live_view'
-                        ? this.colors().up
-                        : this.colors().urgent)
-                    Text(this.store.feed.state.activeCard.priority === 'live_view' ? '实况' : '紧急')
-                      .fontSize(12)
-                      .fontWeight(FontWeight.Bold)
-                      .fontColor(this.store.feed.state.activeCard.priority === 'live_view'
-                        ? this.colors().up
-                        : this.colors().urgent)
-                    Text('·')
-                      .fontSize(12)
-                      .fontColor($r('app.color.pigo_muted'))
-                  }
-
-                  Text(this.editorialByline(this.store.feed.state.activeCard))
+        Scroll(this.bodyScroller) {
+          Column({ space: 18 }) {
+            Column({ space: 10 }) {
+              Row({ space: 6 }) {
+                if (card.priority === 'live_view' || card.priority === 'urgent') {
+                  Blank()
+                    .width(6)
+                    .height(6)
+                    .borderRadius(3)
+                    .backgroundColor(card.priority === 'live_view'
+                      ? this.colors().unreadPip
+                      : this.colors().urgent)
+                  Text(card.priority === 'live_view' ? '实况' : '紧急')
                     .fontSize(12)
-                    .fontFeature('"tnum" 1')
+                    .fontWeight(FontWeight.Medium)
+                    .fontColor(card.priority === 'live_view'
+                      ? this.colors().unreadPip
+                      : this.colors().urgent)
+                  Text('·')
+                    .fontSize(12)
                     .fontColor($r('app.color.pigo_muted'))
-                    .maxLines(1)
-                    .textOverflow({ overflow: TextOverflow.Ellipsis })
-                    .layoutWeight(1)
-
-                  if (this.changeMetric(this.store.feed.state.activeCard).text) {
-                    Text(this.changeMetric(this.store.feed.state.activeCard).text)
-                      .fontSize(13)
-                      .fontWeight(FontWeight.Bold)
-                      .fontFeature('"tnum" 1')
-                      .fontColor(this.changeMetric(this.store.feed.state.activeCard).direction === 'down'
-                        ? this.colors().down
-                        : this.colors().up)
-                  }
-                }.width('100%')
-
-                Text(this.store.feed.state.activeCard.title)
-                  .fontSize(22.5)
-                  .fontWeight(FontWeight.Bold)
-                  .fontColor($r('app.color.pigo_text'))
-                  .lineHeight(32)
-                  .wordBreak(WordBreak.BREAK_WORD)
-                  .width('100%')
-
-                if (this.shouldShowSummary(this.store.feed.state.activeCard)) {
-                  Column() {
-                    Text(this.store.feed.state.activeCard.summary)
-                      .fontSize(14)
-                      .fontColor(this.colors().unreadSummary)
-                      .lineHeight(22)
-                      .width('100%')
-                  }
-                  .width('100%')
-                  .padding({ left: 12, top: 2, bottom: 2 })
-                  .border({ width: { left: 2 }, color: this.colors().editorialRule })
                 }
-              }.width('100%').alignItems(HorizontalAlign.Start)
 
-              Blank()
-                .width('100%')
-                .height(0.5)
-                .backgroundColor(this.colors().hairline)
-
-              if (this.store.feed.state.detailError) {
-                Row({ space: 6 }) {
-                  SymbolGlyph($r('sys.symbol.exclamationmark_circle'))
-                    .fontSize(14)
-                    .fontColor([$r('app.color.pigo_warning')])
-                    .accessibilityLevel('no')
-                  Text(this.store.feed.state.detailError)
-                    .fontSize(12.5)
-                    .fontColor($r('app.color.pigo_warning'))
-                    .layoutWeight(1)
-                }.width('100%')
-              }
-
-              if (this.store.feed.state.activeCard.image_urls && this.store.feed.state.activeCard.image_urls.length > 0) {
-                Column({ space: 12 }) {
-                  ForEach(this.store.feed.state.activeCard.image_urls, (url: string, index: number) => {
-                    ChatImage({
-                      label: this.store.feed.state.activeCard!.image_urls!.length === 1 ? '图片' : `图片 ${index + 1}`,
-                      remoteUrl: /^https?:\/\//i.test(url) ? url : '',
-                      load: (): Promise<string> => this.store.feed.loadCardImage(this.store.feed.state.activeCard!.id, index, url),
-                      open: (source: string, label: string): void => { this.store.fileController.showChatImage(source, label); }
-                    })
-                  }, (url: string, index: number): string => `${this.store.feed.state.activeCard!.id}:img:${index}:${url}`)
-                }.width('100%').alignItems(HorizontalAlign.Start)
-              }
-
-              if (this.store.feed.state.showDetailSkeleton && !this.store.feed.state.activeCard.markdown) {
-                FeedSkeletonCard({
-                  darkMode: this.store.darkMode,
-                  themeId: this.store.themeId,
-                  motionEnabled: this.store.themeMotionEnabled
-                })
-              } else {
-                Column() {
-                  ChatContent({
-                    text: this.store.feed.state.activeCard.markdown || this.store.feed.state.activeCard.summary || this.store.feed.state.activeCard.title,
-                    accent: this.channelPalette(this.store.feed.state.activeCard).main,
-                    codeBg: this.store.palette().codeBg,
-                    codeBorder: this.store.palette().codeBorder,
-                    codeHeaderBg: this.store.palette().codeHeaderBg,
-                    codeRadius: themeStyle(this.store.themeId).codeRadius,
-                    allowLandscape: true,
-                    loadImage: (target: string): Promise<string> => this.store.fileController.loadMarkdownImage(
-                      target, this.store.feed.state.activeCard?.session_ref?.workspace ?? '', ''
-                    ),
-                    openImage: (source: string, label: string): void => { this.store.fileController.showChatImage(source, label); },
-                    openLink: (target: string): void => {
-                      void this.store.fileController.openMarkdownLink(
-                        target, this.store.feed.state.activeCard?.session_ref?.workspace ?? '', ''
-                      );
-                    },
-                    openLandscape: (source: string): void => {
-                      this.store.fileController.openMarkdownTableReader(
-                        source, this.store.feed.state.activeCard?.session_ref?.workspace ?? '', ''
-                      );
-                    },
-                    copyCode: (value: string): void => { void this.store.copyText(value); }
-                  })
-                }
-                .width('100%')
-              }
-
-              if (this.store.feed.state.activeCard.tags && this.store.feed.state.activeCard.tags.length > 0) {
-                Text(this.store.feed.state.activeCard.tags.slice(0, 5).map((tag: string): string => `#${tag}`).join('   '))
+                Text(this.editorialByline(card))
                   .fontSize(12)
-                  .fontColor(this.colors().readMeta)
-                  .lineHeight(18)
-                  .width('100%')
-                  .padding({ top: 4 })
-              }
+                  .fontFeature('"tnum" 1')
+                  .fontColor($r('app.color.pigo_muted'))
+                  .maxLines(1)
+                  .textOverflow({ overflow: TextOverflow.Ellipsis })
+                  .layoutWeight(1)
 
-              this.sessionTakeoverCard(this.store.feed.state.activeCard)
-            }
-            .width('100%')
-            .padding({
-              left: 20,
-              right: 20,
-              top: 8,
-              bottom: this.bottomClearance(this.store.feed.state.activeCard)
-            })
-            .alignItems(HorizontalAlign.Start)
-            .onAreaChange((_oldArea: Area, newArea: Area) => {
-              const h = Number(newArea.height);
-              if (h > 0) {
-                this.contentHeight = h;
-                this.updateScrollMetrics();
+                if (this.changeMetric(card).text) {
+                  Text(this.changeMetric(card).text)
+                    .fontSize(13)
+                    .fontWeight(FontWeight.Medium)
+                    .fontFeature('"tnum" 1')
+                    .fontColor(this.changeMetric(card).direction === 'down'
+                      ? this.colors().down
+                      : this.colors().up)
+                }
+              }.width('100%')
+
+              Text(card.title)
+                .fontFamily($r('app.string.reading_font')).fontSize(25)
+                .fontWeight(FontWeight.Medium)
+                .fontColor($r('app.color.pigo_text'))
+                .lineHeight(33).lineBreakStrategy(LineBreakStrategy.BALANCED)
+                .wordBreak(WordBreak.BREAK_WORD)
+                .width('100%')
+
+              if (showFeedSummary(card)) {
+                Column() {
+                  Text(card.summary)
+                    .fontFamily($r('app.string.reading_font')).fontSize(16)
+                    .fontColor(this.colors().unreadSummary)
+                    .lineHeight(25)
+                    .width('100%')
+                }
+                .width('100%')
+                .padding({ left: 12, top: 2, bottom: 2 })
+                .border({ width: { left: 2 }, color: this.colors().editorialRule })
               }
-            })
+            }.width('100%').alignItems(HorizontalAlign.Start)
+
+            Blank()
+              .width('100%')
+              .height(0.5)
+              .backgroundColor(this.colors().hairline)
+
+            if (this.store.feed.state.detailError) {
+              Row({ space: 6 }) {
+                SymbolGlyph($r('sys.symbol.exclamationmark_circle'))
+                  .fontSize(14)
+                  .fontColor([$r('app.color.pigo_warning')])
+                  .accessibilityLevel('no')
+                Text(this.store.feed.state.detailError)
+                  .fontSize(12.5)
+                  .fontColor($r('app.color.pigo_warning'))
+                  .layoutWeight(1)
+              }.width('100%')
+            }
+
+            if (card.image_urls && card.image_urls.length > 0) {
+              Column({ space: 12 }) {
+                ForEach(card.image_urls, (url: string, index: number) => {
+                  ChatImage({
+                    label: card.image_urls!.length === 1 ? '图片' : `图片 ${index + 1}`,
+                    remoteUrl: /^https?:\/\//i.test(url) ? url : '',
+                    load: (): Promise<string> => this.store.feed.loadCardImage(card.id, index, url),
+                    open: (source: string, label: string): void => { this.store.fileController.showChatImage(source, label); }
+                  })
+                }, (url: string, index: number): string => `${card.id}:img:${card.updated_at}:${index}:${url}`)
+              }.width('100%').alignItems(HorizontalAlign.Start)
+            }
+
+            if (this.store.feed.state.showDetailSkeleton && !card.markdown) {
+              FeedSkeletonCard({
+                darkMode: this.store.darkMode,
+                themeId: this.store.themeId,
+                motionEnabled: this.store.themeMotionEnabled
+              })
+            } else {
+              Column() {
+                ChatContent({
+                  text: feedDetailBody(card),
+                  feedReading: true,
+                  accent: this.store.accent(),
+                  accentForeground: this.store.accentForeground(),
+                  darkMode: this.store.darkMode,
+                  codeBg: this.store.palette().codeBg,
+                  codeBorder: this.store.palette().codeBorder,
+                  codeHeaderBg: this.store.palette().codeHeaderBg,
+                  codeRadius: themeStyle(this.store.themeId).codeRadius,
+                  allowLandscape: true,
+                  loadImage: (target: string): Promise<string> => this.store.fileController.loadMarkdownImage(
+                    target, card.session_ref?.workspace ?? '', ''
+                  ),
+                  openImage: (source: string, label: string): void => { this.store.fileController.showChatImage(source, label); },
+                  openLink: (target: string): void => {
+                    void this.store.fileController.openMarkdownLink(
+                      target, card.session_ref?.workspace ?? '', ''
+                    );
+                  },
+                  openLandscape: (source: string): void => {
+                    this.store.fileController.openMarkdownTableReader(
+                      source, card.session_ref?.workspace ?? '', ''
+                    );
+                  },
+                  copyCode: (value: string): void => { void this.store.copyText(value); }
+                })
+              }
+              .width('100%')
+            }
+
+            if (card.tags && card.tags.length > 0) {
+              Text(card.tags.slice(0, 5).map((tag: string): string => `#${tag}`).join('   '))
+                .fontSize(12)
+                .fontColor(this.colors().readMeta)
+                .lineHeight(18)
+                .width('100%')
+                .padding({ top: 4 })
+            }
+
+            this.sessionTakeoverCard(card)
           }
-          .layoutWeight(1)
           .width('100%')
-          .align(Alignment.TopStart)
-          .scrollBar(BarState.Off)
-          .edgeEffect(EdgeEffect.Spring)
+          .padding({
+            left: 20,
+            right: 20,
+            top: 8,
+            bottom: this.bottomClearance(card)
+          })
+          .alignItems(HorizontalAlign.Start)
           .onAreaChange((_oldArea: Area, newArea: Area) => {
             const h = Number(newArea.height);
             if (h > 0) {
-              this.viewportHeight = h;
+              this.contentHeight = h;
               this.updateScrollMetrics();
             }
           })
-          .onDidScroll(() => {
-            this.updateScrollMetrics();
-          })
         }
+        .layoutWeight(1)
         .width('100%')
-        .height('100%')
-
-        this.floatingBottomBar(this.store.feed.state.activeCard)
+        .align(Alignment.TopStart)
+        .scrollBar(BarState.Off)
+        .edgeEffect(EdgeEffect.Spring)
+        .onAreaChange((_oldArea: Area, newArea: Area) => {
+          const h = Number(newArea.height);
+          if (h > 0) {
+            this.viewportHeight = h;
+            this.updateScrollMetrics();
+          }
+        })
+        .onDidScroll(() => {
+          this.updateScrollMetrics();
+        })
       }
-      .id('feed-detail-page')
       .width('100%')
       .height('100%')
-      .backgroundColor(this.readerBg())
-      .constraintSize({ maxWidth: 720 })
+
+      this.floatingBottomBar(card)
+    }
+    .id('feed-detail-page')
+    .width('100%')
+    .height('100%')
+    .backgroundColor(this.readerBg())
+    .constraintSize({ maxWidth: 720 })
+  }
+
+  build() {
+    if (this.currentCard()) {
+      this.detailBody(this.currentCard()!)
     }
   }
 }

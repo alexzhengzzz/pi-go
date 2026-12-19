@@ -10,3 +10,4 @@ local.properties
 .codex-attachments/
 .pi-go/
 
+/harmony/entry/src/main/resources/rawfile/stock-watch.local.json

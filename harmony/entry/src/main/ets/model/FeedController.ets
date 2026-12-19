@@ -1,15 +1,16 @@
-import { fileIo } from '@kit.CoreFileKit';
 import { vibrator } from '@kit.SensorServiceKit';
 import type { common } from '@kit.AbilityKit';
 import type { preferences } from '@kit.ArkData';
 import type { UIContext } from '@kit.ArkUI';
 import { replySpeechText } from '../ChatContent';
-import { computerGroups } from '../ComputerGroups';
+import { preferredConnections, connectionMode } from '../CompanionCheck';
+import { computerGroupId, computerGroups } from '../ComputerGroups';
 import type { ComputerGroup } from '../ComputerGroups';
 import type { Companion } from '../CredentialVault';
 import { liveActivity } from '../LiveActivity';
 import type { LiveActivitySnapshot } from '../LiveActivity';
 import { ReplySpeech, replySpeechSupported } from '../ReplySpeech';
+import { FeedDetailCache } from './FeedDetailCache';
 import type { PiGoClient } from './PiGoClient';
 import { BridgeFailure } from './PiGoTypes';
 import type {
@@ -41,9 +42,10 @@ export interface FeedChannelTab {
 }
 
 export const FEED_CHANNEL_TABS: FeedChannelTab[] = [
-  { id: 'info', label: '全部' },
+  { id: 'info', label: '综合' },
   { id: 'stock', label: '盯盘' },
-  { id: 'daily', label: '日报' }
+  { id: 'daily', label: '日报' },
+  { id: 'starred', label: '收藏' }
 ];
 
 export type FeedViewTabId = 'unread' | 'all' | 'starred' | 'running' | 'done';
@@ -53,30 +55,45 @@ export interface FeedViewTab {
   label: string;
 }
 
-export const FEED_VIEW_TABS: FeedViewTab[] = [
-  { id: 'unread', label: '未读' },
-  { id: 'all', label: '全部' },
-  { id: 'starred', label: '收藏' }
-];
-
-// AI 首页不用 未读|全部|收藏，而是按运行状态划分：运行中 = live_view 卡片，
-// 已完成 = 其余（运行结果/定时任务/警报）。
+// 待阅使用服务端的未读分页。运行中和全部结果按 live_view 区分。
 export const AI_VIEW_TABS: FeedViewTab[] = [
+  { id: 'unread', label: '待阅' },
   { id: 'running', label: '运行中' },
-  { id: 'done', label: '已完成' }
+  { id: 'done', label: '全部结果' }
 ];
 
 export type FeedActionStatus = 'idle' | 'running' | 'queued' | 'completed' | 'error';
 
 const FEED_CACHE_KEY = 'feed_cards_cache_v3';
+// The daemon keeps 500 cards per computer. Reserve room for two full
+// information feeds independently of the AI home tab.
+const INFO_CACHE_LIMIT = 1000;
+const AI_CACHE_LIMIT = 50;
 const FEED_PREFS_KEY = 'feed_ui_prefs_v3';
 const FEED_V2_PREFS_KEY = 'feed_ui_prefs_v2';
 const FEED_LEGACY_PREFS_KEY = 'feed_ui_prefs_v1';
 const FEED_PENDING_DELETES_KEY = 'feed_pending_deletes_v1';
 const LOADING_FLICKER_DELAY_MS = 180;
+const FEED_ROUTE_DELAY_MS = 90;
 export const FEED_UNDO_WINDOW_MS = 3500;
 
+interface CachedFeedOwner {
+  address: string;
+  groupId: string;
+}
+
+interface InfoHistory {
+  groupId: string;
+  channel: string;
+  firstCursor: string;
+  firstId: string;
+  nextCursor: string;
+}
+
 interface FeedCacheBlob {
+  owners?: CachedFeedOwner[];
+  history?: InfoHistory[];
+  lastSyncedAt?: number;
   cards: FeedCard[];
   unreadCounts: FeedUnreadCounts;
 }
@@ -86,9 +103,12 @@ interface FeedUiPrefs {
   activeInfoChannel?: string;
   activeChannel?: string;
   activeViewTab?: FeedViewTabId;
+  infoView?: FeedViewTabId;
+  aiView?: FeedViewTabId;
 }
 
 export interface FeedCardOrigin {
+  listChannel?: string;
   companion: Companion;
   endpoint: BridgeEndpoint;
   computerName: string;
@@ -131,6 +151,7 @@ export interface FeedHost {
   base: () => string;
   endpoint: () => BridgeEndpoint;
   computers: () => Companion[];
+  residentComputerId?: () => string;
   scheduleEndpoint: (computer: Companion) => BridgeEndpoint;
   scheduleComputerName: (computer: Companion) => string;
   switchToComputer: (computer: Companion) => void;
@@ -181,11 +202,8 @@ function isValidViewTab(tab: string): boolean {
   return tab === 'unread' || tab === 'all' || tab === 'starred' || tab === 'running' || tab === 'done';
 }
 
-// View tabs are per-home-tab: the AI tab owns running/done, the info tab owns
-// unread/all/starred. Switching between them maps the stored tab to a valid
-// one for the target channel.
 function normalizeViewTabForChannel(channel: string, viewTab: FeedViewTabId): FeedViewTabId {
-  if (channel === 'ai') return viewTab === 'running' || viewTab === 'done' ? viewTab : 'running';
+  if (channel === 'ai') return viewTab === 'unread' || viewTab === 'done' ? viewTab : 'running';
   return viewTab === 'running' || viewTab === 'done' ? 'unread' : viewTab;
 }
 
@@ -209,7 +227,7 @@ function cardMatchesViewTab(card: FeedCard, viewTab: FeedViewTabId, channel: str
   if (channel === 'ai') {
     if (viewTab === 'running') return card.priority === 'live_view' && isFreshLiveRun(card);
     if (viewTab === 'done') return card.priority !== 'live_view';
-    // Legacy ids (unread/all/starred) keep their old semantics on the AI tab.
+    if (card.priority === 'live_view' && !isFreshLiveRun(card)) return false;
   }
   if (viewTab === 'unread') return card.read_at === null || card.read_at === undefined;
   if (viewTab === 'starred') return card.starred === true;
@@ -283,7 +301,7 @@ export class FeedState {
   @Trace activeHomeTab: FeedHomeTabId = 'info';
   @Trace activeInfoChannel: string = 'info';
   @Trace activeChannel: string = 'info';
-  @Trace activeViewTab: FeedViewTabId = 'unread';
+  @Trace activeViewTab: FeedViewTabId = 'all';
   @Trace cards: FeedCard[] = [];
   @Trace nextCursor: string = '';
   @Trace loading: boolean = false;
@@ -291,6 +309,8 @@ export class FeedState {
   @Trace refreshing: boolean = false;
   @Trace loadingMore: boolean = false;
   @Trace error: string = '';
+  @Trace onlineAddresses: string[] = [];
+  @Trace offlineNames: string[] = [];
   @Trace lastSyncedAt: number = 0;
   @Trace newArrivalCount: number = 0;
   @Trace unreadCounts: FeedUnreadCounts = emptyUnreadCounts();
@@ -317,16 +337,20 @@ export class FeedState {
  */
 export class FeedController {
   readonly state: FeedState = new FeedState();
+  private infoView: FeedViewTabId = 'all';
+  private aiView?: FeedViewTabId;
   private readonly host: FeedHost;
   private readonly speech: ReplySpeech = new ReplySpeech(true);
   private listSeq: number = 0;
   private detailSeq: number = 0;
+  private readonly details: FeedDetailCache;
   private cardOrigins: Map<string, FeedCardOrigin> = new Map();
   private computerCursors: Map<string, string> = new Map();
   private activeOrigins: Map<string, FeedCardOrigin> = new Map();
+  private readonly infoHistory: Map<string, InfoHistory> = new Map();
+  private readonly legacyInfoGroups: Set<string> = new Set();
   private readonly channelCache: Map<string, FeedCard[]> = new Map();
   private readonly channelScrollOffsets: Map<string, number> = new Map();
-  private readonly downloadedImages: Map<string, string> = new Map();
   private readonly pendingDeleteIds: Set<string> = new Set();
   private readonly pendingDeleteSnapshots: Map<string, FeedCard> = new Map();
   private readonly pendingDeletions: Map<string, PendingDeleteRecord> = new Map();
@@ -336,10 +360,17 @@ export class FeedController {
   private pendingUndo?: PendingUndoEntry = undefined;
   private skeletonTimer: number = -1;
   private detailSkeletonTimer: number = -1;
+  private reconnectTimer: number = -1;
+  private retryDelay: number = 2000;
   private scrolledDown: boolean = false;
+  private syncing: boolean = false;
 
   constructor(host: FeedHost) {
     this.host = host;
+    this.details = new FeedDetailCache((): string => {
+      const context = this.host.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+      return context ? `${context.filesDir}/pigo-feed-details-v1` : '';
+    });
   }
 
   private motionEnabled(): boolean {
@@ -407,7 +438,9 @@ export class FeedController {
 
   private deriveChannelSlice(channel: string, viewTab: FeedViewTabId = this.state.activeViewTab): FeedCard[] {
     const key = feedSliceKey(channel, viewTab);
-    const direct = this.channelCache.get(key);
+    // All information filters share one saved collection. A previous visit to
+    // 日报 must not mask newer daily cards received while viewing 综合.
+    const direct = this.channelCache.get(isValidInfoChannel(channel) ? 'all' : key);
     if (direct) {
       return direct.filter((item: FeedCard): boolean =>
         !this.pendingDeleteIds.has(item.id) && cardMatchesSlice(item, channel, viewTab));
@@ -432,7 +465,9 @@ export class FeedController {
       activeHomeTab: this.state.activeHomeTab,
       activeInfoChannel: this.state.activeInfoChannel,
       activeChannel: this.state.activeChannel,
-      activeViewTab: this.state.activeViewTab
+      activeViewTab: this.state.activeViewTab,
+      infoView: this.infoView,
+      aiView: this.aiView
     };
     void this.host.saveSetting(FEED_PREFS_KEY, JSON.stringify(prefs)).catch(() => {});
   }
@@ -515,6 +550,12 @@ export class FeedController {
       const rawPrefs = store.getSync(FEED_PREFS_KEY, '') as string;
       if (rawPrefs) {
         const parsedPrefs = JSON.parse(rawPrefs) as FeedUiPrefs;
+        if (parsedPrefs?.infoView && isValidViewTab(parsedPrefs.infoView)) {
+          this.infoView = normalizeViewTabForChannel('info', parsedPrefs.infoView);
+        }
+        if (parsedPrefs?.aiView && isValidViewTab(parsedPrefs.aiView)) {
+          this.aiView = normalizeViewTabForChannel('ai', parsedPrefs.aiView);
+        }
         if (parsedPrefs && typeof parsedPrefs.activeInfoChannel === 'string' && isValidInfoChannel(parsedPrefs.activeInfoChannel)) {
           this.state.activeInfoChannel = parsedPrefs.activeInfoChannel;
         }
@@ -525,6 +566,10 @@ export class FeedController {
           this.state.activeViewTab = parsedPrefs.activeViewTab as FeedViewTabId;
         }
         this.state.activeChannel = this.state.activeHomeTab === 'ai' ? 'ai' : this.state.activeInfoChannel;
+        if (this.state.activeHomeTab === 'todo') this.state.activeViewTab = this.infoView;
+        if (this.state.activeHomeTab === 'ai' && !this.aiView && this.state.activeViewTab === 'unread') {
+          this.state.activeViewTab = 'running';
+        }
         this.state.activeViewTab = normalizeViewTabForChannel(this.state.activeChannel, this.state.activeViewTab);
       } else {
         const rawV2 = store.getSync(FEED_V2_PREFS_KEY, '') as string;
@@ -557,41 +602,119 @@ export class FeedController {
         }
       }
     } catch { /* Ignore corrupted feed prefs. */ }
+    // A saved collection always spans both information channels. Unread is
+    // a temporary lens, so a cold launch never lands on an empty unread list.
+    if (this.state.activeHomeTab === 'info') this.infoView = this.state.activeViewTab;
+    if (this.infoView === 'starred') this.state.activeInfoChannel = 'info';
+    else this.infoView = 'all';
+    if (this.state.activeHomeTab !== 'ai') {
+      this.state.activeChannel = this.state.activeInfoChannel;
+      this.state.activeViewTab = this.infoView;
+    }
+    if (this.state.activeHomeTab === 'ai') this.aiView = this.state.activeViewTab;
+    this.restoreSavedCards();
+  }
+
+  private restoreSavedCards(): void {
+    const store = this.host.settings();
+    if (!store) return;
     try {
       const raw = store.getSync(FEED_CACHE_KEY, '') as string;
       if (!raw) return;
       const parsed = JSON.parse(raw) as FeedCacheBlob;
       if (parsed && Array.isArray(parsed.cards)) {
-        const cachedAll = parsed.cards.slice(0, 60)
-          .filter((card: FeedCard): boolean => !this.pendingDeleteIds.has(card.id));
+        const cachedAll: FeedCard[] = [];
+        const computers = this.host.computers();
+        parsed.cards.slice(0, INFO_CACHE_LIMIT + AI_CACHE_LIMIT).forEach((card: FeedCard, index: number): void => {
+          if (this.pendingDeleteIds.has(card.id)) return;
+          const owner = parsed.owners?.[index];
+          if (owner) {
+            const record = computers.find((c: Companion): boolean =>
+              c.address === owner.address && computerGroupId(c) === owner.groupId)
+              ?? computers.find((c: Companion): boolean => computerGroupId(c) === owner.groupId);
+            if (!record) return;
+            this.cardOrigins.set(card.id, {
+              companion: record,
+              endpoint: this.host.scheduleEndpoint(record),
+              computerName: this.host.scheduleComputerName(record)
+            });
+          }
+          cachedAll.push(card);
+        });
         this.channelCache.set('all', cachedAll);
+        const info = cachedAll.filter((card: FeedCard): boolean => cardMatchesChannel(card, 'info'));
+        if (Array.isArray(parsed.history)) {
+          for (const history of parsed.history) {
+            if (typeof history.nextCursor === 'string' && computers.some((record: Companion): boolean =>
+              computerGroupId(record) === history.groupId)) this.infoHistory.set(history.groupId, history);
+          }
+        }
+        if (this.infoView === 'starred' && info.length && !info.some((card: FeedCard): boolean => card.starred === true)) {
+          this.infoView = 'all';
+          if (this.state.activeHomeTab === 'info') this.state.activeViewTab = 'all';
+        }
+        if (cachedAll.length && parsed.lastSyncedAt) this.state.lastSyncedAt = parsed.lastSyncedAt;
         if (this.state.cards.length === 0) {
           this.state.cards = this.deriveChannelSlice(this.state.activeChannel, this.state.activeViewTab);
         }
         if (parsed.unreadCounts) this.state.unreadCounts = parsed.unreadCounts;
+        console.info(`PiGoFeed restored info=${info.length} visible=${this.state.cards.length}`);
       }
     } catch { /* Ignore corrupted local feed cache. */ }
   }
 
   private persistCache(): void {
-    const source = (this.state.activeChannel === 'all' && this.state.activeViewTab === 'all')
-      ? this.state.cards
-      : (this.channelCache.get('all') ?? this.state.cards);
-    const compact: FeedCard[] = source.slice(0, 50).map((card: FeedCard): FeedCard => this.compactCard(card));
+    // Keep both home tabs warm across launches. Only store route identifiers,
+    // resolving credentials against the current pairing book on restore.
+    const cards = this.state.cards;
+    const ids = new Set<string>(cards.map((card: FeedCard): string => card.id));
+    const rest: FeedCard[] = [];
+    for (const card of this.channelCache.get('all') ?? []) {
+      if (ids.has(card.id) || this.pendingDeleteIds.has(card.id)) continue;
+      if (!cardMatchesSlice(card, this.state.activeChannel, this.state.activeViewTab)) {
+        rest.push(card);
+      } else if (isValidInfoChannel(this.state.activeChannel)) {
+        // Disappearing from a filtered result does not delete the article.
+        if (this.state.activeViewTab === 'starred') rest.push(cloneCard(card, undefined, false));
+        if (this.state.activeViewTab === 'unread') rest.push(cloneCard(card, Date.now()));
+      }
+    }
+    const source = sortCardsDesc(cards.concat(rest));
+    const info = source.filter((card: FeedCard): boolean => cardMatchesChannel(card, 'info'));
+    const ai = source.filter((card: FeedCard): boolean => cardMatchesChannel(card, 'ai'));
+    const recent = sortCardsDesc(info.slice(0, INFO_CACHE_LIMIT).concat(ai.slice(0, AI_CACHE_LIMIT)));
+    this.channelCache.set('all', recent);
+    const owners: CachedFeedOwner[] = [];
+    const compact: FeedCard[] = [];
+    for (const card of recent) {
+      const record = this.cardOrigins.get(card.id)?.companion;
+      if (!record) continue;
+      owners.push({ address: record.address, groupId: computerGroupId(record) });
+      compact.push(this.compactCard(card));
+    }
     const blob: FeedCacheBlob = {
+      owners: owners,
+      history: info.length > INFO_CACHE_LIMIT ? [] : Array.from(this.infoHistory.values()),
+      lastSyncedAt: this.state.lastSyncedAt,
       cards: compact,
       unreadCounts: this.state.unreadCounts
     };
     void this.host.saveSetting(FEED_CACHE_KEY, JSON.stringify(blob)).catch(() => {});
   }
 
-  resetForComputerSwitch(_nextAddress: string): void {
+  resetForComputerSwitch(_nextAddress: string, initialRestore: boolean = false): void {
+    this.stopReconnect();
+    this.state.onlineAddresses = [];
+    this.state.lastSyncedAt = 0;
+    this.state.offlineNames = [];
+    this.retryDelay = 2000;
     this.flushPendingDeletes();
     this.stopSpeech();
     this.clearDeleteTimers();
     this.clearSkeletonTimer();
     this.clearDetailSkeletonTimer();
     this.listSeq += 1;
+    this.syncing = false;
     this.detailSeq += 1;
     this.state.activeCard = undefined;
     this.state.detailLoading = false;
@@ -606,9 +729,15 @@ export class FeedController {
     this.state.deletingCardIds = [];
     this.pendingDeleteSnapshots.clear();
     this.failedDeleteIds.clear();
+    this.cardOrigins.clear();
     this.channelCache.clear();
+    this.infoHistory.clear();
+    this.computerCursors.clear();
+    this.activeOrigins.clear();
+    this.state.cards = [];
+    this.state.nextCursor = '';
     this.channelScrollOffsets.clear();
-    this.downloadedImages.clear();
+    if (!initialRestore) this.restoreSavedCards();
   }
 
   cardOwner(cardId: string): Companion | undefined {
@@ -644,7 +773,7 @@ export class FeedController {
     this.triggerHaptic('tick');
     if (this.state.activeHomeTab === tabId) {
       if (tabId !== 'todo') {
-        void this.refresh(true);
+        void this.refresh(false);
       }
       return;
     }
@@ -655,7 +784,10 @@ export class FeedController {
     }
     const nextChannel = tabId === 'ai' ? 'ai' : this.state.activeInfoChannel;
     this.state.activeChannel = nextChannel;
-    this.state.activeViewTab = normalizeViewTabForChannel(nextChannel, this.state.activeViewTab);
+    this.state.activeViewTab = tabId === 'ai'
+      ? (this.aiView ?? (this.channelBadgeCount('ai') > 0 ? 'unread' : 'running'))
+      : this.infoView;
+    if (tabId === 'ai') this.aiView = this.state.activeViewTab;
     this.state.nextCursor = '';
     this.state.error = '';
     this.state.newArrivalCount = 0;
@@ -672,8 +804,15 @@ export class FeedController {
 
   selectViewTab(viewTab: FeedViewTabId): void {
     this.triggerHaptic('tick');
+    viewTab = normalizeViewTabForChannel(this.state.activeChannel, viewTab);
+    if (viewTab === 'starred' && this.state.activeChannel !== 'info') {
+      this.selectChannel('starred');
+      return;
+    }
+    if (this.state.activeHomeTab === 'ai') this.aiView = viewTab;
+    else this.infoView = viewTab;
     if (this.state.activeViewTab === viewTab) {
-      void this.refresh(true);
+      void this.refresh(false);
       return;
     }
     this.state.activeViewTab = viewTab;
@@ -697,6 +836,7 @@ export class FeedController {
       parts.push('starred=1');
     }
     if (cursor) parts.push(`cursor=${encodeURIComponent(cursor)}`);
+    else parts.push('include_markdown=auto');
     return `/api/feed?${parts.join('&')}`;
   }
 
@@ -728,12 +868,15 @@ export class FeedController {
       return;
     }
     const target = isValidInfoChannel(normalized) ? normalized : 'info';
-    if (this.state.activeHomeTab === 'info' && this.state.activeChannel === target) {
-      void this.refresh(true);
+    const view: FeedViewTabId = channel === 'starred' ? 'starred' : 'all';
+    if (this.state.activeHomeTab === 'info' && this.state.activeChannel === target && this.state.activeViewTab === view) {
+      void this.refresh(false);
       return;
     }
     this.state.activeHomeTab = 'info';
     this.state.activeInfoChannel = target;
+    this.infoView = view;
+    this.state.activeViewTab = view;
     this.state.activeChannel = target;
     this.state.nextCursor = '';
     this.state.error = '';
@@ -744,14 +887,33 @@ export class FeedController {
   }
 
   private orderedGroupConnections(group: ComputerGroup): Companion[] {
-    const activeAddr = this.host.base();
-    const list = group.connections.slice();
-    list.sort((a: Companion, b: Companion): number => {
-      if (a.address === activeAddr) return -1;
-      if (b.address === activeAddr) return 1;
-      return 0;
-    });
-    return list;
+    const ordered = preferredConnections(group.connections, this.host.base());
+    if (group.id !== this.host.residentComputerId?.()) return ordered;
+    const rank = (item: Companion): number => {
+      const mode = connectionMode(item.address);
+      return mode === 'tailscale' ? 0 : (mode === 'remote' ? 1 : 2);
+    };
+    return ordered.sort((a: Companion, b: Companion): number => rank(a) - rank(b));
+  }
+
+  stopReconnect(): void {
+    if (this.reconnectTimer !== -1) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = -1;
+  }
+
+  private scheduleReconnect(retry: boolean): void {
+    this.stopReconnect();
+    if (!this.host.visible() || this.host.takeoverConsoleOpen() || !this.host.isPaired()) return;
+    const delay = retry ? this.retryDelay : 45000;
+    this.retryDelay = retry ? Math.min(30000, delay * 2) : 2000;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = -1;
+      if (this.host.visible() && !this.host.takeoverConsoleOpen() && this.host.isPaired()) {
+        if (this.state.loadingMore || (!retry && (this.scrolledDown || this.state.activeCard ||
+          this.state.activeHomeTab === 'todo'))) this.scheduleReconnect(false);
+        else void this.refresh(true, true);
+      }
+    }, delay);
   }
 
   private tagCardWithComputer(card: FeedCard, computerName: string, multiComputer: boolean): FeedCard {
@@ -761,64 +923,108 @@ export class FeedController {
     return cloneCard(card, undefined, undefined, undefined, undefined, undefined, undefined, tags);
   }
 
-  private async fetchGroupFeed(
-    group: ComputerGroup,
-    channel: string,
-    viewTab: FeedViewTabId,
-    multiComputer: boolean
+  private async fetchFeedRoute(
+    record: Companion, listQuery: string, channel: string, viewTab: FeedViewTabId,
+    multiComputer: boolean, current: () => boolean
   ): Promise<ComputerFeedBatch | undefined> {
-    const connections = this.orderedGroupConnections(group);
-    const path = this.buildListPath(channel, viewTab, '', 60);
-    for (const record of connections) {
-      const endpoint = this.host.scheduleEndpoint(record);
-      const computerName = this.host.scheduleComputerName(record);
-      try {
-        let reply: BridgeReply | undefined = undefined;
-        let fallbackNeeded = false;
-        try {
-          reply = await this.host.request(path, undefined, endpoint);
-        } catch (firstError) {
-          if ((channel === 'info' || channel === 'ai') && firstError instanceof BridgeFailure && firstError.status === 400) {
-            fallbackNeeded = true;
-          } else if (firstError instanceof BridgeFailure && firstError.status === 401 && record.address === this.host.base()) {
-            this.host.onUnauthorized();
-            return undefined;
-          } else {
-            continue;
-          }
-        }
-        if (fallbackNeeded || !reply) {
-          const fallbackPath = this.buildListPath('all', viewTab, '', 60);
-          reply = await this.host.request(fallbackPath, undefined, endpoint);
-        }
-        const origin: FeedCardOrigin = {
-          companion: record,
-          endpoint: endpoint,
-          computerName: computerName
-        };
-        const rawCards = Array.isArray(reply.cards) ? reply.cards : [];
-        const cards = rawCards
-          .filter((card: FeedCard): boolean => cardMatchesChannel(card, channel))
-          .map((card: FeedCard): FeedCard => this.tagCardWithComputer(card, computerName, multiComputer));
-        return {
-          cards: cards,
-          origin: origin,
-          unreadCounts: reply.unread_counts,
-          activeLive: reply.active_live_card ?? undefined,
-          nextCursor: typeof reply.next_cursor === 'string' ? reply.next_cursor : ''
-        };
-      } catch (error) {
-        if (error instanceof BridgeFailure && error.status === 401 && record.address === this.host.base()) {
-          this.host.onUnauthorized();
-          return undefined;
-        }
-        // Try next connection (LAN -> Tailscale -> Remote) in the same computer group.
-      }
+    const endpoint = this.host.scheduleEndpoint(record);
+    const computerName = this.host.scheduleComputerName(record);
+    let listChannel = listQuery;
+    let reply: BridgeReply;
+    try {
+      const path = this.buildListPath(listChannel, viewTab, '', listChannel === 'all' ? 100 : 60);
+      reply = await this.host.request(path, undefined, endpoint);
+    } catch (error) {
+      if ((listChannel !== 'info' && listChannel !== 'ai') ||
+        !(error instanceof BridgeFailure) || error.status !== 400) throw error as Error;
+      // Older hosts only offer a mixed page. Its cursor belongs to that
+      // query as well, even while the phone displays just the news rows.
+      if (!current()) return undefined;
+      listChannel = 'all';
+      reply = await this.host.request(this.buildListPath(listChannel, viewTab, '', 100), undefined, endpoint);
     }
-    return undefined;
+    if (!current()) return undefined;
+    const origin: FeedCardOrigin = {
+      companion: record,
+      endpoint: endpoint,
+      computerName: computerName,
+      listChannel: listChannel
+    };
+    const rawCards = Array.isArray(reply.cards) ? reply.cards : [];
+    const cards = rawCards
+      .filter((card: FeedCard): boolean => cardMatchesChannel(card, channel))
+      .map((card: FeedCard): FeedCard => this.tagCardWithComputer(card, computerName, multiComputer));
+    return {
+      cards: cards,
+      origin: origin,
+      unreadCounts: reply.unread_counts,
+      activeLive: reply.active_live_card ?? undefined,
+      nextCursor: typeof reply.next_cursor === 'string' ? reply.next_cursor : ''
+    };
   }
 
-  async refresh(silent: boolean = false): Promise<void> {
+  // Only race list reads. Give the preferred route a head start, but never
+  // make a reachable computer wait through another route's connect timeout.
+  private fetchGroupFeed(
+    group: ComputerGroup, channel: string, viewTab: FeedViewTabId, multiComputer: boolean
+  ): Promise<ComputerFeedBatch | undefined> {
+    const connections = this.orderedGroupConnections(group);
+    const query = channel === 'info' && this.legacyInfoGroups.has(group.id) ? 'all' : channel;
+    const seq = this.listSeq;
+    return new Promise<ComputerFeedBatch | undefined>((resolve) => {
+      let next = 0;
+      let pending = 0;
+      let timer = -1;
+      let done = false;
+      const current = (): boolean => !done && seq === this.listSeq;
+      const finish = (batch?: ComputerFeedBatch): void => {
+        if (done) return;
+        done = true;
+        if (timer !== -1) clearTimeout(timer);
+        resolve(batch);
+      };
+      const startNext = (): void => {
+        if (timer !== -1) clearTimeout(timer);
+        timer = -1;
+        if (!current()) return finish();
+        if (next === connections.length) {
+          if (!pending) finish();
+          return;
+        }
+        const record = connections[next++];
+        pending++;
+        if (next < connections.length) timer = setTimeout(startNext, FEED_ROUTE_DELAY_MS);
+        this.fetchFeedRoute(record, query, channel, viewTab, multiComputer, current).then(
+          (batch?: ComputerFeedBatch): void => {
+            if (!current() || !batch) return finish();
+            if (channel === 'info' && batch.origin.listChannel === 'all') this.legacyInfoGroups.add(group.id);
+            finish(batch);
+          },
+          (error: Error): void => {
+            if (!current()) return finish();
+            if (error instanceof BridgeFailure && error.status === 401 && record.address === this.host.base()) {
+              finish();
+              this.host.onUnauthorized();
+              return;
+            }
+            pending--;
+            startNext();
+          }
+        );
+      };
+      startNext();
+    });
+  }
+
+  syncVisibleFeed(): void {
+    if (this.syncing || this.state.loadingMore || !this.host.isPaired()) return;
+    if (this.state.onlineAddresses.length && !this.state.offlineNames.length &&
+      Date.now() - this.state.lastSyncedAt < 30000) return;
+    void this.refresh(false);
+  }
+
+  async refresh(pullToRefresh: boolean = false, background: boolean = false): Promise<void> {
+    this.stopReconnect();
     if (!this.host.isPaired()) {
       this.state.loading = false;
       this.state.refreshing = false;
@@ -826,6 +1032,10 @@ export class FeedController {
       return;
     }
     const seq = ++this.listSeq;
+    this.syncing = true;
+    this.state.loadingMore = false;
+    this.computerCursors.clear();
+    this.state.nextCursor = '';
     const channel = this.state.activeChannel;
     const viewTab = this.state.activeViewTab;
     const sliceKey = feedSliceKey(channel, viewTab);
@@ -833,40 +1043,54 @@ export class FeedController {
     const prevTopCreatedAt = this.state.cards.length > 0 ? this.state.cards[0].created_at : 0;
     const prevIds = new Set<string>(this.state.cards.map((item: FeedCard): string => item.id));
 
-    if (silent) {
-      this.state.refreshing = true;
-    } else if (this.state.cards.length === 0) {
-      this.state.loading = true;
-      this.armSkeletonTimer(seq);
-    } else {
-      this.state.refreshing = true;
-    }
+    this.clearSkeletonTimer();
+    this.state.loading = !background && !pullToRefresh && this.state.cards.length === 0;
+    this.state.refreshing = !background && pullToRefresh;
+    if (this.state.loading) this.armSkeletonTimer(seq);
     this.state.error = '';
 
     const groups = computerGroups(this.host.computers());
-    const multiComputer = groups.length > 1;
+    const resident = this.host.residentComputerId?.();
+    groups.sort((a: ComputerGroup, b: ComputerGroup): number =>
+      (a.id === resident ? 0 : 1) - (b.id === resident ? 0 : 1));
+    const started = Date.now();
+    const reached = new Set<string>();
+    const cursors = new Map<string, string>();
+    const activeOrigins = new Map<string, FeedCardOrigin>();
     try {
-      const batches = await Promise.all(
-        groups.map((group: ComputerGroup): Promise<ComputerFeedBatch | undefined> =>
-          this.fetchGroupFeed(group, channel, viewTab, multiComputer)
-        )
-      );
-      if (seq !== this.listSeq) return;
-
-      const merged: FeedCard[] = [];
-      const seenIds = new Set<string>();
-      const origins = new Map<string, FeedCardOrigin>();
-      const cursors = new Map<string, string>();
-      const activeOrigins = new Map<string, FeedCardOrigin>();
-      const totalUnread = emptyUnreadCounts();
-      let liveCard: ActiveLiveCard | undefined = undefined;
-      let anyReachable = false;
-
-      for (const batch of batches) {
-        if (!batch) continue;
-        anyReachable = true;
+      await Promise.all(groups.map(async (group: ComputerGroup): Promise<void> => {
+        const batch = await this.fetchGroupFeed(group, channel, viewTab, groups.length > 1);
+        if (seq !== this.listSeq || !batch) return;
+        const mode = connectionMode(batch.origin.endpoint.address);
+        // Replace only this computer's slice. A later reply must preserve local
+        // edits, pagination and unread changes on the already visible cards.
+        const first = reached.size === 0;
+        reached.add(group.id);
+        const merged: FeedCard[] = [];
+        const seenIds = new Set<string>();
+        const origins = new Map<string, FeedCardOrigin>();
+        const totalUnread = first ? emptyUnreadCounts() : cloneUnreadCounts(this.state.unreadCounts);
+        let liveCard: ActiveLiveCard | undefined = first ? undefined : this.state.activeLiveCard;
         activeOrigins.set(batch.origin.endpoint.address, batch.origin);
-        if (batch.nextCursor) cursors.set(batch.origin.endpoint.address, batch.nextCursor);
+        let cursor = batch.nextCursor;
+        if (channel === 'info' && viewTab === 'all') {
+          const history = this.infoHistory.get(group.id);
+          const query = batch.origin.listChannel ?? channel;
+          const firstId = batch.cards[0]?.id ?? '';
+          // Resume the mixed or news query at its last saved page. With a
+          // changed head, only reuse completed history if the pages overlap.
+          if (cursor && history && history.channel === query && !pullToRefresh) {
+            if (history.firstCursor === cursor && history.firstId === firstId) {
+              cursor = history.nextCursor;
+            } else if (!history.nextCursor && batch.cards.some((card: FeedCard): boolean => prevIds.has(card.id))) {
+              cursor = '';
+            }
+          }
+          this.infoHistory.set(group.id, {
+            groupId: group.id, channel: query, firstCursor: batch.nextCursor, firstId: firstId, nextCursor: cursor
+          });
+        }
+        if (cursor) cursors.set(batch.origin.endpoint.address, cursor);
         if (batch.unreadCounts) addUnreadCounts(totalUnread, batch.unreadCounts);
         if (batch.activeLive && !this.pendingDeleteIds.has(batch.activeLive.id) &&
           (!liveCard || batch.activeLive.updated_at > liveCard.updated_at)) {
@@ -874,6 +1098,9 @@ export class FeedController {
         }
         for (const card of batch.cards) {
           if (seenIds.has(card.id)) continue;
+          const prior = this.cardOrigins.get(card.id);
+          if (prior && resident && group.id !== resident && reached.has(resident) &&
+            computerGroupId(prior.companion) === resident && this.state.cards.some((c: FeedCard): boolean => c.id === card.id)) continue;
           if (this.pendingDeleteIds.has(card.id) || this.isDeleting(card.id)) {
             seenIds.add(card.id);
             const isUnread = card.read_at === null || card.read_at === undefined;
@@ -893,11 +1120,31 @@ export class FeedController {
           merged.push(card);
           origins.set(card.id, batch.origin);
         }
-      }
-
-      if (!anyReachable && this.state.cards.length === 0) {
-        this.state.error = '暂时无法连接已配对电脑，请确认电脑端已升级并下拉重试。';
-      } else if (anyReachable) {
+        // A page is authoritative only through its last (created_at, id).
+        // Keep downloaded history below that boundary, including after a restart.
+        const last = batch.cards[batch.cards.length - 1];
+        const computers = this.host.computers();
+        for (const card of this.state.cards) {
+          const origin = this.cardOrigins.get(card.id);
+          if (!origin || seenIds.has(card.id) || this.pendingDeleteIds.has(card.id) ||
+            this.isDeleting(card.id) || !cardMatchesSlice(card, channel, viewTab)) continue;
+          const ownerId = computerGroupId(origin.companion);
+          if (ownerId === group.id) {
+            if (!isValidInfoChannel(channel) || !batch.nextCursor || card.priority === 'live_view') continue;
+            if (last && (card.created_at > last.created_at ||
+              (card.created_at === last.created_at && card.id.localeCompare(last.id) >= 0))) continue;
+            origins.set(card.id, batch.origin);
+          } else {
+            if (card.priority === 'live_view' && !reached.has(ownerId)) continue;
+            if (!computers.some((c: Companion): boolean =>
+              c.address === origin.companion.address && c.token === origin.companion.token)) continue;
+            origins.set(card.id, origin);
+          }
+          merged.push(card);
+        }
+        this.state.onlineAddresses = Array.from(activeOrigins.keys());
+        this.state.offlineNames = this.state.offlineNames.filter((name: string): boolean =>
+          name !== (group.name || batch.origin.computerName));
         const sortedAll = sortCardsDesc(merged);
         const sorted = viewTab === 'all'
           ? sortedAll
@@ -905,14 +1152,23 @@ export class FeedController {
         if (this.scrolledDown && prevTopCreatedAt > 0) {
           let arrived = 0;
           for (const item of sorted) {
-            if (!prevIds.has(item.id) && item.created_at > prevTopCreatedAt) arrived += 1;
+            if (!prevIds.has(item.id) && item.created_at > prevTopCreatedAt) { arrived += 1; prevIds.add(item.id); }
           }
           if (arrived > 0) {
             this.state.newArrivalCount = Math.min(99, this.state.newArrivalCount + arrived);
           }
         }
+        const active = this.state.activeCard;
+        const activeOwner = active ? this.cardOwner(active.id) : undefined;
         this.state.cards = sorted;
         this.channelCache.set(sliceKey, sorted);
+        const cachedIds = new Set<string>();
+        this.channelCache.forEach((cards: FeedCard[]): void => {
+          for (const card of cards) cachedIds.add(card.id);
+        });
+        this.cardOrigins.forEach((origin: FeedCardOrigin, id: string): void => {
+          if (!origins.has(id) && cachedIds.has(id)) origins.set(id, origin);
+        });
         this.cardOrigins = origins;
         this.computerCursors = cursors;
         this.activeOrigins = activeOrigins;
@@ -922,9 +1178,39 @@ export class FeedController {
         this.state.lastSyncedAt = Date.now();
         this.persistCache();
         this.syncFeedLiveActivity();
+        // A cold-start notification can open a saved copy before the list sync finishes.
+        if (active && activeOwner && computerGroupId(activeOwner) === group.id && origins.get(active.id) === batch.origin) {
+          const revision = sorted.find((card: FeedCard): boolean => card.id === active.id);
+          if (revision && active.created_at === revision.created_at &&
+            (revision.updated_at ?? revision.created_at) > (active.updated_at ?? active.created_at)) {
+            void this.loadCardDetail(revision.id, revision);
+          }
+        }
+        if (first) {
+          this.state.loading = false;
+          this.state.refreshing = false;
+          this.clearSkeletonTimer();
+        }
+        console.info(`PiGoFeed ${channel} resident=${group.id === resident} route=${mode} ms=${Date.now() - started} cards=${batch.cards.length} visible=${sorted.length} more=${!!cursor} query=${batch.origin.listChannel}`);
+      }));
+      if (seq !== this.listSeq) return;
+      const offline = groups.filter((group: ComputerGroup): boolean => !reached.has(group.id));
+      this.state.offlineNames = offline.map((group: ComputerGroup): string =>
+        group.name || this.host.scheduleComputerName(group.connections[0]));
+      if (!reached.size) {
+        this.state.onlineAddresses = [];
+        if (!this.state.cards.length) this.state.error = '暂时无法连接已配对电脑，请确认电脑端已升级并下拉重试。';
+      }
+      if (cursors.size && channel === 'info' && viewTab === 'all') void this.warmInfoHistory(seq);
+      // A successful fallback is online. Probe preferred routes on the normal interval.
+      const retry = offline.length > 0;
+      if (retry || groups.some((group: ComputerGroup): boolean =>
+        group.connections.some((c: Companion): boolean => connectionMode(c.address) === 'tailscale'))) {
+        this.scheduleReconnect(retry);
       }
     } finally {
       if (seq === this.listSeq) {
+        this.syncing = false;
         this.state.loading = false;
         this.state.refreshing = false;
         this.clearSkeletonTimer();
@@ -932,7 +1218,19 @@ export class FeedController {
     }
   }
 
-  async loadMore(): Promise<void> {
+  private async warmInfoHistory(seq: number): Promise<void> {
+    // Up to 500 rows per daemon. Save each page separately so a tab switch,
+    // an interrupted connection or an app restart can resume the download.
+    for (let page = 0; page < 5 && seq === this.listSeq && this.computerCursors.size; page++) {
+      if (!this.host.visible() || this.state.activeHomeTab !== 'info' || this.state.activeCard ||
+        this.host.takeoverConsoleOpen() || this.state.loadingMore) return;
+      const previous = Array.from(this.computerCursors.values()).join('|');
+      await this.loadMore(true);
+      if (previous === Array.from(this.computerCursors.values()).join('|')) return;
+    }
+  }
+
+  async loadMore(prefetch: boolean = false): Promise<void> {
     if (!this.host.isPaired() || this.state.loading || this.state.loadingMore || this.computerCursors.size === 0) {
       return;
     }
@@ -948,27 +1246,35 @@ export class FeedController {
       const seen = new Set<string>(this.state.cards.map((item: FeedCard): string => item.id));
       const tasks = entries.map(async (entry: [string, string]): Promise<void> => {
         const address = entry[0];
-        const cursor = entry[1];
+        let cursor = entry[1];
         const origin = this.activeOrigins.get(address);
         if (!origin) return;
+        const visited = new Set<string>();
         try {
-          const reply: BridgeReply = await this.host.request(this.buildListPath(channel, viewTab, cursor, 40), undefined, origin.endpoint);
-          if (seq !== this.listSeq) return;
-          const incoming = Array.isArray(reply.cards) ? reply.cards : [];
-          for (const raw of incoming) {
-            if (!seen.has(raw.id) && !this.pendingDeleteIds.has(raw.id)) {
+          // After refreshing the head, some continuation pages may already
+          // be on the phone. Advance past them without another scroll gesture.
+          while (cursor && !visited.has(cursor)) {
+            visited.add(cursor);
+            const listChannel = origin.listChannel ?? channel;
+            const path = this.buildListPath(listChannel, viewTab, cursor, prefetch || listChannel === 'all' ? 100 : 40);
+            const reply: BridgeReply = await this.host.request(path, undefined, origin.endpoint);
+            if (seq !== this.listSeq) return;
+            const incoming = Array.isArray(reply.cards) ? reply.cards : [];
+            let added = false;
+            for (const raw of incoming) {
+              if (seen.has(raw.id) || this.pendingDeleteIds.has(raw.id) || !cardMatchesSlice(raw, channel, viewTab)) continue;
               seen.add(raw.id);
-              const tagged = this.tagCardWithComputer(raw, origin.computerName, multiComputer);
-              if (cardMatchesViewTab(tagged, viewTab, channel)) {
-                nextCards.push(tagged);
-              }
+              nextCards.push(this.tagCardWithComputer(raw, origin.computerName, multiComputer));
               this.cardOrigins.set(raw.id, origin);
+              added = true;
             }
-          }
-          if (typeof reply.next_cursor === 'string' && reply.next_cursor) {
-            this.computerCursors.set(address, reply.next_cursor);
-          } else {
-            this.computerCursors.delete(address);
+            cursor = typeof reply.next_cursor === 'string' ? reply.next_cursor : '';
+            if (!cursor || visited.has(cursor)) {
+              this.computerCursors.delete(address);
+              break;
+            }
+            this.computerCursors.set(address, cursor);
+            if (prefetch || added || !isValidInfoChannel(channel) || !incoming.length) break;
           }
         } catch {}
       });
@@ -979,72 +1285,124 @@ export class FeedController {
         this.state.cards = combined;
         this.channelCache.set(sliceKey, combined);
       }
+      if (channel === 'info' && viewTab === 'all') {
+        for (const entry of entries) {
+          const origin = this.activeOrigins.get(entry[0]);
+          if (!origin) continue;
+          const history = this.infoHistory.get(computerGroupId(origin.companion));
+          if (history) history.nextCursor = this.computerCursors.get(entry[0]) ?? '';
+        }
+      }
+      if (nextCards.length || channel === 'info') this.persistCache();
       this.state.nextCursor = this.computerCursors.size > 0 ? 'more' : '';
+      console.info(`PiGoFeed page ${channel} added=${nextCards.length} visible=${this.state.cards.length} more=${!!this.state.nextCursor}`);
     } finally {
       if (seq === this.listSeq) this.state.loadingMore = false;
     }
   }
 
   async openCard(card: FeedCard): Promise<void> {
-    this.stopSpeech();
-    this.state.activeCard = card;
-    this.state.detailError = '';
-    this.state.actionNotice = '';
-    this.state.actionStatus = 'idle';
-    this.state.lastActionId = '';
-    this.state.runningActionId = '';
-    await this.loadCardDetail(card.id, true);
+    // ArkUI can reuse a row whose click handler captured a pre-sync summary.
+    const latest = this.state.cards.find((item: FeedCard): boolean => item.id === card.id);
+    await this.loadCardDetail(card.id, latest ?? card);
   }
 
   async openCardById(cardId: string): Promise<void> {
     if (!cardId) return;
-    this.stopSpeech();
     const existing = this.state.cards.find((item: FeedCard): boolean => item.id === cardId)
       ?? this.channelCache.get('all')?.find((item: FeedCard): boolean => item.id === cardId);
-    if (existing) {
-      this.state.activeCard = existing;
-    } else {
-      this.state.activeCard = {
-        id: cardId,
-        channel: 'system',
-        priority: 'normal',
-        card_type: 'status',
-        title: '正在加载卡片…',
-        summary: '',
-        created_at: Date.now(),
-        read_at: null,
-        starred: false
-      };
-    }
+    await this.loadCardDetail(cardId, existing);
+  }
+
+  private pairedCardOrigin(cardId: string): FeedCardOrigin | undefined {
+    if (!this.host.isPaired()) return undefined;
+    const known = this.cardOrigins.get(cardId);
+    const address = known?.companion.address ?? this.host.base();
+    const companion = this.host.computers().find((item: Companion): boolean =>
+      item.address === address && (!known || computerGroupId(item) === computerGroupId(known.companion)));
+    if (!companion) return undefined;
+    return {
+      companion: companion,
+      endpoint: this.host.scheduleEndpoint(companion),
+      computerName: this.host.scheduleComputerName(companion)
+    };
+  }
+
+  private async loadCardDetail(cardId: string, summary?: FeedCard): Promise<void> {
+    const origin = this.pairedCardOrigin(cardId);
+    if (!origin || this.pendingDeleteIds.has(cardId)) return;
+    this.cardOrigins.set(cardId, origin);
+    const endpoint = origin.endpoint;
+    const owner = computerGroupId(origin.companion);
+    const seq = ++this.detailSeq;
+    this.stopSpeech();
+    this.clearDetailSkeletonTimer();
+    this.state.detailLoading = false;
+    this.state.activeCard = summary ?? {
+      id: cardId,
+      channel: 'system',
+      priority: 'normal',
+      card_type: 'status',
+      title: '正在加载卡片…',
+      summary: '',
+      created_at: Date.now(),
+      read_at: null,
+      starred: false
+    };
     this.state.detailError = '';
     this.state.actionNotice = '';
     this.state.actionStatus = 'idle';
     this.state.lastActionId = '';
     this.state.runningActionId = '';
-    await this.loadCardDetail(cardId, true);
-  }
-
-  private async loadCardDetail(cardId: string, autoMarkRead: boolean): Promise<void> {
-    const seq = ++this.detailSeq;
-    const origin = this.cardOrigins.get(cardId);
-    const endpoint = origin ? origin.endpoint : this.host.endpoint();
-    this.state.detailLoading = true;
-    this.armDetailSkeletonTimer(seq);
+    let cached: FeedCard | undefined;
+    if (summary?.priority !== 'live_view') {
+      // First-page bodies are already displayed via activeCard. Persist only
+      // opened cards so refreshing the list cannot evict the reading history.
+      if (summary && typeof summary.markdown === 'string') {
+        if (!summary.read_at) void this.markRead(cardId, true, false);
+        await this.details.save(owner, summary);
+        return;
+      }
+      cached = await this.details.get(owner, cardId);
+      if (seq !== this.detailSeq) return;
+      if (cached && summary && cached.created_at === summary.created_at &&
+        (cached.updated_at ?? cached.created_at) === (summary.updated_at ?? summary.created_at)) {
+        // The list owns read/star status, which can change without a content revision.
+        const detail = cloneCard(summary, undefined, undefined, cached.markdown);
+        this.state.activeCard = detail;
+        if (!detail.read_at) void this.markRead(cardId, true, false);
+        return;
+      }
+      // A notification can outlive the list window. Show its saved copy while
+      // checking for edits when we have no list version to compare against.
+      if (!summary && cached) this.state.activeCard = cached;
+    }
+    this.state.detailLoading = !(cached && !summary);
+    if (this.state.detailLoading) this.armDetailSkeletonTimer(seq);
     try {
       const reply: BridgeReply = await this.host.request(`/api/feed/${encodeURIComponent(cardId)}`, undefined, endpoint);
       if (seq !== this.detailSeq) return;
-      if (reply.card) {
+      if (reply.card && reply.card.id === cardId) {
         this.state.activeCard = reply.card;
         this.patchCardEverywhere(reply.card);
-        if (autoMarkRead && (reply.card.read_at === null || reply.card.read_at === undefined)) {
-          void this.markRead(reply.card.id, true, false);
+        if (!reply.card.read_at) {
+          void this.markRead(cardId, true, false);
+        } else {
+          this.persistCache();
         }
+        this.state.detailLoading = false;
+        this.clearDetailSkeletonTimer();
+        await this.details.save(owner, reply.card);
       }
     } catch (error) {
       if (seq !== this.detailSeq) return;
-      this.state.detailError = error instanceof BridgeFailure && error.status === 404
-        ? '该卡片已被清理或不存在。'
-        : '暂时无法加载完整正文，当前显示缓存摘要。';
+      if (error instanceof BridgeFailure && error.status === 404) {
+        this.state.detailError = '该卡片已被清理或不存在。';
+        void this.details.remove(owner, cardId);
+      } else {
+        this.state.detailError = !summary && cached ? '暂时无法同步，当前显示本机保存的正文。'
+          : '暂时无法加载完整正文，当前显示缓存摘要。';
+      }
     } finally {
       if (seq === this.detailSeq) {
         this.state.detailLoading = false;
@@ -1139,11 +1497,12 @@ export class FeedController {
 
   async markRead(cardId: string, read: boolean = true, withFeedback: boolean = true): Promise<void> {
     if (!this.host.isPaired() || !cardId) return;
-    const existing = this.state.cards.find((item: FeedCard): boolean => item.id === cardId)
-      ?? (this.state.activeCard?.id === cardId ? this.state.activeCard : undefined);
+    const existing = this.state.activeCard?.id === cardId ? this.state.activeCard
+      : this.state.cards.find((item: FeedCard): boolean => item.id === cardId);
     const wasUnread = existing ? (existing.read_at === null || existing.read_at === undefined) : false;
     const prevCounts = cloneUnreadCounts(this.state.unreadCounts);
     const prevLive = this.state.activeLiveCard;
+    const readChannel = this.state.activeChannel;
     const removedFromUnreadTab = read && this.state.activeViewTab === 'unread';
 
     if (withFeedback) this.triggerHaptic('tick');
@@ -1182,7 +1541,7 @@ export class FeedController {
       if (existing) {
         this.patchCardEverywhere(existing);
         this.syncCardIntoFilteredCaches(existing);
-        if (removedFromUnreadTab && this.state.activeViewTab === 'unread' &&
+        if (removedFromUnreadTab && this.state.activeChannel === readChannel && this.state.activeViewTab === 'unread' &&
           !this.state.cards.some((item: FeedCard): boolean => item.id === existing.id)) {
           this.state.cards = sortCardsDesc(this.state.cards.concat([existing]));
           this.channelCache.set(feedSliceKey(this.state.activeChannel, 'unread'), this.state.cards);
@@ -1608,6 +1967,8 @@ export class FeedController {
   }
 
   private clearPendingDelete(cardId: string): void {
+    const origin = this.pendingDeletions.get(cardId)?.origin ?? this.cardOrigins.get(cardId);
+    if (origin) void this.details.remove(computerGroupId(origin.companion), cardId);
     this.cardOrigins.delete(cardId);
     this.pendingDeleteIds.delete(cardId);
     this.pendingDeletions.delete(cardId);
@@ -1739,22 +2100,16 @@ export class FeedController {
 
   async loadCardImage(cardId: string, index: number, url: string): Promise<string> {
     if (/^https?:\/\//i.test(url)) return url;
-    const origin = this.cardOrigins.get(cardId);
-    const endpoint = origin ? origin.endpoint : this.host.endpoint();
-    const key = `${endpoint.address}|${cardId}|${index}`;
-    const existing = this.downloadedImages.get(key);
-    if (existing) {
-      try {
-        if (fileIo.accessSync(existing)) return existing;
-      } catch {}
-    }
+    const origin = this.pairedCardOrigin(cardId);
+    if (!origin) throw new Error('computer_unavailable');
+    const endpoint = origin.endpoint;
     const context = this.host.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
     if (!context) throw new Error('context_unavailable');
-    const safeName = `${cardId.replace(/[^a-zA-Z0-9_-]/g, '')}_${index}.img`;
-    const targetPath = `${context.cacheDir}/feed_${safeName}`;
-    await this.host.client().downloadFeedImage(endpoint, url, targetPath);
-    this.downloadedImages.set(key, targetPath);
-    return targetPath;
+    const card = this.state.activeCard?.id === cardId ? this.state.activeCard
+      : this.state.cards.find((item: FeedCard): boolean => item.id === cardId);
+    const owner = computerGroupId(origin.companion);
+    return this.details.image(context.cacheDir, owner, cardId, card?.updated_at ?? card?.created_at ?? 0, index,
+      (path: string): Promise<void> => this.host.client().downloadFeedImage(endpoint, url, path, 8 * 1024 * 1024));
   }
 
   speechSupported(): boolean {
@@ -1792,6 +2147,10 @@ export class FeedController {
   }
 
   dispose(): void {
+    this.listSeq += 1;
+    this.syncing = false;
+    this.detailSeq += 1;
+    this.stopReconnect();
     this.flushPendingDeletes();
     this.clearDeleteTimers();
     this.clearSkeletonTimer();

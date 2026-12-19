@@ -1,19 +1,21 @@
 // Orca run-state monitor for the Pi Go daemon.
 //
 // The phone's AI feed shows 运行中 by surfacing agent-channel live_view cards.
-// Worker-driven turns push their own card, but agents driven from the Orca
-// desktop have no Pi Go worker in the loop, and a worker that dies mid-turn
-// leaves its live card stranded. Orca itself is the source of truth for run
-// state (`orca agent list` reports state working/done), so the daemon
-// reconciles the two every tick:
+// This monitor is their single writer: workers no longer push run cards
+// themselves (push/retract pairs could not survive worker restarts, resume
+// replays, or daemons restarting mid-turn, and stacked duplicates). Orca
+// itself is the source of truth for run state (`orca agent list` reports
+// state working/done), so the daemon reconciles every tick:
 //
-//   state=working  -> ensure a live_view card exists (dedup run-live:orca:<id>)
-//   otherwise      -> remove the card (including stranded ones from previous
-//                     workers or restarts: reconciliation is total, not incremental)
+//   state=working  -> ensure a live_view card exists (dedup run-live:orca:<id>,
+//                     session_ref carries the workspace cwd so tapping the
+//                     card takes over the session)
+//   otherwise      -> remove the card (including stranded run-live cards of
+//                     any prefix from previous workers or restarts)
 //
-// Cards managed here carry the `run-live:orca:` dedup prefix only, so worker
-// cards for pi/codex/agy/dsh are never touched.
-import { runOrca } from '../agents/orca/catalog.mjs';
+// Stale run-live cards outside the orca prefix (old worker-era cards) are
+// pruned once they have not been touched for RUN_CARD_TTL_MS.
+import { runOrca, workspacePaths } from '../agents/orca/catalog.mjs';
 
 const MANAGED_PREFIX = 'run-live:orca:';
 const RUN_LIVE_PREFIX = 'run-live:';
@@ -88,13 +90,26 @@ export class OrcaLiveMonitor {
           desired.set(MANAGED_PREFIX + row.orcaSessionId, row);
         }
       }
+      // The card's session_ref.workspace must be a real directory: tapping a
+      // 运行中 card opens that session (takeover), and /open routes by cwd.
+      const paths = desired.size ? await workspacePaths([...desired.values()]).catch(() => new Map()) : new Map();
       const managed = this.managedCards();
       for (const card of managed) {
         if (!desired.has(card.dedup_key)) this.feed.remove(card.id);
       }
-      const existing = new Set(managed.map((card) => card.dedup_key));
+      const existing = new Map(managed.map((card) => [card.dedup_key, card]));
       for (const [key, row] of desired) {
-        if (existing.has(key)) continue;
+        const wantCwd = typeof row.worktreeId === 'string' ? paths.get(row.worktreeId) : undefined;
+        const current = existing.get(key);
+        if (current) {
+          // Upgrade: a card pushed before session_ref carried the workspace
+          // cwd cannot open a takeover; replace it (once) with a fresh push.
+          if (wantCwd && current.session_ref?.workspace !== wantCwd) {
+            this.feed.remove(current.id);
+          } else {
+            continue;
+          }
+        }
         this.feed.push({
           channel: 'agent',
           priority: 'live_view',
@@ -107,7 +122,7 @@ export class OrcaLiveMonitor {
           session_ref: {
             provider: 'orca',
             session_id: row.orcaSessionId,
-            workspace: typeof row.workspace === 'string' ? row.workspace : '',
+            workspace: (typeof row.worktreeId === 'string' && paths.get(row.worktreeId)) || '',
           },
         });
       }

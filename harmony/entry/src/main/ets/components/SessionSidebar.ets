@@ -1,5 +1,5 @@
 import { PiGoPageStore } from '../model/PiGoPageStore';
-import { glassCardSurface, glassDrawerSurface, immersiveSurface } from '../Immersive';
+import { themedCardSurface, glassDrawerSurface, immersiveSurface } from '../Immersive';
 import { headerSymbol } from './HeaderSymbol';
 import { SIDEBAR_VIEWS, workspaceName } from '../model/SessionStore';
 import { SessionRow, SidebarRow, PendingInteraction, RunningRow, WorkspaceRow } from '../model/PiGoTypes';
@@ -34,7 +34,7 @@ export struct SessionSidebar {
         if (!this.store.dockedSessions()) {
           SymbolGlyph($r('sys.symbol.computer')).fontSize(21).fontColor([this.store.accent()])
         }
-        Text(this.groupedWorkspaces() ? '工作区' : this.store.computerTitle()).fontSize(this.store.compactSessionPane() ? 14 : this.store.dockedSessions() ? 17 : 19)
+        Text(this.groupedWorkspaces() ? '工作区' : this.store.computerTitle()).fontFamily($r('app.string.reading_font')).fontSize(this.store.compactSessionPane() ? 14 : this.store.dockedSessions() ? 17 : 19)
           .fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text'))
           .maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis }).flexShrink(1)
         if (!this.groupedWorkspaces()) {
@@ -81,7 +81,7 @@ export struct SessionSidebar {
               Text('新建会话').fontSize(15).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text')).maxLines(1)
             }.justifyContent(FlexAlign.Center).width('100%')
           }.id('drawer-new-task').width('100%').height(44).padding(0)
-            .attributeModifier(glassCardSurface(this.store.darkMode, 14))
+            .attributeModifier(themedCardSurface(this.store.darkMode, this.store.themeId))
             .enabled(!this.store.session.busy && !this.store.session.openingSession &&
               ((this.store.session.reachable && this.store.hostAvailable && (this.store.projects.length > 0 || this.store.canCreateWorkspace)) ||
                 this.store.canOpenWorkspaceRecall()))
@@ -101,7 +101,7 @@ export struct SessionSidebar {
                 (this.store.session.reachable || (view === 'all' && !!this.store.residentComputerId)))
               .onClick(() => { this.store.selectSessionView(view); })
           }, (view: string) => view)
-        }.width('100%').padding(4).attributeModifier(glassCardSurface(this.store.darkMode, 14))
+        }.width('100%').padding(4).attributeModifier(themedCardSurface(this.store.darkMode, this.store.themeId))
         if (!this.groupedWorkspaces() && this.store.sessionLoading && (!this.store.sessionCatalogLoaded || this.store.loadedView !== this.store.sessionView)) {
           Text('正在加载任务…').fontSize(13).fontColor($r('app.color.pigo_muted')).width('100%')
         } else if (!this.groupedWorkspaces() && this.store.sessionCatalogFailed) {
@@ -432,7 +432,7 @@ export struct SessionSidebar {
         bottom: 8
       })
     }.id('sidebar-mine').width('100%').padding(0)
-      .attributeModifier(glassCardSurface(this.store.darkMode, 14))
+      .attributeModifier(themedCardSurface(this.store.darkMode, this.store.themeId))
       .accessibilityText('我的与设置')
       .enabled(!this.store.session.busy)
       .onClick(() => { this.store.openMine(); })

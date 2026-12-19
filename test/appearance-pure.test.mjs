@@ -77,3 +77,42 @@ test('invalid pure theme ids fall back to default scenic theme without matching 
   assert.equal(Appearance.isPureTheme('sakura'), false);
   assert.equal(Appearance.themeStyle('graphite').id, 'graphite');
 });
+
+function luminance(hex) {
+  const channels = hex.slice(-6).match(/../g).map(pair => {
+    const s = parseInt(pair, 16) / 255;
+    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+  });
+  return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+}
+
+function assertReadable(ink, surface) {
+  const a = luminance(ink), b = luminance(surface);
+  const contrast = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+  assert.ok(contrast >= 4.5, `${ink} on ${surface} has contrast ${contrast.toFixed(2)}`);
+}
+
+test('Kami keeps the saved porcelain id and readable paper surfaces in both modes', () => {
+  const style = Appearance.themeStyle('pure:porcelain');
+  assert.equal(style.id, Appearance.DEFAULT_PURE_THEME_ID);
+  assert.equal(style.light.canvas, '#F5F4ED');
+  assert.equal(style.light.accent, '#1B365D');
+  assert.equal(style.light.cardBg, '#FFFAF9F5');
+  for (const [mode, palette] of [['base', style.light], ['dark', style.dark]]) {
+    const path = `../harmony/entry/src/main/resources/${mode}/element/color.json`;
+    const colors = JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8')).color;
+    const resources = Object.fromEntries(colors.map(({ name, value }) => [name, value]));
+    assert.equal(resources.launch_background, palette.canvas);
+    assert.equal('#FF' + resources.pigo_panel.slice(1), palette.cardBg);
+    assert.equal(resources.pigo_info, palette.accent);
+    for (const bg of [palette.canvas, palette.cardBg, palette.bubbleStart]) {
+      for (const ink of [resources.pigo_text, resources.pigo_muted, palette.accent]) {
+        assertReadable(ink, bg);
+      }
+    }
+    assertReadable(palette.accentForeground, palette.accent);
+    for (const key of ['q1', 'q2', 'q3', 'q4', 'done', 'accent']) {
+      assertReadable(resources['widget_' + key], resources['widget_' + key + '_soft']);
+    }
+  }
+});

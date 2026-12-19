@@ -15,7 +15,7 @@ import { createServer } from 'node:http';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
-import { desktopHosts, localRequest, workerSocket } from '../bridge/local-ipc.mjs';
+import { workerSocket } from '../bridge/local-ipc.mjs';
 import { registerSocket } from '../bridge/socket-registry.mjs';
 import {
   maxPromptBody, validPromptImage, validPromptImageBuffer, stageAttachment,
@@ -142,43 +142,6 @@ export function createWorkerServer(driver, {
   const streams = new Set();
   const sequencedStreams = new Set();
   const streamTargets = new Map();
-  // The phone's AI feed shows 运行中 by surfacing live_view cards: push one
-  // when a turn starts and retract it when the turn settles. Completed runs
-  // keep arriving through the broker's agent-run bridge instead.
-  let liveRunCardId;
-  const publishLiveRunCard = async (session) => {
-    try {
-      const hosts = await desktopHosts();
-      if (hosts.length !== 1) return;
-      const result = await localRequest(hosts[0], 'POST', '/feed/push', {
-        channel: 'agent',
-        priority: 'live_view',
-        card_type: 'status',
-        title: String(session?.name || 'AI 任务').slice(0, 160),
-        summary: '正在运行…',
-        tags: ['run', driver.agent],
-        dedup_key: `run-live:${driver.agent}:${session?.id}`,
-        // A non-zero cooldown makes a re-push of the same dedup key update the
-        // existing card instead of stacking a duplicate (which would never be
-        // retracted, since only the last card id is remembered).
-        cooldown_sec: 3600,
-        ...(session?.id ? {
-          session_ref: { provider: driver.agent, session_id: session.id, workspace: session.cwd ?? '' },
-        } : {}),
-      }, 3000).catch(() => undefined);
-      if (result?.status === 200 && typeof result.data?.card?.id === 'string') liveRunCardId = result.data.card.id;
-    } catch { /* Feed updates are best-effort. */ }
-  };
-  const retractLiveRunCard = async () => {
-    const id = liveRunCardId;
-    liveRunCardId = undefined;
-    if (!id) return;
-    try {
-      const hosts = await desktopHosts();
-      if (hosts.length !== 1) return;
-      await localRequest(hosts[0], 'POST', '/feed/delete', { id }, 3000).catch(() => undefined);
-    } catch { /* Feed updates are best-effort. */ }
-  };
 
   const status = () => {
     const base = driver.state();
@@ -279,8 +242,6 @@ export function createWorkerServer(driver, {
     const current = driver.state();
     if ((worker.listening || scheduled) && current?.cwd) {
       try { baseline = captureWorkspace(current.cwd); } catch {}
-      // Orca sessions publish run cards through the daemon's OrcaLiveMonitor.
-      if (!driver.externalRunCards) void publishLiveRunCard(current);
     }
     liveText = '';
     liveSeq = 0;
@@ -420,7 +381,6 @@ export function createWorkerServer(driver, {
     liveThinkSeq = 0;
     toolLog.clear();
     activePrompt = undefined;
-    void retractLiveRunCard();
     emit('session/status', { idle: true, aborted, queued: status()?.queued ?? false }, settledRunId);
     if (!aborted && followUpQueue.length > 0 && !closing) {
       const next = followUpQueue.shift();
