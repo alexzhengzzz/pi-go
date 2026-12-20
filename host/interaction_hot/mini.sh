@@ -26,6 +26,6 @@ for r in json.load(sys.stdin)["result"]["runs"][:3]:
     launchctl print "gui/$(id -u)/dev.interaction-hot.collect" |grep -E 'run interval|last exit code'
     ;;
   run) "$orca" automations run "$task" --json;;
-  report) cat "$(TZ=Asia/Shanghai date -v-8H +%F).md";;
+  report) cat "$(TZ=Asia/Shanghai date -v-8H -v-30M +%F).md";;
 esac
 REMOTE

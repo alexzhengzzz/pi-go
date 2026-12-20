@@ -1,0 +1,27 @@
+[
+  {
+    "id": 281,
+    "key": "widgy-duo-fold-editor-preview",
+    "title": "Widgy 让编辑区和预览区分居折痕两侧",
+    "action": "在 iPhone Duo 上编辑小组件时，Widgy 27.1 沿折痕将编辑工具和预览分到两侧。用户可以同时看到正在调整的设置和预览。两个区域都在 Widgy 内，版本说明未提及系统级分屏。",
+    "insight": "把「预览」做成分屏入口。选中文字后展开手机，让预览出现在另一侧，光标留在原位。再合屏，检查能否接着输入。对比现有方案，记录改字、调色、确认期间切换预览的次数。",
+    "basis": "Widgy 27.1 · App Store 版本记录",
+    "quote": "iPhone Duo: Layouts adapt to both displays, the editor and preview split at the fold, and widget sizes and Transparency work on both displays.",
+    "group": "C",
+    "kind": "mobile",
+    "tier": "T1",
+    "stage": "live",
+    "scores": [
+      7,
+      8,
+      8,
+      6,
+      5
+    ],
+    "proof": "https://apps.apple.com/us/app/widgy-widgets-home-lock-watch/id1524540481?version=27.1",
+    "publication": "2026-12-19T08:38:56+08:00",
+    "release": "2026-12-19T08:38:56+08:00",
+    "verified": true,
+    "score": 73
+  }
+]

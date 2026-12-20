@@ -21,6 +21,12 @@ NOISE = re.compile(
 )
 
 
+def cutoff(now=None):
+    now = (now or datetime.now(CN)).astimezone(CN)
+    end = now.replace(hour=8, minute=30, second=0, microsecond=0)
+    return end if now >= end else end - DAY
+
+
 def urlkey(url):
     u = urlsplit(url)
     if u.scheme not in ("http", "https") or not u.hostname:
@@ -142,6 +148,7 @@ def fetch(s):
                 url=key,
                 date=t.isoformat(),
                 source=a.get("source") or s["name"],
+                entry=s["id"],
                 tier=s.get("tier", "T2"),
             )
             rows.append((key, t.isoformat(), json.dumps(a, ensure_ascii=False)))
@@ -161,6 +168,10 @@ def inventory():
         ("wxpublic", "fetch"),
         ("bilipublic", "fetch"),
         ("public_player", "fetch"),
+        ("p0_creators", "fetch"),
+        ("p0_leads", "fetch"),
+        ("p0_social", "fetch"),
+        ("p0_projects", "fetch"),
     ]:
         m = importlib.import_module(mod)
         for name, url in m.SOURCES.items():
@@ -170,7 +181,8 @@ def inventory():
                     name=name,
                     reader=getattr(m, fn),
                     link=url,
-                    enabled=mod != "public_player",
+                    enabled=mod not in {"public_player", "p0_social", "p0_projects"}
+                    and not (mod == "p0_creators" and "youtube.com/" in url),
                 )
             )
     return sources, extra
@@ -186,6 +198,10 @@ def collect(db, mode):
             )
         }
         sources = [s for s in sources + extra if s["id"] in retry]
+    elif mode == "creators":
+        sources = [s for s in extra if s["id"].startswith("p0_creators-")]
+    elif mode == "p0":
+        sources = [s for s in extra if s["id"].startswith("p0_")]
     elif mode == "render":
         sources = [s for s in extra if s["id"].startswith("public_player-")]
     elif mode == "social":
@@ -204,7 +220,7 @@ def collect(db, mode):
             or now - stamp(last[s["id"]])
             > timedelta(minutes=50 if s.get("enabled") else 340)
         ]
-    with ThreadPoolExecutor(10) as pool:
+    with ThreadPoolExecutor(4 if mode == "p0" else 10) as pool:
         for s, (rows, err) in zip(sources, pool.map(fetch, sources)):
             with db:
                 db.execute(
@@ -231,12 +247,23 @@ def collect(db, mode):
     print(len(sources), "checked")
 
 
-WEIGHTS = {
-    "mobile": [2] * 5,
-    "handoff": [2, 3, 2, 2, 1],
-    "ai_task": [2, 3, 2, 2, 1],
-    "study": [2, 2, 3, 1, 2],
-}
+WEIGHTS = {k: [2, 4, 2, 1, 1] for k in ("mobile", "handoff", "ai_task", "study")}
+
+
+def check_source(a, data):
+    from focus import evidence
+
+    i = a.get("id")
+    if type(i) != int or i not in data["selected"]:
+        raise ValueError("不在当期复核候选")
+    r = data["items"][i]
+    if (
+        r.get("approx")
+        or urlkey(r["url"]) != urlkey(a["proof"])
+        or stamp(r["date"]) != stamp(a["publication"])
+        or a["quote"] not in evidence(r)
+    ):
+        raise ValueError("原文或精确日期不匹配")
 
 
 def score(a, end):
@@ -269,13 +296,25 @@ def score(a, end):
             raise ValueError("视频时间码或复核状态不符")
         if not a.get("scene") or not a.get("timecode"):
             raise ValueError("缺少演示时间和画面")
+    from focus import DIRECT, TASK
+
+    group = a.get("group")
+    quote = a.get("quote", "").strip()
+    if (
+        group not in ("S", "A", "B", "C")
+        or not 8 <= len(quote) <= 180
+        or not (DIRECT.search(quote) or TASK.search(quote))
+    ):
+        raise ValueError("缺少窗口或任务状态变化的原文")
     v = a["scores"]
     if (
         len(v) != 5
         or any(type(i) != int or not 0 <= i <= 10 for i in v)
         or min(v[0], v[2]) < 7
+        or v[1] < 8
+        or (group == "C" and v[1] > 8)
     ):
-        raise ValueError("动作或证据不足")
+        raise ValueError("动作、窗口相关性或证据不合格")
     result = min(
         sum(x * y for x, y in zip(v, WEIGHTS[a["kind"]])),
         {"live": 100, "preview": 80, "prototype": 78}[a["stage"]],
@@ -340,6 +379,24 @@ def prepare(db, end):
     return data
 
 
+def validated_items(items, data, end):
+    """Partial rejection must not discard separately verified entries."""
+    if not isinstance(items, list) or len(items) > 5:
+        raise ValueError("只接受最多五条的数组")
+    accepted = []
+    for pos, item in enumerate(items):
+        try:
+            score(item, end)
+            check_source(item, data)
+        except (KeyError, ValueError, TypeError, AttributeError, IndexError) as e:
+            print(f"第 {pos + 1} 条未通过校验 {e}", file=sys.stderr)
+        else:
+            accepted.append(item)
+    if items and not accepted:
+        raise ValueError("整批未通过，请逐条核验。不要将索引错误当作空稿")
+    return accepted
+
+
 def publish(db, end, items):
     day = str(end.date())
     data = json.loads((HOME / f"{day}.json").read_text())
@@ -347,12 +404,15 @@ def publish(db, end, items):
         raise ValueError("采集不可用")
     out = [
         f"# Interaction Hot 每日早报｜{day}",
-        f"北京时间 08:00 截稿 · 过去 24 小时 · {len(items)} 条精选",
+        f"北京时间 {end:%H:%M} 截稿 · 过去 24 小时 · {len(items)} 条精选",
     ]
     if not items:
-        out.append("本期未核实到符合条件的新交互。")
+        out.append("本期未核实到符合条件的新窗口或任务交互。")
+    if len(items) > 5:
+        raise ValueError("最多五条")
     for a in items:
         a["score"] = score(a, end)
+        check_source(a, data)
     with db:
         db.execute("begin immediate")
         if db.execute("select count(*) from events where day=?", (day,)).fetchone()[0]:
@@ -388,10 +448,13 @@ if __name__ == "__main__":
             collect(db, "retry")
         sys.exit(0)
     now = datetime.now(CN)
-    end = now.replace(hour=8, minute=0, second=0, microsecond=0)
-    if end > now:
-        end -= DAY
+    end = cutoff(now)
     if sys.argv[1] == "prepare":
         prepare(connect(), end)
     if sys.argv[1] == "publish":
-        publish(connect(), end, json.load(sys.stdin))
+        data = json.loads((HOME / f"{end.date()}.json").read_text())
+        accepted = validated_items(json.load(sys.stdin), data, end)
+        publish(connect(), end, accepted)
+        (HOME / f"{end.date()}-picks.json").write_text(
+            json.dumps(accepted, ensure_ascii=False, indent=2)
+        )

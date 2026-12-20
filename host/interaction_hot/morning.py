@@ -1,9 +1,10 @@
 """Prepare one Beijing edition for the local Orca Pi editor."""
 
 from run import (
+    DOC,
     CN,
     HOME,
-    DAY,
+    cutoff,
     collect,
     connect,
     datetime,
@@ -18,9 +19,7 @@ import json
 
 def main():
     now = datetime.now(CN)
-    end = now.replace(hour=8, minute=0, second=0, microsecond=0)
-    if end > now:
-        end -= DAY
+    end = cutoff(now)
     day = end.date()
     report = HOME / f"{day}.md"
     if report.exists():
@@ -39,16 +38,31 @@ def main():
     data = prepare(db, end)
     if not data["ok"]:
         raise RuntimeError("未取得有效信源")
+    from exa_free import supplement
+
+    print(supplement(end, HOME))
     review(day)
     data = json.loads((HOME / f"{day}.json").read_text())
-    titles = HOME / f"{day}-titles.txt"
-    titles.write_text(
-        "\n".join(
-            f"{i} {a['source']} {a['title']}" for i, a in enumerate(data["items"])
-        )
+    write_draft(data, HOME)
+
+
+def write_draft(data, home):
+    from focus import draft
+
+    day = data["end"][:10]
+    try:
+        rows = draft(data, DOC)
+    except Exception as exc:
+        print("草稿失败，按精简候选人工核验", type(exc).__name__)
+        rows = []
+    (home / f"{day}-draft.json").write_text(json.dumps(rows, ensure_ascii=False))
+    print(
+        day,
+        len(data["coarse"]),
+        len(data["selected"]),
+        len(rows),
+        data.get("screen_error", ""),
     )
-    print(titles)
-    print("请按编号查阅当期 JSON 的 items，索引从 0 开始。")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,29 @@
+{
+  "screen": {
+    "input": 3275,
+    "output": 31,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 3306,
+    "calls": 1,
+    "uncachedIO": 3306
+  },
+  "vision": {
+    "input": 5190,
+    "output": 134,
+    "cacheRead": 256,
+    "cacheWrite": 0,
+    "totalTokens": 5580,
+    "calls": 1,
+    "uncachedIO": 5324
+  },
+  "draft": {
+    "input": 2114,
+    "output": 4511,
+    "cacheRead": 256,
+    "cacheWrite": 0,
+    "totalTokens": 6881,
+    "calls": 1,
+    "uncachedIO": 6625
+  }
+}

@@ -92,9 +92,9 @@ if __name__ == "__main__":
     rows = fetch(NAME)
     print(len(rows), "dated articles", len({r["source"] for r in rows}), "names")
     cn = timezone(timedelta(hours=8))
-    end = datetime.now(cn).replace(hour=8, minute=0, second=0, microsecond=0)
-    if end > datetime.now(cn):
-        end -= timedelta(days=1)
+    from run import cutoff
+
+    end = cutoff()
     for row in rows:
         if end - timedelta(days=1) <= datetime.fromisoformat(row["date"]) < end:
             print(row["source"], row["title"], row["url"], inspect_original(row["url"]))
