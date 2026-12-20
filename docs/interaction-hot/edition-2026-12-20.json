@@ -1,0 +1,16 @@
+[
+  {
+    "key":"vesper-mac-two-way-audio-live","title":"看着 Mac 远程画面，直接把 iPhone 麦克风接过去",
+    "action":"Vesper 1.2 在远程画面的波形菜单里新增两个选择。选 Send Microphone，手机就成了 Mac 的输入设备。选 Two-Way Audio，还能听到回传声音。麦克风按钮可随时静音。Mac 端需先安装 Vesper Microphone。",
+    "insight":"试做一个悬浮窗，把「看画面」和「把声音送到哪台设备」分开控制。缩成小窗后仍显示收音目标，保留一键静音。测试用户能否在不展开窗口的情况下判断谁在收音并立即停掉。",
+    "basis":"Vesper 1.2 · App Store 版本说明","proof":"https://apps.apple.com/us/app/vesper-remote-for-mac/id6841392694",
+    "release":"2026-12-19T20:34:36Z","publication":"2026-12-19T20:34:36Z","verified":true,"tier":"T1","kind":"handoff","stage":"live","scores":[9,9,8,8,7]
+  },
+  {
+    "key":"omalauncher-home-transfer-packages-live","title":"迁移 Android 桌面时，把缺失的 Linux 应用一起补齐",
+    "action":"OmaLauncher 2.1 允许从设置里的 Backup 导出桌面、小组件、样式和设置，再在另一份安装中导入。导出时可附上 Linux 应用清单，导入后在 Packages 一次安装缺失项。发布说明没有提到恢复运行中的窗口或文档。",
+    "insight":"把这套做法用在换机后的分屏组合上。比如笔记应用还没装好，先打开左侧的阅读器，右侧保留笔记占位和安装入口。可比较这种设计与整组失效时，用户恢复阅读和摘录要点几次。",
+    "basis":"OmaLauncher 2.1 · 开发者发布记录","proof":"https://github.com/SimonSchubert/omalauncher/releases/tag/v2.1.0",
+    "release":"2026-12-19T23:44:14Z","publication":"2026-12-19T23:44:14Z","verified":true,"tier":"T1","kind":"mobile","stage":"live","scores":[8,8,8,8,6]
+  }
+]

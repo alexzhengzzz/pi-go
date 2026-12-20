@@ -1,0 +1,99 @@
+{
+  "https://www.uploadvr.com/metas-realistic-hologram-avatars-begin-rolling-out-on-meta-ray-ban-display-in-the-us/": {
+    "type": "handoff",
+    "cap": "verified",
+    "axes": [
+      [
+        9,
+        9,
+        9,
+        9,
+        8
+      ]
+    ],
+    "reason": "未核实本期内首次公开或新增交互。",
+    "verifiedNewInteraction": false
+  },
+  "https://www.tomsguide.com/phones/iphones/ios-27-3-just-gave-apple-photos-a-game-changing-siri-ai-upgrade-and-it-saves-hours-of-manual-sorting": {
+    "type": "ai_task",
+    "cap": "verified",
+    "axes": [
+      [
+        9,
+        9,
+        8,
+        9,
+        8
+      ],
+      [
+        9,
+        9,
+        8,
+        8,
+        8
+      ]
+    ],
+    "reason": "未核实本期内首次公开或新增交互。",
+    "verifiedNewInteraction": false
+  },
+  "https://www.macobserver.com/news/chatgpt-dot-adds-apple-watch-support-iphone-apps-and-a-mac-shortcut/": {
+    "type": "handoff",
+    "cap": "verified",
+    "axes": [
+      [
+        9,
+        9,
+        9,
+        9,
+        8
+      ]
+    ],
+    "reason": "未核实本期内首次公开或新增交互。",
+    "verifiedNewInteraction": false
+  },
+  "https://www.youtube.com/shorts/f-0TIp9mjLE": {
+    "type": "mobile",
+    "cap": "verified",
+    "axes": [
+      [
+        6,
+        6,
+        9,
+        6,
+        2
+      ]
+    ],
+    "reason": "未核实本期内首次公开或新增交互。",
+    "verifiedNewInteraction": false
+  },
+  "https://www.youtube.com/shorts/EwzbLgHGjj8": {
+    "type": "ai_task",
+    "cap": "vague",
+    "axes": [
+      [
+        6,
+        6,
+        4,
+        6,
+        8
+      ]
+    ],
+    "reason": "未核实本期内首次公开或新增交互。",
+    "verifiedNewInteraction": false
+  },
+  "https://www.youtube.com/watch?v=vk3qwOAOuSk": {
+    "type": "mobile",
+    "cap": "vague",
+    "axes": [
+      [
+        6,
+        6,
+        4,
+        6,
+        4
+      ]
+    ],
+    "reason": "未核实本期内首次公开或新增交互。",
+    "verifiedNewInteraction": false
+  }
+}

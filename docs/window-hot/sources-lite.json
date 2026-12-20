@@ -1,0 +1,764 @@
+{
+  "$comment": "Window Hot · 2026-12-19 UTC · AIHOT 785c432",
+  "sources": [
+    {
+      "id": "wh-androidnew",
+      "name": "Android Developers Blog",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://developer.android.com/blog/atom.xml",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "developer awards",
+            "developer program license",
+            "pricing and tax",
+            "apps of the year",
+            "deals",
+            "giveaway",
+            "best cases",
+            "sweepstakes",
+            "pre-order",
+            "preorder",
+            "trade-in",
+            "store awards",
+            "camera innovations",
+            "security update",
+            "할인",
+            "사전 판매"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "开发者"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-oneui",
+      "name": "Samsung · One UI",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.samsung.com/global/tag/one-ui/feed",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "developer awards",
+            "developer program license",
+            "pricing and tax",
+            "apps of the year",
+            "deals",
+            "giveaway",
+            "best cases",
+            "sweepstakes",
+            "pre-order",
+            "preorder",
+            "trade-in",
+            "store awards",
+            "camera innovations",
+            "security update",
+            "할인",
+            "사전 판매"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "开发者"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-samsungfold",
+      "name": "Samsung · 折叠交互",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.samsung.com/global/tag/foldable/feed",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "developer awards",
+            "developer program license",
+            "pricing and tax",
+            "apps of the year",
+            "deals",
+            "giveaway",
+            "best cases",
+            "sweepstakes",
+            "pre-order",
+            "preorder",
+            "trade-in",
+            "store awards",
+            "camera innovations",
+            "security update",
+            "할인",
+            "사전 판매"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "开发者"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-it2-news",
+      "name": "IT之家 · 小米澎湃 OS",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.ithome.com/tags/%E6%BE%8E%E6%B9%83%20OS/",
+        "itemSelector": "ul.bl li div.c",
+        "linkSelector": "a.title",
+        "titleSelector": "a.title",
+        "publishedAtRegex": "data-ot=\"([^\"]+)\"",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "publishedAtUtcOffset": "+08:00"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "国内系统"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-it3-news",
+      "name": "IT之家 · OPPO ColorOS 17",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.ithome.com/tags/ColorOS%2017/",
+        "itemSelector": "ul.bl li div.c",
+        "linkSelector": "a.title",
+        "titleSelector": "a.title",
+        "publishedAtRegex": "data-ot=\"([^\"]+)\"",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "publishedAtUtcOffset": "+08:00"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "国内系统"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-it4-news",
+      "name": "IT之家 · vivo OriginOS 7",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.ithome.com/tags/OriginOS%207/",
+        "itemSelector": "ul.bl li div.c",
+        "linkSelector": "a.title",
+        "titleSelector": "a.title",
+        "publishedAtRegex": "data-ot=\"([^\"]+)\"",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "publishedAtUtcOffset": "+08:00"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "国内系统"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-it25-news",
+      "name": "IT之家 · 荣耀 MagicOS",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.ithome.com/tags/MagicOS/",
+        "itemSelector": "ul.bl li div.c",
+        "linkSelector": "a.title",
+        "titleSelector": "a.title",
+        "publishedAtRegex": "data-ot=\"([^\"]+)\"",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "publishedAtUtcOffset": "+08:00"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "国内系统"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-it6-news",
+      "name": "IT之家 · HarmonyOS 7",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.ithome.com/tags/HarmonyOS%207/",
+        "itemSelector": "ul.bl li div.c",
+        "linkSelector": "a.title",
+        "titleSelector": "a.title",
+        "publishedAtRegex": "data-ot=\"([^\"]+)\"",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "publishedAtUtcOffset": "+08:00"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "国内系统"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-it18-news",
+      "name": "IT之家 · iPadOS 27",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.ithome.com/tags/iPadOS%2027/",
+        "itemSelector": "ul.bl li div.c",
+        "linkSelector": "a.title",
+        "titleSelector": "a.title",
+        "publishedAtRegex": "data-ot=\"([^\"]+)\"",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "publishedAtUtcOffset": "+08:00"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "国内系统"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-it1-news",
+      "name": "IT之家 · 折叠屏手机",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.ithome.com/tags/%E6%8A%98%E5%8F%A0%E5%B1%8F%E6%89%8B%E6%9C%BA/",
+        "itemSelector": "ul.bl li div.c",
+        "linkSelector": "a.title",
+        "titleSelector": "a.title",
+        "publishedAtRegex": "data-ot=\"([^\"]+)\"",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "publishedAtUtcOffset": "+08:00"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "国内系统"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-samdex",
+      "name": "SamMobile · DeX",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.sammobile.com/tag/samsung-dex/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "全球产品"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-aadex",
+      "name": "Android Authority · DeX",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.androidauthority.com/tag/samsung-dex/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "全球产品"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-xda-dev",
+      "name": "XDA · Samsung DeX",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.xda-developers.com/feed/tag/samsung-dex/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "全球产品"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-smmultistar",
+      "name": "SamMobile · MultiStar",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.sammobile.com/tag/multistar/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "全球产品"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-apple27",
+      "name": "9to5Mac · iPadOS 27",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://9to5mac.com/guides/ipados-27/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "deal",
+            "price drop",
+            "discount",
+            "black friday",
+            "off today",
+            "camera",
+            "screen protector",
+            "battery",
+            "sale",
+            "specs",
+            "renders",
+            "leaked image",
+            "security patch",
+            "security update",
+            "oferta",
+            "desconto",
+            "barato",
+            "rebaja",
+            "ofertón",
+            "developer awards",
+            "developer program license",
+            "pricing and tax",
+            "apps of the year",
+            "deals",
+            "giveaway",
+            "best cases",
+            "sweepstakes",
+            "pre-order",
+            "preorder",
+            "trade-in",
+            "store awards",
+            "camera innovations",
+            "security update",
+            "할인",
+            "사전 판매"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "全球产品"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-macstoriesos",
+      "name": "MacStories · iPadOS",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.macstories.net/tag/ipados/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "developer awards",
+            "developer program license",
+            "pricing and tax",
+            "apps of the year",
+            "deals",
+            "giveaway",
+            "best cases",
+            "sweepstakes",
+            "pre-order",
+            "preorder",
+            "trade-in",
+            "store awards",
+            "camera innovations",
+            "security update",
+            "할인",
+            "사전 판매"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "全球产品"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-aaandr",
+      "name": "Android Authority · Android 17",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.androidauthority.com/tag/android-17/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "deal",
+            "price drop",
+            "discount",
+            "black friday",
+            "off today",
+            "camera",
+            "screen protector",
+            "battery",
+            "sale",
+            "specs",
+            "renders",
+            "leaked image",
+            "security patch",
+            "security update",
+            "oferta",
+            "desconto",
+            "barato",
+            "rebaja",
+            "ofertón",
+            "developer awards",
+            "developer program license",
+            "pricing and tax",
+            "apps of the year",
+            "deals",
+            "giveaway",
+            "best cases",
+            "sweepstakes",
+            "pre-order",
+            "preorder",
+            "trade-in",
+            "store awards",
+            "camera innovations",
+            "security update",
+            "할인",
+            "사전 판매"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "全球产品"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-afipados",
+      "name": "Apple 论坛 · iPadOS",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://developer.apple.com/forums/tags/rssFeed/ipados",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "hot_signal",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "社区反馈"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-afuikit",
+      "name": "Apple 论坛 · UIKit",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://developer.apple.com/forums/tags/rssFeed/uikit",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "hot_signal",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "社区反馈"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-afswiftui",
+      "name": "Apple 论坛 · SwiftUI",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://developer.apple.com/forums/tags/rssFeed/swiftui",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "hot_signal",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "社区反馈"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-reg25-topic",
+      "name": "MacStories · 多任务",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.macstories.net/tag/multitasking/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "developer awards",
+            "developer program license",
+            "pricing and tax",
+            "apps of the year",
+            "deals",
+            "giveaway",
+            "best cases",
+            "sweepstakes",
+            "pre-order",
+            "preorder",
+            "trade-in",
+            "store awards",
+            "camera innovations",
+            "security update",
+            "할인",
+            "사전 판매"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "区域与专题"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-reg8-topic",
+      "name": "TuttoAndroid 意大利 · DeX",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.tuttoandroid.net/tag/samsung-dex/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "区域与专题"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-samkor5",
+      "name": "Samsung 韩国 · 折叠",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.samsung.com/kr/tag/%ED%8F%B4%EB%8D%94%EB%B8%94/feed",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "developer awards",
+            "developer program license",
+            "pricing and tax",
+            "apps of the year",
+            "deals",
+            "giveaway",
+            "best cases",
+            "sweepstakes",
+            "pre-order",
+            "preorder",
+            "trade-in",
+            "store awards",
+            "camera innovations",
+            "security update",
+            "할인",
+            "사전 판매"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "区域与专题"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    }
+  ]
+}

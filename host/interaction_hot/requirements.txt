@@ -1,0 +1,6 @@
+feedparser==6.0.14
+requests>=2.32
+beautifulsoup4>=4.12
+python-dateutil>=2.9
+Pillow>=11
+playwright==1.66.1

@@ -1,0 +1,44 @@
+// Replay captured editorial annotations with the installed AIHOT modules, offline.
+import {readFileSync} from 'node:fs';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {eligible} from './freshness.mjs';
+import assert from 'node:assert/strict';
+const load=name=>JSON.parse(readFileSync(new URL(name,import.meta.url)));
+const fromAI=path=>import(pathToFileURL(resolve(process.argv[2],'packages/backend/src',path)));
+const {selectionThreshold,scoreNeedsSecondVote,scoresSelect,shownScore,ScoreSchema,SCORE_SYSTEM,STRUCTURE_SYSTEM}=await fromAI('editorial/analyze.ts');
+const {arrangeDaily}=await fromAI('reports/edition.ts');
+const {promptText}=await fromAI('editorial/prompts.ts');
+const sources=JSON.parse(readFileSync(resolve(process.argv[2],'industry/sources.json'))).sources;
+const input=load('candidates.json'),reviews=load('reviews.json');
+const weights=Object.fromEntries([...SCORE_SYSTEM.matchAll(/^(\w+) ((?:\d ){4}\d)$/gm)].map(([,k,v])=>[k,v.split(' ').map(Number)]));
+assert.equal(Object.keys(weights).length,4);
+for(const w of Object.values(weights)) assert.equal(w.reduce((a,b)=>a+b),10);
+for(const p of ['prefilter','understand','selection-value'])assert.match(promptText(p),/任务|窗口/);
+assert.match(STRUCTURE_SYSTEM,/折叠连续性/);
+const ceilings={noise:0,vague:45,rumor:55,prototype:78,preview:80,verified:100};
+const edition=process.argv[3]??'2026-12-20';
+const results=input.map(c=>{
+ const s=sources.find(x=>x.id===c.source);
+ const id=c.url;
+ const review=reviews[id];assert(s);
+ const row={source:c.source,url:c.url,date:c.date};
+ if(!s.enabled || s.participation_mode==='hot_signal')return {...row,status:'excluded'};
+ if(!review) return {...row,status:'filtered'};
+ if(!eligible(c,review,edition))return {...row,status:'unverified_or_old'};
+ assert(weights[review.type]);
+ const threshold=selectionThreshold(s);
+ assert(Number.isInteger(threshold));
+ const values=review.axes.map(a=>{
+  assert(a.length===5 && a.every(n=>Number.isInteger(n)&&n>=0&&n<=10));
+  const total=a.reduce((sum,n,i)=>sum+n*weights[review.type][i],0);
+  return ScoreSchema.parse({attentionScore:Math.min(total,ceilings[review.cap])}).attentionScore;
+ });
+ assert.equal(values.length,scoreNeedsSecondVote(values[0],threshold)?2:1);
+ const scores={values,threshold};
+ const status=!scoresSelect(scores)?'below':'daily';
+ return {...row,status,values,threshold,score:shownScore(scores),reason:review.reason};
+});
+const daily=results.filter(r=>r.status==='daily').sort((a,b)=>b.score-a.score);
+const {main,flashes}=arrangeDaily(daily.map(r=>({storyId:null,mentions:new Set(),sourceIds:new Set([r.source]),entry:{sourceId:r.source,sources:1,url:r.url},importance:r.score})));
+console.log(JSON.stringify({main:main.map(e=>e.entry.url),flashes:flashes.map(e=>e.entry.url),results},null,2));

@@ -1,0 +1,19 @@
+{
+  "main": [],
+  "flashes": [],
+  "results": [
+    {
+      "source": "wh-aabeta",
+      "url": "https://www.androidauthority.com/android-18-gamepad-mouse-cursor-controls-teardown-3748138/",
+      "date": "2026-12-18T11:22:55.000Z",
+      "status": "background",
+      "values": [
+        79,
+        76
+      ],
+      "threshold": 76,
+      "score": 77,
+      "reason": "有界面和操作说明，正式开放范围不明。"
+    }
+  ]
+}

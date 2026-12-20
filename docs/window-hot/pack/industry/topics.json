@@ -1,0 +1,14 @@
+{
+  "groups":[
+    {"key":"company","name":"平台","blurb":"区分开源平台、厂商与系统分支"},
+    {"key":"field","name":"窗口方向","blurb":"按窗口行为跟踪进展"},
+    {"key":"genre","name":"材料类型","blurb":"区分产品、工程与研究"}
+  ],
+  "topics":[
+    {"slug":"openharmony","name":"OpenHarmony","group":"company","entityId":"openharmony","definition":"窗口管理、场景与显示管理。"},
+    {"slug":"fold","name":"折叠与跨屏","group":"field","tags":["折叠连续性","多屏","桌面模式"],"definition":"显示形态切换时的任务连续性。"},
+    {"slug":"tasks","name":"多任务","group":"field","tags":["分屏","自由窗口","画中画"],"definition":"多应用同时显示与交互。"},
+    {"slug":"motion","name":"转场与输入","group":"field","tags":["转场动画","焦点与输入","刷新与合成"],"definition":"转场过程中内容、焦点与输入的一致性。"},
+    {"slug":"innovation","name":"窗口新能力","group":"genre","tags":["机制变更","产品更新"],"definition":"新增交互和平台机制。"}
+  ]
+}

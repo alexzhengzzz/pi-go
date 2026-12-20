@@ -1,0 +1,4159 @@
+{
+  "$comment": "Window Hot · 2026-12-19 UTC · AIHOT 785c432",
+  "sources": [
+    {
+      "id": "wh-oc1-openharmony",
+      "name": "OpenHarmony · ArkTS 窗口 API",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.gitcode.com/api/v5/repos/openharmony/interface_sdk-js/commits?path=api/@ohos.window.d.ts",
+        "mode": "json_api",
+        "titlePaths": [
+          "commit.message"
+        ],
+        "summaryPaths": [
+          "commit.message"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "commit.committer.date",
+        "externalIdPath": "sha",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "Merge pull request #",
+            "Merge branch ",
+            "Align non-published projects",
+            "Align published libraries",
+            "Update API files for",
+            "Update dependencies",
+            "Reformat return docs",
+            "Correct usages of invalid doc tags",
+            "improve ut coverage",
+            "chore: update",
+            "删除示意图",
+            "日志超限整改"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 30,
+      "tags": [
+        "手机窗口",
+        "鸿蒙窗口"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-oc2-openharmony",
+      "name": "OpenHarmony · 画中画 API",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.gitcode.com/api/v5/repos/openharmony/interface_sdk-js/commits?path=api/@ohos.PiPWindow.d.ts",
+        "mode": "json_api",
+        "titlePaths": [
+          "commit.message"
+        ],
+        "summaryPaths": [
+          "commit.message"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "commit.committer.date",
+        "externalIdPath": "sha",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "Merge pull request #",
+            "Merge branch ",
+            "Align non-published projects",
+            "Align published libraries",
+            "Update API files for",
+            "Update dependencies",
+            "Reformat return docs",
+            "Correct usages of invalid doc tags",
+            "improve ut coverage",
+            "chore: update",
+            "删除示意图",
+            "日志超限整改"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 30,
+      "tags": [
+        "手机窗口",
+        "鸿蒙窗口"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-oc11-openharmony",
+      "name": "OpenHarmony · 显示设备 API",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.gitcode.com/api/v5/repos/openharmony/interface_sdk-js/commits?path=api/@ohos.display.d.ts",
+        "mode": "json_api",
+        "titlePaths": [
+          "commit.message"
+        ],
+        "summaryPaths": [
+          "commit.message"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "commit.committer.date",
+        "externalIdPath": "sha",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "Merge pull request #",
+            "Merge branch ",
+            "Align non-published projects",
+            "Align published libraries",
+            "Update API files for",
+            "Update dependencies",
+            "Reformat return docs",
+            "Correct usages of invalid doc tags",
+            "improve ut coverage",
+            "chore: update",
+            "删除示意图",
+            "日志超限整改"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 30,
+      "tags": [
+        "手机窗口",
+        "鸿蒙窗口"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-oc0-openharmony",
+      "name": "OpenHarmony · 窗口开发指南",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.gitcode.com/api/v5/repos/openharmony/docs/commits?path=zh-cn/application-dev/windowmanager",
+        "mode": "json_api",
+        "titlePaths": [
+          "commit.message"
+        ],
+        "summaryPaths": [
+          "commit.message"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "commit.committer.date",
+        "externalIdPath": "sha",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "Merge pull request #",
+            "Merge branch ",
+            "Align non-published projects",
+            "Align published libraries",
+            "Update API files for",
+            "Update dependencies",
+            "Reformat return docs",
+            "Correct usages of invalid doc tags",
+            "improve ut coverage",
+            "chore: update",
+            "删除示意图",
+            "日志超限整改"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 30,
+      "tags": [
+        "手机窗口",
+        "鸿蒙窗口"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-oc5-openharmony",
+      "name": "OpenHarmony · WindowScene",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.gitcode.com/api/v5/repos/openharmony/window_window_manager/commits?path=window_scene",
+        "mode": "json_api",
+        "titlePaths": [
+          "commit.message"
+        ],
+        "summaryPaths": [
+          "commit.message"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "commit.committer.date",
+        "externalIdPath": "sha",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "Merge pull request #",
+            "Merge branch ",
+            "Align non-published projects",
+            "Align published libraries",
+            "Update API files for",
+            "Update dependencies",
+            "Reformat return docs",
+            "Correct usages of invalid doc tags",
+            "improve ut coverage",
+            "chore: update",
+            "删除示意图",
+            "日志超限整改"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 30,
+      "tags": [
+        "手机窗口",
+        "鸿蒙窗口"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-oc6-openharmony",
+      "name": "OpenHarmony · 显示管理 dm",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.gitcode.com/api/v5/repos/openharmony/window_window_manager/commits?path=dm",
+        "mode": "json_api",
+        "titlePaths": [
+          "commit.message"
+        ],
+        "summaryPaths": [
+          "commit.message"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "commit.committer.date",
+        "externalIdPath": "sha",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "Merge pull request #",
+            "Merge branch ",
+            "Align non-published projects",
+            "Align published libraries",
+            "Update API files for",
+            "Update dependencies",
+            "Reformat return docs",
+            "Correct usages of invalid doc tags",
+            "improve ut coverage",
+            "chore: update",
+            "删除示意图",
+            "日志超限整改"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 30,
+      "tags": [
+        "手机窗口",
+        "鸿蒙窗口"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-oc7-openharmony",
+      "name": "OpenHarmony · 客户端 wm",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.gitcode.com/api/v5/repos/openharmony/window_window_manager/commits?path=wm",
+        "mode": "json_api",
+        "titlePaths": [
+          "commit.message"
+        ],
+        "summaryPaths": [
+          "commit.message"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "commit.committer.date",
+        "externalIdPath": "sha",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "Merge pull request #",
+            "Merge branch ",
+            "Align non-published projects",
+            "Align published libraries",
+            "Update API files for",
+            "Update dependencies",
+            "Reformat return docs",
+            "Correct usages of invalid doc tags",
+            "improve ut coverage",
+            "chore: update",
+            "删除示意图",
+            "日志超限整改"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 30,
+      "tags": [
+        "手机窗口",
+        "鸿蒙窗口"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-oc9-openharmony",
+      "name": "OpenHarmony · 窗口接口定义",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.gitcode.com/api/v5/repos/openharmony/window_window_manager/commits?path=interfaces",
+        "mode": "json_api",
+        "titlePaths": [
+          "commit.message"
+        ],
+        "summaryPaths": [
+          "commit.message"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "commit.committer.date",
+        "externalIdPath": "sha",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "Merge pull request #",
+            "Merge branch ",
+            "Align non-published projects",
+            "Align published libraries",
+            "Update API files for",
+            "Update dependencies",
+            "Reformat return docs",
+            "Correct usages of invalid doc tags",
+            "improve ut coverage",
+            "chore: update",
+            "删除示意图",
+            "日志超限整改"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 30,
+      "tags": [
+        "手机窗口",
+        "鸿蒙窗口"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-oc4-openharmony",
+      "name": "ArkUI · Overlay 浮层",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.gitcode.com/api/v5/repos/openharmony/arkui_ace_engine/commits?path=frameworks/core/components_ng/pattern/overlay",
+        "mode": "json_api",
+        "titlePaths": [
+          "commit.message"
+        ],
+        "summaryPaths": [
+          "commit.message"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "commit.committer.date",
+        "externalIdPath": "sha",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "Merge pull request #",
+            "Merge branch ",
+            "Align non-published projects",
+            "Align published libraries",
+            "Update API files for",
+            "Update dependencies",
+            "Reformat return docs",
+            "Correct usages of invalid doc tags",
+            "improve ut coverage",
+            "chore: update",
+            "删除示意图",
+            "日志超限整改"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 30,
+      "tags": [
+        "手机窗口",
+        "鸿蒙窗口"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-oc13-openharmony",
+      "name": "OpenHarmony · 输入窗口路由",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.gitcode.com/api/v5/repos/openharmony/multimodalinput_input/commits?path=service/window_manager",
+        "mode": "json_api",
+        "titlePaths": [
+          "commit.message"
+        ],
+        "summaryPaths": [
+          "commit.message"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "commit.committer.date",
+        "externalIdPath": "sha",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "Merge pull request #",
+            "Merge branch ",
+            "Align non-published projects",
+            "Align published libraries",
+            "Update API files for",
+            "Update dependencies",
+            "Reformat return docs",
+            "Correct usages of invalid doc tags",
+            "improve ut coverage",
+            "chore: update",
+            "删除示意图",
+            "日志超限整改"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 30,
+      "tags": [
+        "手机窗口",
+        "鸿蒙窗口"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-ohsceneboard",
+      "name": "OpenHarmony · SceneBoard",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.gitcode.com/api/v5/repos/openharmony/window_scene_board/commits",
+        "mode": "json_api",
+        "titlePaths": [
+          "commit.message"
+        ],
+        "summaryPaths": [
+          "commit.message"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "commit.committer.date",
+        "externalIdPath": "sha",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "Merge pull request #",
+            "Merge branch ",
+            "Align non-published projects",
+            "Align published libraries",
+            "Update API files for",
+            "Update dependencies",
+            "Reformat return docs",
+            "Correct usages of invalid doc tags",
+            "improve ut coverage",
+            "chore: update",
+            "删除示意图",
+            "日志超限整改"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 30,
+      "tags": [
+        "手机窗口",
+        "鸿蒙窗口"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-oc14-openharmony",
+      "name": "ArkUI · WindowScene 组件",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.gitcode.com/api/v5/repos/openharmony/arkui_ace_engine/commits?path=frameworks/core/components_ng/pattern/window_scene",
+        "mode": "json_api",
+        "titlePaths": [
+          "commit.message"
+        ],
+        "summaryPaths": [
+          "commit.message"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "commit.committer.date",
+        "externalIdPath": "sha",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "Merge pull request #",
+            "Merge branch ",
+            "Align non-published projects",
+            "Align published libraries",
+            "Update API files for",
+            "Update dependencies",
+            "Reformat return docs",
+            "Correct usages of invalid doc tags",
+            "improve ut coverage",
+            "chore: update",
+            "删除示意图",
+            "日志超限整改"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 30,
+      "tags": [
+        "手机窗口",
+        "鸿蒙窗口"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-oc15-openharmony",
+      "name": "OpenHarmony · Window 类文档",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.gitcode.com/api/v5/repos/openharmony/docs/commits?path=zh-cn/application-dev/reference/apis-arkui/arkts-apis-window-Window.md",
+        "mode": "json_api",
+        "titlePaths": [
+          "commit.message"
+        ],
+        "summaryPaths": [
+          "commit.message"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "commit.committer.date",
+        "externalIdPath": "sha",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "Merge pull request #",
+            "Merge branch ",
+            "Align non-published projects",
+            "Align published libraries",
+            "Update API files for",
+            "Update dependencies",
+            "Reformat return docs",
+            "Correct usages of invalid doc tags",
+            "improve ut coverage",
+            "chore: update",
+            "删除示意图",
+            "日志超限整改"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 30,
+      "tags": [
+        "手机窗口",
+        "鸿蒙窗口"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-oc8-openharmony",
+      "name": "OpenHarmony · 传统 wmserver",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.gitcode.com/api/v5/repos/openharmony/window_window_manager/commits?path=wmserver",
+        "mode": "json_api",
+        "titlePaths": [
+          "commit.message"
+        ],
+        "summaryPaths": [
+          "commit.message"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "commit.committer.date",
+        "externalIdPath": "sha",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "Merge pull request #",
+            "Merge branch ",
+            "Align non-published projects",
+            "Align published libraries",
+            "Update API files for",
+            "Update dependencies",
+            "Reformat return docs",
+            "Correct usages of invalid doc tags",
+            "improve ut coverage",
+            "chore: update",
+            "删除示意图",
+            "日志超限整改"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 30,
+      "tags": [
+        "手机窗口",
+        "鸿蒙窗口"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-oc3-openharmony",
+      "name": "OpenHarmony · RenderService",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.gitcode.com/api/v5/repos/openharmony/graphic_graphic_2d/commits?path=rosen/modules/render_service",
+        "mode": "json_api",
+        "titlePaths": [
+          "commit.message"
+        ],
+        "summaryPaths": [
+          "commit.message"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "commit.committer.date",
+        "externalIdPath": "sha",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "Merge pull request #",
+            "Merge branch ",
+            "Align non-published projects",
+            "Align published libraries",
+            "Update API files for",
+            "Update dependencies",
+            "Reformat return docs",
+            "Correct usages of invalid doc tags",
+            "improve ut coverage",
+            "chore: update",
+            "删除示意图",
+            "日志超限整改"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 30,
+      "tags": [
+        "手机窗口",
+        "鸿蒙窗口"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-ohpr",
+      "name": "OpenHarmony · 窗口合并请求",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.gitcode.com/api/v5/repos/openharmony/window_window_manager/pulls?state=merged",
+        "mode": "json_api",
+        "titlePaths": [
+          "title"
+        ],
+        "summaryPaths": [
+          "body"
+        ],
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "merged_at",
+        "externalIdPath": "number",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "鸿蒙窗口"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-ohissue",
+      "name": "OpenHarmony · 窗口问题反馈",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.gitcode.com/api/v5/repos/openharmony/window_window_manager/issues?state=all",
+        "mode": "json_api",
+        "titlePaths": [
+          "title"
+        ],
+        "summaryPaths": [
+          "body"
+        ],
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "created_at",
+        "externalIdPath": "number",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T2",
+      "participation_mode": "hot_signal",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "鸿蒙窗口"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-axcore",
+      "name": "AndroidX · WindowManager 实现",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.github.com/repos/androidx/androidx/commits?path=window/window/src/main/java/androidx/window",
+        "mode": "json_api",
+        "titlePaths": [
+          "commit.message"
+        ],
+        "summaryPaths": [
+          "commit.message"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "commit.committer.date",
+        "externalIdPath": "sha",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "Merge pull request #",
+            "Merge branch ",
+            "Align non-published projects",
+            "Align published libraries",
+            "Update API files for",
+            "Update dependencies",
+            "Reformat return docs",
+            "Correct usages of invalid doc tags",
+            "improve ut coverage",
+            "chore: update",
+            "删除示意图",
+            "日志超限整改"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "Android 框架"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-axapi",
+      "name": "AndroidX · Window API 签名",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.github.com/repos/androidx/androidx/commits?path=window/window/api",
+        "mode": "json_api",
+        "titlePaths": [
+          "commit.message"
+        ],
+        "summaryPaths": [
+          "commit.message"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "commit.committer.date",
+        "externalIdPath": "sha",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "Merge pull request #",
+            "Merge branch ",
+            "Align non-published projects",
+            "Align published libraries",
+            "Update API files for",
+            "Update dependencies",
+            "Reformat return docs",
+            "Correct usages of invalid doc tags",
+            "improve ut coverage",
+            "chore: update",
+            "删除示意图",
+            "日志超限整改"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "Android 框架"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-axcompose",
+      "name": "Compose UI · Android 窗口",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.github.com/repos/androidx/androidx/commits?path=compose/ui/ui/src/androidMain/kotlin/androidx/compose/ui/window",
+        "mode": "json_api",
+        "titlePaths": [
+          "commit.message"
+        ],
+        "summaryPaths": [
+          "commit.message"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "commit.committer.date",
+        "externalIdPath": "sha",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "Merge pull request #",
+            "Merge branch ",
+            "Align non-published projects",
+            "Align published libraries",
+            "Update API files for",
+            "Update dependencies",
+            "Reformat return docs",
+            "Correct usages of invalid doc tags",
+            "improve ut coverage",
+            "chore: update",
+            "删除示意图",
+            "日志超限整改"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "Android 框架"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-axlayout",
+      "name": "Material 3 · 自适应布局",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.github.com/repos/androidx/androidx/commits?path=compose/material3/adaptive/adaptive-layout",
+        "mode": "json_api",
+        "titlePaths": [
+          "commit.message"
+        ],
+        "summaryPaths": [
+          "commit.message"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "commit.committer.date",
+        "externalIdPath": "sha",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "Merge pull request #",
+            "Merge branch ",
+            "Align non-published projects",
+            "Align published libraries",
+            "Update API files for",
+            "Update dependencies",
+            "Reformat return docs",
+            "Correct usages of invalid doc tags",
+            "improve ut coverage",
+            "chore: update",
+            "删除示意图",
+            "日志超限整改"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "Android 框架"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-axinsets",
+      "name": "AndroidX · WindowInsetsCompat",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.github.com/repos/androidx/androidx/commits?path=core/core/src/main/java/androidx/core/view/WindowInsetsCompat.java",
+        "mode": "json_api",
+        "titlePaths": [
+          "commit.message"
+        ],
+        "summaryPaths": [
+          "commit.message"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "commit.committer.date",
+        "externalIdPath": "sha",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "Merge pull request #",
+            "Merge branch ",
+            "Align non-published projects",
+            "Align published libraries",
+            "Update API files for",
+            "Update dependencies",
+            "Reformat return docs",
+            "Correct usages of invalid doc tags",
+            "improve ut coverage",
+            "chore: update",
+            "删除示意图",
+            "日志超限整改"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "Android 框架"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-axsamples",
+      "name": "Android · 自适应示例",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.github.com/repos/android/adaptive-apps-samples/commits",
+        "mode": "json_api",
+        "titlePaths": [
+          "commit.message"
+        ],
+        "summaryPaths": [
+          "commit.message"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "commit.committer.date",
+        "externalIdPath": "sha",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "Merge pull request #",
+            "Merge branch ",
+            "Align non-published projects",
+            "Align published libraries",
+            "Update API files for",
+            "Update dependencies",
+            "Reformat return docs",
+            "Correct usages of invalid doc tags",
+            "improve ut coverage",
+            "chore: update",
+            "删除示意图",
+            "日志超限整改"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "Android 框架"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-loswm",
+      "name": "LineageOS · WindowManager",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.github.com/repos/LineageOS/android_frameworks_base/commits?path=services/core/java/com/android/server/wm",
+        "mode": "json_api",
+        "titlePaths": [
+          "commit.message"
+        ],
+        "summaryPaths": [
+          "commit.message"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "commit.committer.date",
+        "externalIdPath": "sha",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "Merge pull request #",
+            "Merge branch ",
+            "Align non-published projects",
+            "Align published libraries",
+            "Update API files for",
+            "Update dependencies",
+            "Reformat return docs",
+            "Correct usages of invalid doc tags",
+            "improve ut coverage",
+            "chore: update",
+            "删除示意图",
+            "日志超限整改"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "Android 框架"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-gosshell",
+      "name": "GrapheneOS · WM Shell",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.github.com/repos/GrapheneOS/platform_frameworks_base/commits?path=libs/WindowManager/Shell",
+        "mode": "json_api",
+        "titlePaths": [
+          "commit.message"
+        ],
+        "summaryPaths": [
+          "commit.message"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "commit.committer.date",
+        "externalIdPath": "sha",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "Merge pull request #",
+            "Merge branch ",
+            "Align non-published projects",
+            "Align published libraries",
+            "Update API files for",
+            "Update dependencies",
+            "Reformat return docs",
+            "Correct usages of invalid doc tags",
+            "improve ut coverage",
+            "chore: update",
+            "删除示意图",
+            "日志超限整改"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "Android 框架"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-goswm",
+      "name": "GrapheneOS · WindowManager",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.github.com/repos/GrapheneOS/platform_frameworks_base/commits?path=services/core/java/com/android/server/wm",
+        "mode": "json_api",
+        "titlePaths": [
+          "commit.message"
+        ],
+        "summaryPaths": [
+          "commit.message"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "commit.committer.date",
+        "externalIdPath": "sha",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "Merge pull request #",
+            "Merge branch ",
+            "Align non-published projects",
+            "Align published libraries",
+            "Update API files for",
+            "Update dependencies",
+            "Reformat return docs",
+            "Correct usages of invalid doc tags",
+            "improve ut coverage",
+            "chore: update",
+            "删除示意图",
+            "日志超限整改"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "Android 框架"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-losshell",
+      "name": "LineageOS · WM Shell",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.github.com/repos/LineageOS/android_frameworks_base/commits?path=libs/WindowManager/Shell",
+        "mode": "json_api",
+        "titlePaths": [
+          "commit.message"
+        ],
+        "summaryPaths": [
+          "commit.message"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "commit.committer.date",
+        "externalIdPath": "sha",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "Merge pull request #",
+            "Merge branch ",
+            "Align non-published projects",
+            "Align published libraries",
+            "Update API files for",
+            "Update dependencies",
+            "Reformat return docs",
+            "Correct usages of invalid doc tags",
+            "improve ut coverage",
+            "chore: update",
+            "删除示意图",
+            "日志超限整改"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "Android 框架"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-gosui",
+      "name": "GrapheneOS · SystemUI 窗口集成",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.github.com/repos/GrapheneOS/platform_frameworks_base/commits?path=packages/SystemUI/src/com/android/systemui/wmshell",
+        "mode": "json_api",
+        "titlePaths": [
+          "commit.message"
+        ],
+        "summaryPaths": [
+          "commit.message"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "commit.committer.date",
+        "externalIdPath": "sha",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "Merge pull request #",
+            "Merge branch ",
+            "Align non-published projects",
+            "Align published libraries",
+            "Update API files for",
+            "Update dependencies",
+            "Reformat return docs",
+            "Correct usages of invalid doc tags",
+            "improve ut coverage",
+            "chore: update",
+            "删除示意图",
+            "日志超限整改"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "Android 框架"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-losinput",
+      "name": "LineageOS · InputFlinger",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.github.com/repos/LineageOS/android_frameworks_native/commits?path=services/inputflinger",
+        "mode": "json_api",
+        "titlePaths": [
+          "commit.message"
+        ],
+        "summaryPaths": [
+          "commit.message"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "commit.committer.date",
+        "externalIdPath": "sha",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "Merge pull request #",
+            "Merge branch ",
+            "Align non-published projects",
+            "Align published libraries",
+            "Update API files for",
+            "Update dependencies",
+            "Reformat return docs",
+            "Correct usages of invalid doc tags",
+            "improve ut coverage",
+            "chore: update",
+            "删除示意图",
+            "日志超限整改"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "Android 框架"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-gosflinger",
+      "name": "GrapheneOS · SurfaceFlinger",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.github.com/repos/GrapheneOS/platform_frameworks_native/commits?path=services/surfaceflinger",
+        "mode": "json_api",
+        "titlePaths": [
+          "commit.message"
+        ],
+        "summaryPaths": [
+          "commit.message"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "commit.committer.date",
+        "externalIdPath": "sha",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "Merge pull request #",
+            "Merge branch ",
+            "Align non-published projects",
+            "Align published libraries",
+            "Update API files for",
+            "Update dependencies",
+            "Reformat return docs",
+            "Correct usages of invalid doc tags",
+            "improve ut coverage",
+            "chore: update",
+            "删除示意图",
+            "日志超限整改"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "Android 框架"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-androidnew",
+      "name": "Android Developers Blog",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://developer.android.com/blog/atom.xml",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "developer awards",
+            "developer program license",
+            "pricing and tax",
+            "apps of the year",
+            "deals",
+            "giveaway",
+            "best cases",
+            "sweepstakes",
+            "pre-order",
+            "preorder",
+            "trade-in",
+            "store awards",
+            "camera innovations",
+            "security update",
+            "할인",
+            "사전 판매"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "开发者"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-largescreens",
+      "name": "Android Developers · 大屏",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://android-developers.googleblog.com/feeds/posts/default/-/Large%20Screens",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "开发者"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-googleandroid",
+      "name": "Google · Android 产品更新",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://blog.google/products/android/rss/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "developer awards",
+            "developer program license",
+            "pricing and tax",
+            "apps of the year",
+            "deals",
+            "giveaway",
+            "best cases",
+            "sweepstakes",
+            "pre-order",
+            "preorder",
+            "trade-in",
+            "store awards",
+            "camera innovations",
+            "security update",
+            "할인",
+            "사전 판매"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "开发者"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-oneui",
+      "name": "Samsung · One UI",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.samsung.com/global/tag/one-ui/feed",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "developer awards",
+            "developer program license",
+            "pricing and tax",
+            "apps of the year",
+            "deals",
+            "giveaway",
+            "best cases",
+            "sweepstakes",
+            "pre-order",
+            "preorder",
+            "trade-in",
+            "store awards",
+            "camera innovations",
+            "security update",
+            "할인",
+            "사전 판매"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "开发者"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-samsungfold",
+      "name": "Samsung · 折叠交互",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.samsung.com/global/tag/foldable/feed",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "developer awards",
+            "developer program license",
+            "pricing and tax",
+            "apps of the year",
+            "deals",
+            "giveaway",
+            "best cases",
+            "sweepstakes",
+            "pre-order",
+            "preorder",
+            "trade-in",
+            "store awards",
+            "camera innovations",
+            "security update",
+            "할인",
+            "사전 판매"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "开发者"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-appledev",
+      "name": "Apple Developer News",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://developer.apple.com/news/rss/news.rss",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "developer awards",
+            "developer program license",
+            "pricing and tax",
+            "apps of the year",
+            "deals",
+            "giveaway",
+            "best cases",
+            "sweepstakes",
+            "pre-order",
+            "preorder",
+            "trade-in",
+            "store awards",
+            "camera innovations",
+            "security update",
+            "할인",
+            "사전 판매"
+          ]
+        },
+        "denyUrlPrefixes": [
+          "https://developer.apple.com/news/releases/"
+        ]
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "开发者"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-iosscene",
+      "name": "Flutter · iOS 场景代理",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.github.com/repos/flutter/flutter/commits?path=engine/src/flutter/shell/platform/darwin/ios/framework/Source/FlutterSceneDelegate.mm",
+        "mode": "json_api",
+        "titlePaths": [
+          "commit.message"
+        ],
+        "summaryPaths": [
+          "commit.message"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "commit.committer.date",
+        "externalIdPath": "sha",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "Merge pull request #",
+            "Merge branch ",
+            "Align non-published projects",
+            "Align published libraries",
+            "Update API files for",
+            "Update dependencies",
+            "Reformat return docs",
+            "Correct usages of invalid doc tags",
+            "improve ut coverage",
+            "chore: update",
+            "删除示意图",
+            "日志超限整改"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "开发者"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-androidjetpack",
+      "name": "Android Developers · Jetpack",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://android-developers.googleblog.com/feeds/posts/default/-/Jetpack",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "developer awards",
+            "developer program license",
+            "pricing and tax",
+            "apps of the year",
+            "deals",
+            "giveaway",
+            "best cases",
+            "sweepstakes",
+            "pre-order",
+            "preorder",
+            "trade-in",
+            "store awards",
+            "camera innovations",
+            "security update",
+            "할인",
+            "사전 판매"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "开发者"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-reactnative",
+      "name": "React Native Blog",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://reactnative.dev/blog/rss.xml",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "developer awards",
+            "developer program license",
+            "pricing and tax",
+            "apps of the year",
+            "deals",
+            "giveaway",
+            "best cases",
+            "sweepstakes",
+            "pre-order",
+            "preorder",
+            "trade-in",
+            "store awards",
+            "camera innovations",
+            "security update",
+            "할인",
+            "사전 판매"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "开发者"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-samdev",
+      "name": "Samsung Developers Blog",
+      "kind": "web_list",
+      "config": {
+        "url": "https://developer.samsung.com/blog/en",
+        "itemSelector": "a.blog-card",
+        "titleSelector": "h3",
+        "publishedAtSelector": ".mobile-date",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "publishedAtUtcOffset": "+00:00"
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "开发者"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-webkit",
+      "name": "WebKit Blog",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://webkit.org/blog/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "开发者"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-phosh",
+      "name": "Phosh 移动桌面开发动态",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://phosh.mobi/posts/index.xml",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "开发者"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-swiftby",
+      "name": "Swift with Majid",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://swiftwithmajid.com/feed.xml",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "developer awards",
+            "developer program license",
+            "pricing and tax",
+            "apps of the year",
+            "deals",
+            "giveaway",
+            "best cases",
+            "sweepstakes",
+            "pre-order",
+            "preorder",
+            "trade-in",
+            "store awards",
+            "camera innovations",
+            "security update",
+            "할인",
+            "사전 판매"
+          ]
+        }
+      },
+      "tier": "T1_5",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "开发者"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-androidfaithful",
+      "name": "Android Faithful",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.androidfaithful.com/rss/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "开发者"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-rellos-freeform",
+      "name": "LOSFreeform 发布",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.github.com/repos/baipinaaa/los-freeform/releases",
+        "mode": "json_api",
+        "titlePaths": [
+          "name",
+          "tag_name"
+        ],
+        "summaryPaths": [
+          "body"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "published_at",
+        "externalIdPath": "tag_name",
+        "requireBoolean": {
+          "path": "prerelease",
+          "equals": false
+        },
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "窗口工具"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-relandroid-workspace-manager",
+      "name": "Android Workspace Manager 发布",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.github.com/repos/LuterGS/android-workspace-manager/releases",
+        "mode": "json_api",
+        "titlePaths": [
+          "name",
+          "tag_name"
+        ],
+        "summaryPaths": [
+          "body"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "published_at",
+        "externalIdPath": "tag_name",
+        "requireBoolean": {
+          "path": "prerelease",
+          "equals": false
+        },
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "窗口工具"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-relfreeformshell",
+      "name": "FreeformShell 发布",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.github.com/repos/bravoyush/FreeformShell/releases",
+        "mode": "json_api",
+        "titlePaths": [
+          "name",
+          "tag_name"
+        ],
+        "summaryPaths": [
+          "body"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "published_at",
+        "externalIdPath": "tag_name",
+        "requireBoolean": {
+          "path": "prerelease",
+          "equals": false
+        },
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "窗口工具"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-relscrcpy",
+      "name": "scrcpy 投屏发布",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.github.com/repos/Genymobile/scrcpy/releases",
+        "mode": "json_api",
+        "titlePaths": [
+          "name",
+          "tag_name"
+        ],
+        "summaryPaths": [
+          "body"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "published_at",
+        "externalIdPath": "tag_name",
+        "requireBoolean": {
+          "path": "prerelease",
+          "equals": false
+        },
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "窗口工具"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-relwaydroid",
+      "name": "Waydroid 发布",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.github.com/repos/waydroid/waydroid/releases",
+        "mode": "json_api",
+        "titlePaths": [
+          "name",
+          "tag_name"
+        ],
+        "summaryPaths": [
+          "body"
+        ],
+        "summaryIsBody": true,
+        "urlTemplate": "{raw:html_url}",
+        "publishedAtPath": "published_at",
+        "externalIdPath": "tag_name",
+        "requireBoolean": {
+          "path": "prerelease",
+          "equals": false
+        },
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "窗口工具"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-it2-news",
+      "name": "IT之家 · 小米澎湃 OS",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.ithome.com/tags/%E6%BE%8E%E6%B9%83%20OS/",
+        "itemSelector": "ul.bl li div.c",
+        "linkSelector": "a.title",
+        "titleSelector": "a.title",
+        "publishedAtRegex": "data-ot=\"([^\"]+)\"",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "publishedAtUtcOffset": "+08:00"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "国内系统"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-it3-news",
+      "name": "IT之家 · OPPO ColorOS 17",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.ithome.com/tags/ColorOS%2017/",
+        "itemSelector": "ul.bl li div.c",
+        "linkSelector": "a.title",
+        "titleSelector": "a.title",
+        "publishedAtRegex": "data-ot=\"([^\"]+)\"",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "publishedAtUtcOffset": "+08:00"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "国内系统"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-it4-news",
+      "name": "IT之家 · vivo OriginOS 7",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.ithome.com/tags/OriginOS%207/",
+        "itemSelector": "ul.bl li div.c",
+        "linkSelector": "a.title",
+        "titleSelector": "a.title",
+        "publishedAtRegex": "data-ot=\"([^\"]+)\"",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "publishedAtUtcOffset": "+08:00"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "国内系统"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-it25-news",
+      "name": "IT之家 · 荣耀 MagicOS",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.ithome.com/tags/MagicOS/",
+        "itemSelector": "ul.bl li div.c",
+        "linkSelector": "a.title",
+        "titleSelector": "a.title",
+        "publishedAtRegex": "data-ot=\"([^\"]+)\"",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "publishedAtUtcOffset": "+08:00"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "国内系统"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-it6-news",
+      "name": "IT之家 · HarmonyOS 7",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.ithome.com/tags/HarmonyOS%207/",
+        "itemSelector": "ul.bl li div.c",
+        "linkSelector": "a.title",
+        "titleSelector": "a.title",
+        "publishedAtRegex": "data-ot=\"([^\"]+)\"",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "publishedAtUtcOffset": "+08:00"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "国内系统"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-it18-news",
+      "name": "IT之家 · iPadOS 27",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.ithome.com/tags/iPadOS%2027/",
+        "itemSelector": "ul.bl li div.c",
+        "linkSelector": "a.title",
+        "titleSelector": "a.title",
+        "publishedAtRegex": "data-ot=\"([^\"]+)\"",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "publishedAtUtcOffset": "+08:00"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "国内系统"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-it1-news",
+      "name": "IT之家 · 折叠屏手机",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.ithome.com/tags/%E6%8A%98%E5%8F%A0%E5%B1%8F%E6%89%8B%E6%9C%BA/",
+        "itemSelector": "ul.bl li div.c",
+        "linkSelector": "a.title",
+        "titleSelector": "a.title",
+        "publishedAtRegex": "data-ot=\"([^\"]+)\"",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "publishedAtUtcOffset": "+08:00"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "国内系统"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-it38-news",
+      "name": "IT之家 · 鸿蒙新闻中心",
+      "kind": "web_list",
+      "config": {
+        "url": "https://hmos.ithome.com/harmonyosnews",
+        "itemSelector": "ul.bl li div.c",
+        "linkSelector": "a.title",
+        "titleSelector": "a.title",
+        "publishedAtRegex": "data-ot=\"([^\"]+)\"",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "publishedAtUtcOffset": "+08:00"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "国内系统"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-it9-news",
+      "name": "IT之家 · 三折叠",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.ithome.com/tags/%E4%B8%89%E6%8A%98%E5%8F%A0/",
+        "itemSelector": "ul.bl li div.c",
+        "linkSelector": "a.title",
+        "titleSelector": "a.title",
+        "publishedAtRegex": "data-ot=\"([^\"]+)\"",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "publishedAtUtcOffset": "+08:00"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "国内系统"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-it7-news",
+      "name": "IT之家 · One UI 9",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.ithome.com/tags/One%20UI%209/",
+        "itemSelector": "ul.bl li div.c",
+        "linkSelector": "a.title",
+        "titleSelector": "a.title",
+        "publishedAtRegex": "data-ot=\"([^\"]+)\"",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "publishedAtUtcOffset": "+08:00"
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "国内系统"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-honorcn",
+      "name": "荣耀中国新闻",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.honor.com/cn/news/archive/",
+        "itemSelector": ".news-info",
+        "titleSelector": "h3.news-title",
+        "publishedAtSelector": ".news-time.news-mob",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "publishedAtUtcOffset": "+08:00"
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "国内系统"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-vivonews",
+      "name": "vivo 中国新闻",
+      "kind": "web_list",
+      "config": {
+        "url": "https://www.vivo.com.cn/brand/news/list",
+        "itemSelector": ".content-list a.delay-list",
+        "titleSelector": "h4",
+        "publishedAtSelector": "em",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "publishedAtUtcOffset": "+08:00"
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "国内系统"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-huaweihmos",
+      "name": "Huawei Central · HarmonyOS",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.huaweicentral.com/tag/harmonyos/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "国内系统"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-color17",
+      "name": "Gizmochina · ColorOS 17",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.gizmochina.com/tag/coloros-17/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "国内系统"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-origin7",
+      "name": "Gizmochina · OriginOS 7",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.gizmochina.com/tag/originos-7/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "国内系统"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-magic11",
+      "name": "Gizmochina · MagicOS 11",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.gizmochina.com/tag/magicos-11/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "国内系统"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-hyper4",
+      "name": "Gizmochina · HyperOS 4",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.gizmochina.com/tag/hyperos-4/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "国内系统"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-samdex",
+      "name": "SamMobile · DeX",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.sammobile.com/tag/samsung-dex/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "全球产品"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-aadex",
+      "name": "Android Authority · DeX",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.androidauthority.com/tag/samsung-dex/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "全球产品"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-xda-dev",
+      "name": "XDA · Samsung DeX",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.xda-developers.com/feed/tag/samsung-dex/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "全球产品"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-smmultistar",
+      "name": "SamMobile · MultiStar",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.sammobile.com/tag/multistar/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "全球产品"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-apple27",
+      "name": "9to5Mac · iPadOS 27",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://9to5mac.com/guides/ipados-27/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "deal",
+            "price drop",
+            "discount",
+            "black friday",
+            "off today",
+            "camera",
+            "screen protector",
+            "battery",
+            "sale",
+            "specs",
+            "renders",
+            "leaked image",
+            "security patch",
+            "security update",
+            "oferta",
+            "desconto",
+            "barato",
+            "rebaja",
+            "ofertón",
+            "developer awards",
+            "developer program license",
+            "pricing and tax",
+            "apps of the year",
+            "deals",
+            "giveaway",
+            "best cases",
+            "sweepstakes",
+            "pre-order",
+            "preorder",
+            "trade-in",
+            "store awards",
+            "camera innovations",
+            "security update",
+            "할인",
+            "사전 판매"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "全球产品"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-macstoriesos",
+      "name": "MacStories · iPadOS",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.macstories.net/tag/ipados/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "developer awards",
+            "developer program license",
+            "pricing and tax",
+            "apps of the year",
+            "deals",
+            "giveaway",
+            "best cases",
+            "sweepstakes",
+            "pre-order",
+            "preorder",
+            "trade-in",
+            "store awards",
+            "camera innovations",
+            "security update",
+            "할인",
+            "사전 판매"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "全球产品"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-aaandr",
+      "name": "Android Authority · Android 17",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.androidauthority.com/tag/android-17/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "deal",
+            "price drop",
+            "discount",
+            "black friday",
+            "off today",
+            "camera",
+            "screen protector",
+            "battery",
+            "sale",
+            "specs",
+            "renders",
+            "leaked image",
+            "security patch",
+            "security update",
+            "oferta",
+            "desconto",
+            "barato",
+            "rebaja",
+            "ofertón",
+            "developer awards",
+            "developer program license",
+            "pricing and tax",
+            "apps of the year",
+            "deals",
+            "giveaway",
+            "best cases",
+            "sweepstakes",
+            "pre-order",
+            "preorder",
+            "trade-in",
+            "store awards",
+            "camera innovations",
+            "security update",
+            "할인",
+            "사전 판매"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "全球产品"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-aabeta",
+      "name": "Android Authority · Android 18",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.androidauthority.com/tag/android-18/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "deal",
+            "price drop",
+            "discount",
+            "black friday",
+            "off today",
+            "camera",
+            "screen protector",
+            "battery",
+            "sale",
+            "specs",
+            "renders",
+            "leaked image",
+            "security patch",
+            "security update",
+            "oferta",
+            "desconto",
+            "barato",
+            "rebaja",
+            "ofertón",
+            "developer awards",
+            "developer program license",
+            "pricing and tax",
+            "apps of the year",
+            "deals",
+            "giveaway",
+            "best cases",
+            "sweepstakes",
+            "pre-order",
+            "preorder",
+            "trade-in",
+            "store awards",
+            "camera innovations",
+            "security update",
+            "할인",
+            "사전 판매"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "全球产品"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-folduniverse",
+      "name": "Android Authority · 折叠手机",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.androidauthority.com/tag/foldable-phones/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "deal",
+            "price drop",
+            "discount",
+            "black friday",
+            "off today",
+            "camera",
+            "screen protector",
+            "battery",
+            "sale",
+            "specs",
+            "renders",
+            "leaked image",
+            "security patch",
+            "security update",
+            "oferta",
+            "desconto",
+            "barato",
+            "rebaja",
+            "ofertón",
+            "developer awards",
+            "developer program license",
+            "pricing and tax",
+            "apps of the year",
+            "deals",
+            "giveaway",
+            "best cases",
+            "sweepstakes",
+            "pre-order",
+            "preorder",
+            "trade-in",
+            "store awards",
+            "camera innovations",
+            "security update",
+            "할인",
+            "사전 판매"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "全球产品"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-aadesk",
+      "name": "Android Authority · 桌面模式",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.androidauthority.com/tag/desktop-mode/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "全球产品"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-samhub",
+      "name": "Sammy Fans · DeX",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.sammyfans.com/tag/samsung-dex/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "全球产品"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-smgood-lock",
+      "name": "SamMobile · Good Lock",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.sammobile.com/tag/good-lock/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "全球产品"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-smgalaxy-z-trifold",
+      "name": "SamMobile · Galaxy Z TriFold",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.sammobile.com/tag/galaxy-z-trifold/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "全球产品"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-sam8",
+      "name": "SamMobile · Galaxy Z Fold 8",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.sammobile.com/tag/galaxy-z-fold-8/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "deal",
+            "price drop",
+            "discount",
+            "black friday",
+            "off today",
+            "camera",
+            "screen protector",
+            "battery",
+            "sale",
+            "specs",
+            "renders",
+            "leaked image",
+            "security patch",
+            "security update",
+            "oferta",
+            "desconto",
+            "barato",
+            "rebaja",
+            "ofertón"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "全球产品"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-samsung9",
+      "name": "SamMobile · One UI 9.5",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.sammobile.com/tag/one-ui-9-5/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "全球产品"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-aapixel",
+      "name": "Android Authority · Pixel Fold",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.androidauthority.com/tag/google-pixel-fold/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "deal",
+            "price drop",
+            "discount",
+            "black friday",
+            "off today",
+            "camera",
+            "screen protector",
+            "battery",
+            "sale",
+            "specs",
+            "renders",
+            "leaked image",
+            "security patch",
+            "security update",
+            "oferta",
+            "desconto",
+            "barato",
+            "rebaja",
+            "ofertón"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "全球产品"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-android9",
+      "name": "9to5Google · Android 17",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://9to5google.com/guides/android-17/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "deal",
+            "price drop",
+            "discount",
+            "black friday",
+            "off today",
+            "camera",
+            "screen protector",
+            "battery",
+            "sale",
+            "specs",
+            "renders",
+            "leaked image",
+            "security patch",
+            "security update",
+            "oferta",
+            "desconto",
+            "barato",
+            "rebaja",
+            "ofertón"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "全球产品"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-android918",
+      "name": "9to5Google · Android 18",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://9to5google.com/guides/android-18/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "全球产品"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-samsung9fold",
+      "name": "9to5Google · Galaxy Z Fold 8",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://9to5google.com/guides/samsung-galaxy-z-fold-8/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "deal",
+            "price drop",
+            "discount",
+            "black friday",
+            "off today",
+            "camera",
+            "screen protector",
+            "battery",
+            "sale",
+            "specs",
+            "renders",
+            "leaked image",
+            "security patch",
+            "security update",
+            "oferta",
+            "desconto",
+            "barato",
+            "rebaja",
+            "ofertón"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "全球产品"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-foldapple",
+      "name": "9to5Mac · 折叠 iPhone",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://9to5mac.com/guides/foldable-iphone/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "全球产品"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-gizmofold",
+      "name": "Gizmochina · 折叠手机",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.gizmochina.com/tag/foldable-phones/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "全球产品"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-afipados",
+      "name": "Apple 论坛 · iPadOS",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://developer.apple.com/forums/tags/rssFeed/ipados",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "hot_signal",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "社区反馈"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-afuikit",
+      "name": "Apple 论坛 · UIKit",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://developer.apple.com/forums/tags/rssFeed/uikit",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "hot_signal",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "社区反馈"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-afswiftui",
+      "name": "Apple 论坛 · SwiftUI",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://developer.apple.com/forums/tags/rssFeed/swiftui",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "hot_signal",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "社区反馈"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-afappkit",
+      "name": "Apple 论坛 · AppKit",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://developer.apple.com/forums/tags/rssFeed/appkit",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "hot_signal",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "社区反馈"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-afvisionos",
+      "name": "Apple 论坛 · visionOS",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://developer.apple.com/forums/tags/rssFeed/visionos",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "hot_signal",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "社区反馈"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-v2android",
+      "name": "V2EX · Android",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.v2ex.com/feed/android.xml",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "hot_signal",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "社区反馈"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-v2huawei",
+      "name": "V2EX · 华为",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.v2ex.com/feed/huawei.xml",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "hot_signal",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "社区反馈"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-v2ipad",
+      "name": "V2EX · iPad",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.v2ex.com/feed/ipad.xml",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "hot_signal",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "社区反馈"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-v2ios",
+      "name": "V2EX · iOS",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.v2ex.com/feed/ios.xml",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "hot_signal",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "社区反馈"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-paper3-openalex",
+      "name": "OpenAlex · 折叠手机",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.openalex.org/works?filter=title.search:%22foldable%20smartphone%22&sort=publication_date:desc&per_page=20",
+        "mode": "json_api",
+        "itemsPath": "results",
+        "titlePaths": [
+          "title"
+        ],
+        "urlTemplate": "{raw:doi}",
+        "publishedAtPath": "publication_date",
+        "externalIdPath": "id",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "交互研究"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-paper5-openalex",
+      "name": "OpenAlex · 跨设备交互",
+      "kind": "json_list",
+      "config": {
+        "url": "https://api.openalex.org/works?filter=title.search:%22cross-device%20interaction%22&sort=publication_date:desc&per_page=20",
+        "mode": "json_api",
+        "itemsPath": "results",
+        "titlePaths": [
+          "title"
+        ],
+        "urlTemplate": "{raw:doi}",
+        "publishedAtPath": "publication_date",
+        "externalIdPath": "id",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "交互研究"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-reg25-topic",
+      "name": "MacStories · 多任务",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.macstories.net/tag/multitasking/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "developer awards",
+            "developer program license",
+            "pricing and tax",
+            "apps of the year",
+            "deals",
+            "giveaway",
+            "best cases",
+            "sweepstakes",
+            "pre-order",
+            "preorder",
+            "trade-in",
+            "store awards",
+            "camera innovations",
+            "security update",
+            "할인",
+            "사전 판매"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "区域与专题"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-reg8-topic",
+      "name": "TuttoAndroid 意大利 · DeX",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.tuttoandroid.net/tag/samsung-dex/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "区域与专题"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-samkor5",
+      "name": "Samsung 韩国 · 折叠",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.samsung.com/kr/tag/%ED%8F%B4%EB%8D%94%EB%B8%94/feed",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "developer awards",
+            "developer program license",
+            "pricing and tax",
+            "apps of the year",
+            "deals",
+            "giveaway",
+            "best cases",
+            "sweepstakes",
+            "pre-order",
+            "preorder",
+            "trade-in",
+            "store awards",
+            "camera innovations",
+            "security update",
+            "할인",
+            "사전 판매"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": true,
+      "interval_minutes": 60,
+      "tags": [
+        "手机窗口",
+        "区域与专题"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-reg9-topic",
+      "name": "TuttoAndroid 意大利 · Android 17",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.tuttoandroid.net/tag/android-17/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "区域与专题"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-reg5-topic",
+      "name": "Xataka 西班牙 · 折叠手机",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.xataka.com/tag/moviles-plegables/rss2.xml",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "deal",
+            "price drop",
+            "discount",
+            "black friday",
+            "off today",
+            "camera",
+            "screen protector",
+            "battery",
+            "sale",
+            "specs",
+            "renders",
+            "leaked image",
+            "security patch",
+            "security update",
+            "oferta",
+            "desconto",
+            "barato",
+            "rebaja",
+            "ofertón"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "区域与专题"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-reg13-topic",
+      "name": "FoneArena 印度 · Android 17",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.fonearena.com/blog/tag/android-17/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "区域与专题"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-reg19-topic",
+      "name": "Android Authority · Good Lock",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.androidauthority.com/tag/good-lock/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "developer awards",
+            "developer program license",
+            "pricing and tax",
+            "apps of the year",
+            "deals",
+            "giveaway",
+            "best cases",
+            "sweepstakes",
+            "pre-order",
+            "preorder",
+            "trade-in",
+            "store awards",
+            "camera innovations",
+            "security update",
+            "할인",
+            "사전 판매"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "区域与专题"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-reg28-topic",
+      "name": "9to5Mac · iPhone Duo",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://9to5mac.com/guides/iphone-duo/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "deal",
+            "price drop",
+            "discount",
+            "black friday",
+            "off today",
+            "camera",
+            "screen protector",
+            "battery",
+            "sale",
+            "specs",
+            "renders",
+            "leaked image",
+            "security patch",
+            "security update",
+            "oferta",
+            "desconto",
+            "barato",
+            "rebaja",
+            "ofertón"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "区域与专题"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-reg21-topic",
+      "name": "Huawei Central · HarmonyOS 7",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.huaweicentral.com/tag/harmonyos-7/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "区域与专题"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-reg22-topic",
+      "name": "Huawei Central · Mate XT",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://www.huaweicentral.com/tag/huawei-mate-xt/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "区域与专题"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-reg30-topic",
+      "name": "9to5Google · Galaxy Z TriFold",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://9to5google.com/guides/samsung-galaxy-z-trifold/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "deal",
+            "price drop",
+            "discount",
+            "black friday",
+            "off today",
+            "camera",
+            "screen protector",
+            "battery",
+            "sale",
+            "specs",
+            "renders",
+            "leaked image",
+            "security patch",
+            "security update",
+            "oferta",
+            "desconto",
+            "barato",
+            "rebaja",
+            "ofertón"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "区域与专题"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-samkor1",
+      "name": "Samsung 韩国 · Z Fold8",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.samsung.com/kr/tag/%EA%B0%A4%EB%9F%AD%EC%8B%9C-z-%ED%8F%B4%EB%93%9C8/feed",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "developer awards",
+            "developer program license",
+            "pricing and tax",
+            "apps of the year",
+            "deals",
+            "giveaway",
+            "best cases",
+            "sweepstakes",
+            "pre-order",
+            "preorder",
+            "trade-in",
+            "store awards",
+            "camera innovations",
+            "security update",
+            "할인",
+            "사전 판매"
+          ]
+        }
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "区域与专题"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-samsungjp",
+      "name": "Samsung 日本新闻",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.samsung.com/jp/feed",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "区域与专题"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-samsungde",
+      "name": "Samsung 德国新闻",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://news.samsung.com/de/feed",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true
+      },
+      "tier": "T1",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "区域与专题"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    },
+    {
+      "id": "wh-androidbr",
+      "name": "Tecnoblog 巴西",
+      "kind": "rss",
+      "config": {
+        "feedUrl": "https://tecnoblog.net/feed/",
+        "_aihot": {
+          "initialBackfillLimit": 5,
+          "initialBackfillMonths": 6
+        },
+        "sortByPublishedAt": true,
+        "ingestNoiseFilter": {
+          "dropMarkersTitleOnly": [
+            "deal",
+            "price drop",
+            "discount",
+            "black friday",
+            "off today",
+            "camera",
+            "screen protector",
+            "battery",
+            "sale",
+            "specs",
+            "renders",
+            "leaked image",
+            "security patch",
+            "security update",
+            "oferta",
+            "desconto",
+            "barato",
+            "rebaja",
+            "ofertón"
+          ]
+        }
+      },
+      "tier": "T2",
+      "participation_mode": "editorial",
+      "enabled": false,
+      "interval_minutes": 120,
+      "tags": [
+        "手机窗口",
+        "区域与专题"
+      ],
+      "site_fulltext": false,
+      "syndicate_fulltext": false
+    }
+  ]
+}

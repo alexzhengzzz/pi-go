@@ -1,0 +1,18 @@
+<!doctype html><html lang=zh><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Interaction Hot · 两个多窗概念</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#eceee8;color:#183d35;font:16px/1.6 system-ui,sans-serif}main{max-width:456px;margin:auto;padding:25px 20px}header{display:flex;justify-content:space-between;font:bold 13px/2 monospace;letter-spacing:1px}h1{font-size:26px;letter-spacing:-1px;margin:16px 0 6px}p{margin:0 0 20px;color:#526763;min-height:52px}
+section{height:412px;position:relative;background:#d1ddd6;border:6px solid #173f37;border-radius:27px;padding:14px;overflow:hidden;display:flex;flex-direction:column;gap:10px}
+article{background:#fffef9;flex:1;border-radius:16px;padding:18px;box-shadow:0 3px 9px #0026110a}
+small{font:bold 12px/2 system-ui;letter-spacing:1px}h2{margin:8px 0;font-size:21px}aside{background:#123b34;color:white;border-radius:16px;padding:16px;box-shadow:0 8px 25px #123b3426}button{font:600 15px system-ui;border:0;border-radius:24px;cursor:pointer;padding:11px 17px;background:#174a41;color:white}aside button{background:#caff97;color:#16392c}aside b{display:block;margin-bottom:12px}.mini{position:absolute;right:14px;top:44px}.mini button{width:100%}footer{display:flex;justify-content:space-between;margin-top:20px}footer button:first-child{background:transparent;color:#21453b;border:1px solid #acbeb5}em{font-style:normal;color:#ffc79b}hr{border:none;border-top:1px solid #b6d0c4;margin:16px 0}.missing{border:2px dashed #76988e;background:#e4eee8}#note{font-size:13px;margin-top:18px;text-align:center}
+</style><main><header>INTERACTION HOT <span>概念演示 · 非实机</span></header><h1></h1><p></p><section aria-live=polite></section><footer><button onclick="step=0;draw()">重置</button><button id="switcher" onclick="page=1-page;step=0;draw()"></button></footer><div id=note>仅模拟界面，不调用麦克风或安装应用</div></main>
+<script>
+let page=0,step=0;const q=s=>document.querySelector(s)
+function draw(){
+q('h1').textContent=page?'02　应用缺失，分屏先开一半':'01　小窗里，谁在收音？'
+q('p').textContent=(page?['换机后打开收藏的分屏组合，看看缺少笔记应用时会发生什么。','阅读器照常打开。笔记留在原来的位置，点一下即可补装。','笔记已回到下半屏。阅读位置保留，可以继续摘录。']:['远程看电脑时，把手机麦克风接到 Mac，再收起远程画面。','收起画面试试。声音要送到哪里，应该始终看得见。','不用展开远程画面，直接在小窗上切断收音。','已静音。任务仍在继续，重新开麦需要主动点按。'])[step]
+q('#switcher').textContent=page?'返回收音小窗 →':'试试分屏恢复 →'
+const act=label=>'<button id="action" onclick="step=step==='+ (page?2:3) +'?'+(page?0:2)+':step+1;draw()">'+label+'</button>'
+const book='<article><small>阅读器　/　42 页</small><h2>从街角看城市</h2>步行的时候，我们习惯用一间小店来记住一个路口。</article>'
+q('section').innerHTML=page?(step?book+(step===1?'<article class=missing><small>笔记　/　尚未安装</small><h2>为笔记保留位置</h2>'+act('补装并打开')+'</article>':'<article><small>笔记　/　已就位</small><h2>城市观察</h2>记下你的想法…<hr>'+act('再试一次')+'</article>'):'<article><small>新设备　/　我的组合</small><h2>阅读器 ＋ 笔记</h2><hr>'+act('恢复分屏')+'</article>'):'<article><small>今日安排　/　手机</small><h2>方案评审</h2><hr>14:00　远程讨论<hr>15:30　整理记录</article><aside class="'+(step>=2?'mini':'')+'"><small>远程窗口　/　Mac</small><b>' + (step===0?'麦克风未连接':step===3?'已静音 · Mac':'<em>● 手机收音 → Mac</em>')+'</b>'+act(['把声音送到 Mac','缩成小窗','立即静音','重新开麦'][step])+'</aside>'
+}draw()
+</script></html>

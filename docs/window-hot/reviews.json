@@ -1,0 +1,23 @@
+{
+  "https://www.androidauthority.com/android-18-gamepad-mouse-cursor-controls-teardown-3748138/": {
+    "type": "product_launch",
+    "cap": "preview",
+    "axes": [
+      [
+        8,
+        8,
+        8,
+        7,
+        8
+      ],
+      [
+        8,
+        7,
+        8,
+        7,
+        8
+      ]
+    ],
+    "reason": "有界面和操作说明，正式开放范围不明。"
+  }
+}
