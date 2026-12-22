@@ -1,5 +1,9 @@
+import { UsageStats, usageStats } from './UsageStats';
+import { Meditation } from './Meditation';
 import { vibrator } from '@kit.SensorServiceKit';
 import { StockWatch } from './StockWatch';
+import type { TrendRow } from './PiGoTypes';
+import { TrendMonitor, trendQuestion } from './TrendMonitor';
 import { FeedController, FeedHost } from './FeedController';
 import { ScreenShare } from '../ScreenShare';
 import { ScreenVoice } from '../ScreenVoice';
@@ -78,11 +82,14 @@ const PANE_ROUTES: string[] = [
 
 @ObservedV2
 export class PiGoPageStore {
+  readonly usage: UsageStats = usageStats;
+  readonly meditation: Meditation = new Meditation();
   @Trace appState: AppUiState;
   private uiContextGetter?: () => UIContext = undefined;
   readonly runCenter: RunCenterController;
   readonly feed: FeedController;
   readonly stockWatch: StockWatch = new StockWatch();
+  readonly trend: TrendMonitor = new TrendMonitor();
   readonly scheduleController: ScheduleController;
   readonly actionTasks: ActionTaskController;
   readonly quickActions: QuickActionController;
@@ -294,10 +301,11 @@ export class PiGoPageStore {
         if (!this.session.busy) this.mineBack();
         return true;
       }
+      if (this.feed.state.activeHomeTab === 'meditation' && this.meditation.back()) return true;
       if (this.feed.state.activeHomeTab === 'info' &&
         ((!this.isPaired && this.stockWatch.standalone) || (this.isPaired && this.feed.state.activeChannel === 'stock' &&
-          this.feed.state.activeViewTab === 'all')) && this.stockWatch.back()) return true;
-      if (!this.isPaired && this.feed.state.activeHomeTab === 'todo') {
+          this.feed.state.activeViewTab === 'all')) && (this.stockWatch.back() || this.trend.back())) return true;
+      if (!this.isPaired && (this.feed.state.activeHomeTab === 'todo' || this.feed.state.activeHomeTab === 'meditation')) {
         this.feed.selectHomeTab('info');
         return true;
       }
@@ -370,6 +378,8 @@ export class PiGoPageStore {
     this.visible = true;
     const context = this.getUIContext().getHostContext();
     if (context) {
+      this.usage.connect((): preferences.Preferences => preferences.getPreferencesSync(context, { name: 'pigo_usage' }));
+      this.usage.refresh();
       liveActivity.attach(context as common.UIAbilityContext, (status: string): void => {
         this.liveViewStatus = status;
       });
@@ -567,6 +577,7 @@ export class PiGoPageStore {
     this.session.syncMode = 'probe';
     this.session.historyStream = '';
     this.session.historyLeaf = undefined;
+    this.trend.reset();
     this.base = record.address;
     this.connection.activate(record);
     this.pairingMode = connectionMode(record.address);
@@ -945,6 +956,44 @@ export class PiGoPageStore {
       },
       publishWidgets: (): void => this.publishWidgets()
     };
+  }
+
+  syncTrend(option: string = '', value: boolean = false): void {
+    if (!this.isPaired || this.stockWatch.standalone) return;
+    const key = 'stock_trend_computer_v1';
+    const saved = (this.settings?.getSync(key, '') ?? '') as string;
+    const group = saved && this.computers.some((c: Companion): boolean => computerGroupId(c) === saved)
+      ? saved : this.foregroundComputerId();
+    const available = this.computers.filter((c: Companion): boolean => computerGroupId(c) === group);
+    const targets = preferredConnections(available, this.base);
+    if (!targets.length) return;
+    const request = async (input: Payload): Promise<BridgeReply> => {
+      for (const target of targets) {
+        try {
+          return await this.request('/api/feed/trend', input, this.scheduleEndpoint(target));
+        } catch (error) {
+          if (error instanceof BridgeFailure && error.status === 409) throw error;
+        }
+      }
+      throw new Error('trend_offline');
+    };
+    void this.trend.sync(group, this.stockWatch.rows, request, option, value).then((): void => {
+      const state = this.trend.snapshot;
+      if (!state || this.trend.notice) return;
+      const next = state.enabled ? group : '';
+      if (next !== saved) void this.saveSetting(key, next).catch(() => {});
+    });
+  }
+
+  async askTrend(id: string): Promise<boolean> {
+    const row = this.trend.row(id) ?? this.trend.snapshot?.market?.entries.find((entry: TrendRow): boolean => entry.id === id);
+    const computer = this.computers.find((item: Companion): boolean => item.address === this.base);
+    if (!row || !computer || !this.trend.snapshot) return false;
+    const question = trendQuestion(row, this.trend.snapshot.date);
+    if (!this.session.workspaceCwd && !this.projects.length) await this.loadSessions();
+    if (this.base !== computer.address) return false;
+    const cwd = this.session.workspaceCwd || this.projects[0] || '';
+    return this.openTaskFollowUpSession(computer, cwd, question);
   }
 
   async openTaskFollowUpSession(computer: Companion, cwd: string, prompt: string): Promise<boolean> {
@@ -1603,6 +1652,7 @@ export class PiGoPageStore {
     if (!next) this.scheduleController.resetScheduleJobs();
     this.streamSync.cancelSchedule();
     this.streamSync.stopStream();
+    this.trend.reset();
     this.base = '';
     this.connection.disconnect();
     this.pairingBundle = '';

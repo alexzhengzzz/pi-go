@@ -46,6 +46,10 @@ const systemMocks = new Map([
     getUriFromPath: (path) => globalThis.pigoTestFileUri ? globalThis.pigoTestFileUri(path) : 'file://com.example.pigo' + path
   };`],
   ['@kit.ArkData', `export const preferences = {};
+  export const relationalStore = {
+    SecurityLevel: { S3: 'S3' },
+    getRdbStore: (context, options) => context.getRdbStore(options)
+  };
   const types = {
     TEXT: 'general.text',
     PLAIN_TEXT: 'general.plain-text',
@@ -111,7 +115,10 @@ const systemMocks = new Map([
   ['@kit.AudioKit', 'export const audio = {};'],
   ['@kit.LiveViewKit', 'export const liveViewManager = {};'],
   ['@kit.CalendarKit', `export const calendarManager = {
-    getCalendarManager: () => ({ getCalendar: async () => globalThis.pigoTestCalendar }),
+    getCalendarManager: () => ({
+      getCalendar: async () => globalThis.pigoTestCalendar,
+      getAllCalendars: async () => globalThis.pigoTestCalendars ?? [globalThis.pigoTestCalendar]
+    }),
     EventType: { NORMAL: 0 }
   };`],
   ['@kit.BasicServicesKit', 'export class BusinessError extends Error {} export const pasteboard = {};'],

@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import { promisify } from 'node:util';
 import { AlertService } from '../host/daemon/alerts.mjs';
 import { FeedService, bridgeAlertToCard, bridgeScheduleRunToCard, bridgeAgentRunToCard } from '../host/daemon/feed.mjs';
+import { TrendWatch } from '../host/daemon/trend-watch.mjs';
 import { createDaemonHost } from '../host/daemon/host.mjs';
 import { WorkspaceRegistry } from '../host/daemon/registry.mjs';
 import { RuntimePool } from '../host/daemon/runtimes.mjs';
@@ -389,7 +390,8 @@ test('End-to-end broker /api/feed/* + image streaming + pi-go push CLI + alert b
   });
   const registry = new WorkspaceRegistry(join(root, 'workspaces.json'));
   const runtimes = new RuntimePool();
-  const host = createDaemonHost({ registry, runtimes, alerts, feed });
+  const trend = new TrendWatch(join(root, 'trend.json'), { feed });
+  const host = createDaemonHost({ registry, runtimes, alerts, feed, trend });
   await new Promise((resolve, reject) => {
     host.server.once('error', reject);
     host.server.listen(host.path, () => { host.server.off('error', reject); resolve(); });
@@ -417,6 +419,14 @@ test('End-to-end broker /api/feed/* + image streaming + pi-go push CLI + alert b
   const pairRes = await requestHttp(port, 'POST', '/pair', { ticket: ticketFile.ticket });
   assert.equal(pairRes.status, 200);
   const token = pairRes.data.token;
+
+  const watch = await requestHttp(port, 'POST', '/api/feed/trend', { operation: 'read' }, token);
+  assert.equal(watch.status, 200);
+  assert.equal(watch.data.trend.enabled, false);
+  const options = { operation: 'update', revision: watch.data.trend.revision, enabled: true,
+    digest: true, alerts: true, discovery: false, symbols: [] };
+  assert.equal((await requestHttp(port, 'POST', '/api/feed/trend', options, token)).data.trend.enabled, true);
+  assert.equal((await requestHttp(port, 'POST', '/api/feed/trend', options, token)).status, 409);
 
   // 1. Push via HTTP POST /api/feed/push (with local PNG image)
   const pushRes = await requestHttp(port, 'POST', '/api/feed/push', {

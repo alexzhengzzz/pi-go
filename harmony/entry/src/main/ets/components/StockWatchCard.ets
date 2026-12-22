@@ -4,6 +4,8 @@ import { PiGoPageStore } from '../model/PiGoPageStore';
 import {
   changeText, fetchStockQuote, stockId, stockLabel, StockQuote, StockWatch, WATCH_LIMIT, WATCH_PREVIEW_COUNT, WatchRow
 } from '../model/StockWatch';
+import { TrendCandidate, TrendChange, TrendRow } from '../model/PiGoTypes';
+import { TrendEvidence, TrendOpportunities } from './TrendOpportunities';
 import { feedColors } from './FeedTokens';
 import { headerSymbol } from './HeaderSymbol';
 
@@ -166,6 +168,10 @@ export struct StockWatchCard {
   @Param @Require active: boolean;
   @Param @Require watch: StockWatch;
   @Local private inView: boolean = false;
+  @Local private adding: string = '';
+  @Local private addNotice: string = '';
+  @Local private asking: boolean = false;
+  @Local private askError: string = '';
   private timer: number = -1;
 
   aboutToAppear(): void {
@@ -192,12 +198,64 @@ export struct StockWatchCard {
     this.watch.stop();
   }
 
-  @Monitor('inView', 'watch.editing', 'active')
+  @Monitor('inView', 'watch.editing', 'active', 'store.base')
   private syncPolling(): void {
     this.pause();
     if (!this.inView || !this.active || this.watch.editing) return;
+    this.addNotice = '';
+    this.refresh();
+    this.timer = setInterval(() => { this.refresh(); }, 30000);
+  }
+
+  private refresh(): void {
     void this.watch.refresh();
-    this.timer = setInterval(() => { void this.watch.refresh(); }, 30000);
+    this.store.syncTrend();
+  }
+
+  private async includeCandidate(stock: TrendCandidate): Promise<void> {
+    if (this.adding) return;
+    this.adding = stock.id;
+    this.addNotice = '';
+    try {
+      await this.watch.addCandidate(stock.id);
+      this.addNotice = stock.name + ' 已加入自选';
+      this.refresh();
+    } catch (error) {
+      this.addNotice = (error as Error).message === 'watch_full' ? '最多添加 20 只' : '未添加，请检查行情或稍后重试';
+    } finally {
+      this.adding = '';
+    }
+  }
+
+  private ownRows(): TrendRow[] {
+    const rows: TrendRow[] = [];
+    for (const stock of this.watch.rows) {
+      const row = this.store.trend.row(stock.id);
+      if (row) rows.push(row);
+    }
+    return rows;
+  }
+
+  private async ask(id: string): Promise<void> {
+    if (this.asking) return;
+    this.asking = true;
+    this.askError = '';
+    try {
+      if (!await this.store.askTrend(id)) this.askError = '请检查电脑连接及共享工作区后重试';
+    } catch {
+      this.askError = '会话打开失败，请重试';
+    } finally {
+      this.asking = false;
+    }
+  }
+
+  private trendLabel(row: WatchRow): string {
+    const data = this.store.trend.snapshot;
+    const item = this.store.trend.row(row.id);
+    if (!item || !data || data.error || this.store.trend.notice || row.stale ||
+      item.group === 'excluded' || item.group === 'unavailable') return '';
+    const stamp = data.date.slice(5).replace('-', '/');
+    return stamp + ' ' + item.label;
   }
 
   private color(row: WatchRow): string {
@@ -232,6 +290,10 @@ export struct StockWatchCard {
           .fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text')).maxLines(1).textOverflow({ overflow: TextOverflow.Ellipsis })
         Text(stockLabel(row.id) + (row.stale && row.quote ? ' · 缓存' : row.quote?.delayed ? ' · 延迟' : ''))
           .fontSize(10.5).fontColor($r('app.color.pigo_muted')).maxLines(1)
+        if (this.trendLabel(row)) {
+          Text(this.trendLabel(row)).fontSize(10.5).maxLines(1).minFontSize(9).maxFontSize(10.5)
+            .fontColor(this.store.trend.row(row.id)?.group === 'S3_warning' ? $r('app.color.pigo_warning') : this.store.accent())
+        }
       }.alignItems(HorizontalAlign.Start).layoutWeight(1.55)
       Column() { this.line(row, false) }.layoutWeight(1)
       Text(row.quote?.price ?? '—').fontSize(14).minFontSize(11).maxFontSize(14).maxLines(1)
@@ -243,7 +305,7 @@ export struct StockWatchCard {
         .backgroundColor('#15' + this.color(row).slice(1)).layoutWeight(1.14)
     }.width('100%').height(56).id('stock-row-' + row.id)
       .border({ width: { top: 0.5 }, color: $r('app.color.pigo_line') })
-      .onClick(() => { if (row.quote) this.watch.selected = row.id; })
+      .onClick(() => { if (row.quote) { this.askError = ''; this.watch.selected = row.id; } })
   }
 
   @Builder
@@ -287,6 +349,156 @@ export struct StockWatchCard {
   }
 
   @Builder
+  analysis(item: TrendRow) {
+    Divider().color($r('app.color.pigo_line')).margin({ top: 6 })
+    Row({ space: 6 }) {
+      Text(item.label + (item.score !== undefined ? ' · ' + item.score + ' 分' : ''))
+        .fontSize(15).fontWeight(FontWeight.Medium).layoutWeight(1)
+        .fontColor(item.group === 'S3_warning' ? $r('app.color.pigo_warning') : $r('app.color.pigo_text'))
+      Button(this.asking ? '打开中' : '问 AI').height(42).fontSize(14).id('trend-ask')
+        .backgroundColor(Color.Transparent).fontColor(this.store.accent()).enabled(!this.asking)
+        .onClick(() => { void this.ask(item.id); })
+    }.width('100%')
+    Text((this.store.trend.snapshot?.date ?? '') + ' 收盘 · 强趋势分析')
+      .width('100%').fontSize(12).fontColor($r('app.color.pigo_muted'))
+    Text(item.reason).width('100%').fontSize(14).lineHeight(22).fontColor($r('app.color.pigo_text')).margin({ top: 6 })
+    if (item.ma10 !== undefined && item.close !== undefined) {
+      Text('收盘 ' + item.close + ' 元    10 日线 ' + item.ma10 + ' 元').fontFeature('"tnum" 1')
+        .width('100%').fontSize(12).fontColor($r('app.color.pigo_muted')).margin({ top: 5 })
+    }
+    if (item.checks?.length) {
+      TrendEvidence({ row: item, store: this.store })
+    }
+    if (item.history.length > 0) {
+      Text('最近状态').width('100%').fontSize(13).fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.pigo_text')).margin({ top: 12 })
+      ForEach(item.history, (change: TrendChange) => {
+        Text(change.date + '    ' + change.label).width('100%').fontSize(12).fontFeature('"tnum" 1')
+          .fontColor($r('app.color.pigo_muted')).margin({ top: 5 })
+      }, (change: TrendChange): string => change.date + change.group)
+    }
+    if (this.askError) {
+      Text(this.askError).width('100%').fontSize(12).fontColor($r('app.color.pigo_warning'))
+    }
+  }
+
+  @Builder
+  option(key: string, label: string) {
+    Row({ space: 8 }) {
+      Text(label).layoutWeight(1).fontSize(14).fontColor($r('app.color.pigo_text'))
+      Toggle({ type: ToggleType.Switch, isOn: this.checked(key) }).id('trend-' + key).accessibilityText(label)
+        .selectedColor(this.store.accent()).enabled(!this.store.trend.busy)
+        .onChange((next: boolean) => { this.store.syncTrend(key, next); })
+    }.width('100%').constraintSize({ minHeight: 44 })
+  }
+
+  private checked(key: string): boolean {
+    const state = this.store.trend.snapshot;
+    if (!state) return false;
+    if (key === 'enabled') return state.enabled;
+    if (key === 'alerts') return state.alerts;
+    if (key === 'digest') return state.digest;
+    return state.discovery;
+  }
+
+  @Builder
+  controls() {
+    Text('沪深 A 股自选由配对电脑跟踪。电脑在线时，交易日北京时间 15:30 开始复盘。')
+      .width('100%').fontSize(12).lineHeight(19).fontColor($r('app.color.pigo_muted'))
+    this.option('enabled', '强趋势跟踪')
+    if (this.store.trend.snapshot?.enabled) {
+      this.option('alerts', '提醒自选变化与新增开仓候选')
+      this.option('digest', '收盘复盘放入日报')
+      this.option('discovery', '发现全市场机会')
+      Text('点「加入自选」后持续跟踪。全市场只提醒新增开仓候选。').width('100%')
+        .fontSize(12).lineHeight(19).fontColor($r('app.color.pigo_muted'))
+    }
+  }
+
+  private status(): string {
+    const data = this.store.trend.snapshot;
+    if (!data) return this.store.trend.busy ? '正在同步' : '等待同步';
+    if (this.store.trend.notice || data.error) return '更新未完成';
+    if (!data.enabled) return '已暂停';
+    if (data.running) return data.discovery ? '正在扫描全市场' : '正在分析自选';
+    if (!data.date) return '等待收盘数据';
+    return data.date.slice(5).replace('-', '/') + ' 收盘' +
+      (data.discovery && data.market ? ' · 已扫描 ' + data.market.scanned + ' 只' : ' · 跟踪 ' + data.symbols.length + ' 只');
+  }
+
+  @Builder
+  settings() {
+    Divider().color($r('app.color.pigo_line')).margin({ top: 10 })
+    Row({ space: 6 }) {
+      Text('强趋势机会').fontFamily($r('app.string.reading_font')).fontSize(16)
+        .fontWeight(FontWeight.Medium).fontColor(this.store.accent())
+      Text(this.status()).fontSize(12).fontColor($r('app.color.pigo_muted')).layoutWeight(1).textAlign(TextAlign.End)
+      Button({ type: ButtonType.Normal }) {
+        headerSymbol($r('sys.symbol.gearshape'), this.store.trend.options ? this.store.accent() : $r('app.color.pigo_muted'), 17)
+      }.height(42).width(40).padding(0).backgroundColor(Color.Transparent).id('trend-options')
+        .accessibilityText('强趋势提醒设置').onClick(() => {
+          this.store.trend.options = !this.store.trend.options;
+          if (!this.store.trend.snapshot) this.store.syncTrend();
+        })
+    }.width('100%').constraintSize({ minHeight: 48 })
+    if (this.store.trend.options && this.store.trend.snapshot) {
+      this.controls()
+      Button('完成').height(42).fontSize(14).fontColor(this.store.accent()).backgroundColor(Color.Transparent)
+        .onClick(() => { this.store.trend.options = false; })
+    } else {
+      if (this.store.trend.notice || this.store.trend.snapshot?.error) {
+        Row() {
+          Text(this.store.trend.snapshot?.date ? '上次结果 · ' + this.store.trend.snapshot?.date + ' 收盘' : '暂无收盘结果')
+            .fontSize(13).layoutWeight(1).fontColor($r('app.color.pigo_warning'))
+          Button('重新同步').height(42).fontSize(14).fontColor(this.store.accent()).backgroundColor(Color.Transparent)
+            .onClick(() => { this.store.syncTrend(); })
+        }.width('100%')
+      }
+      if (this.store.trend.snapshot && !this.store.trend.snapshot?.enabled) {
+        Button('开启强趋势跟踪').height(42).fontSize(14).fontColor(this.store.accent()).backgroundColor(Color.Transparent)
+          .onClick(() => { this.store.syncTrend('enabled', true); })
+      } else if (this.store.trend.snapshot?.enabled) {
+        if (this.store.trend.snapshot?.running) {
+          Text(this.store.trend.snapshot?.date ? '更新中，下方为 ' + this.store.trend.snapshot?.date + ' 收盘结果。' :
+            '扫描完成后会自动更新，离开页面也会继续。').width('100%').fontSize(13).fontColor($r('app.color.pigo_muted'))
+        }
+        if (this.store.trend.snapshot?.discovery && this.store.trend.snapshot?.market) {
+          TrendOpportunities({ store: this.store, adding: this.adding,
+            onAdd: (stock: TrendCandidate): void => { void this.includeCandidate(stock); } })
+        } else if (!this.store.trend.snapshot?.discovery) {
+          Button('查看全市场机会').height(42).fontSize(14).fontColor(this.store.accent()).backgroundColor(Color.Transparent)
+            .onClick(() => { this.store.syncTrend('discovery', true); })
+        } else if (!this.store.trend.snapshot?.running && !this.store.trend.snapshot?.error && !this.store.trend.notice) {
+          Text('交易日 15:30 开始扫描，结果会显示在这里。').width('100%').fontSize(13).fontColor($r('app.color.pigo_muted'))
+        }
+        if (this.addNotice) {
+          Text(this.addNotice).width('100%').fontSize(13).fontColor(this.store.accent()).margin({ top: 8, bottom: 8 })
+        }
+        if (this.ownRows().length) {
+          Divider().color($r('app.color.pigo_line')).margin({ top: 8 })
+          Text('我的自选分析 · ' + (this.store.trend.snapshot?.date ?? '')).width('100%')
+            .fontSize(14).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text')).margin({ top: 12, bottom: 4 })
+          ForEach(this.ownRows(), (item: TrendRow) => {
+            Row({ space: 6 }) {
+              Text(item.name).layoutWeight(1).fontSize(14).fontColor($r('app.color.pigo_text'))
+              Text(this.store.trend.analysisId === item.id ? '收起分析 ⌃' :
+                item.label + (item.score === undefined ? '' : ' · ' + item.score + ' 分') + '  ⌄').fontSize(13)
+                .fontColor(item.group === 'S3_warning' ? $r('app.color.pigo_warning') : this.store.accent())
+            }.width('100%').constraintSize({ minHeight: 42 }).id('trend-watch-' + item.id)
+              .onClick(() => {
+                this.askError = '';
+                this.store.trend.analysisId = this.store.trend.analysisId === item.id ? '' : item.id;
+              })
+            if (this.store.trend.analysisId === item.id) {
+              this.analysis(item)
+            }
+          }, (item: TrendRow): string => JSON.stringify(item) + this.store.trend.snapshot?.date)
+        }
+      }
+    }
+  }
+
+  @Builder
   heading() {
     Row({ space: 4 }) {
       if (this.watch.selected) {
@@ -325,7 +537,7 @@ export struct StockWatchCard {
             headerSymbol($r('sys.symbol.arrow_clockwise'), this.store.accent(), 16)
           }
         }.id('stock-refresh').height(42).width(38).padding(0).backgroundColor(Color.Transparent)
-          .accessibilityText('刷新行情').onClick(() => { void this.watch.refresh(); })
+          .accessibilityText('刷新行情').onClick(() => { this.refresh(); })
       }
     }.width('100%').height(44)
   }
@@ -354,13 +566,26 @@ export struct StockWatchCard {
             } else {
               this.ticker(row)
             }
-          }, (row: WatchRow): string => row.id + '-' + (row.revision ?? 0) + '-' + this.watch.selected)
+          }, (row: WatchRow): string => row.id + '-' + (row.revision ?? 0) + '-' + this.watch.selected + '-' + this.trendLabel(row))
           if (!this.watch.selected) {
             Text(this.watch.marketSummary()).id('stock-market-status')
               .width('100%').fontSize(11).fontColor($r('app.color.pigo_muted')).margin({ top: 4 })
           }
           if (this.watch.error && !this.watch.loading) {
             Text(this.watch.failureText()).id('stock-refresh-error').fontSize(12).fontColor($r('app.color.pigo_warning')).width('100%').margin({ top: 5 })
+          }
+        }
+        if (!this.watch.editing && this.store.isPaired && !this.watch.standalone) {
+          if (this.watch.selected && this.store.trend.row(this.watch.selected)) {
+            ForEach([this.store.trend.row(this.watch.selected)!], (entry: TrendRow) => {
+              this.analysis(entry)
+            }, (entry: TrendRow): string => JSON.stringify(entry) + this.store.trend.snapshot?.date)
+          } else if (!this.watch.selected) {
+            this.settings()
+          }
+          if (this.store.trend.notice || this.store.trend.snapshot?.error) {
+            Text(this.store.trend.notice || this.store.trend.snapshot?.error || '')
+              .width('100%').fontSize(12).fontColor($r('app.color.pigo_warning')).margin({ top: 6 })
           }
         }
       }.width('100%').padding({ left: 12, right: 12, top: 5, bottom: 10 })

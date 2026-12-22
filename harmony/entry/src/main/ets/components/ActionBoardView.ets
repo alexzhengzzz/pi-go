@@ -11,6 +11,7 @@ import {
   quadrantTitle,
   quadrantTintHex,
 } from '../ActionTasks';
+import { taskStartReminder } from '../TodayAgenda';
 import { unifiedDataChannel, uniformTypeDescriptor } from '@kit.ArkData';
 import { PiGoPageStore } from '../model/PiGoPageStore';
 import { SectionTab } from './SectionTab';
@@ -199,6 +200,11 @@ export struct ActionBoardView {
     }, 50);
   }
 
+  private async arrangeToday(taskId: string = ''): Promise<void> {
+    await this.store.actionTasks.arrangeToday(taskId);
+    this.collapsed = this.collapsed.filter((key: string): boolean => key !== 'today');
+  }
+
   private async triggerRefresh(): Promise<void> {
     this.refreshing = true;
     this.store.actionTasks.clearRecentlyDone();
@@ -385,6 +391,13 @@ export struct ActionBoardView {
   taskSwipeActions(item: ActionTaskItem) {
     Row({ space: 6 }) {
       if (item.status !== 'done') {
+        if (isTaskOverdue(item.dueAt, this.store.actionTasks.state.boardNow)) {
+          Button('排今天').width(68).height('100%').padding(0)
+            .fontSize(13).fontWeight(FontWeight.Medium)
+            .fontColor(this.store.accent()).backgroundColor(this.store.accentTint()).borderRadius(14)
+            .enabled(!this.store.actionTasks.state.saving)
+            .onClick(() => { void this.arrangeToday(item.id); })
+        }
         Button('+1天').width(62).height('100%').padding(0)
           .fontSize(13).fontWeight(FontWeight.Medium)
           .fontColor(this.store.accentForeground()).backgroundColor(this.store.accent()).borderRadius(14)
@@ -402,8 +415,12 @@ export struct ActionBoardView {
     const now = this.store.actionTasks.state.boardNow;
     if (item.dueAt) {
       const late = item.status !== 'done' && isTaskOverdue(item.dueAt, now);
-      parts.push((late && this.store.actionTasks.state.boardView !== 'time' ? '逾期 ' : '') +
-        formatDueShort(item.dueAt, now));
+      if (item.status !== 'done' && item.calendarSynced && taskStartReminder(item)) {
+        parts.push(formatDueShort(item.remindAt, now) + ' 提醒', item.dueAt.slice(-5) + ' 截止');
+      } else {
+        parts.push((late && this.store.actionTasks.state.boardView !== 'time' ? '逾期 ' : '') +
+          formatDueShort(item.dueAt, now));
+      }
     }
     if (isPendingDecisionPlan(item.plan) && item.status !== 'done') parts.push('待决策');
     if (item.owner && item.owner !== '我' && (this.store.actionTasks.state.boardView !== 'owner' ||
@@ -513,6 +530,14 @@ export struct ActionBoardView {
                       .fontColor(row.groupKey === 'overdue' ? $r('app.color.pigo_error') : this.store.accent())
                     Text(`${row.count}`).fontSize(13).fontFeature('"tnum" 1').fontColor($r('app.color.pigo_muted'))
                     Divider().layoutWeight(1).margin({ left: 6, right: 6 }).color($r('app.color.pigo_line'))
+                    if (row.groupKey === 'overdue' && row.count > 0) {
+                      Button(this.store.actionTasks.state.arranging ? '查找空档中…' : '安排到今天')
+                        .id('todo-arrange-today').height(32).padding({ left: 12, right: 12 })
+                        .fontSize(13).fontWeight(FontWeight.Medium).fontColor(this.store.accent())
+                        .backgroundColor(this.store.accentTint()).enabled(!this.store.actionTasks.state.saving)
+                        .accessibilityText('安排逾期待办到今天并开启系统日历提醒')
+                        .onClick(() => { void this.arrangeToday(); })
+                    }
                     SymbolGlyph(this.collapsed.includes(row.groupKey) ? $r('sys.symbol.chevron_right') :
                       $r('sys.symbol.chevron_down')).fontSize(12).fontColor([$r('app.color.pigo_muted')])
                   }.width('100%').constraintSize({ minHeight: 44 }).padding({ left: 4, right: 12 })

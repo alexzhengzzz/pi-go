@@ -69,6 +69,7 @@ export class AccountSyncController {
       const code = (error as BusinessError).code;
       if (code !== 1001502012) {
         this.state.accountNotice = code === 1001500001 ? '华为账号登录需要配置应用签名指纹和 Client ID。' :
+          code === 1001502003 ? '华为账号登录参数无效（1001502003），请检查应用的 Client ID 和签名 Profile。' :
           '华为账号登录未完成，请检查系统账号后重试。';
       }
     } finally { this.state.accountBusy = false; }

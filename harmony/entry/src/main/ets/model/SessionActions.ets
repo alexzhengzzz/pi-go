@@ -1,3 +1,4 @@
+import { usageStats } from './UsageStats';
 import type { UIContext } from '@kit.ArkUI';
 import { util } from '@kit.ArkTS';
 import type { ChatState } from './ChatState';
@@ -542,6 +543,7 @@ export class SessionActions {
   }
 
   private finishSend(key: string, pending: PendingSend): void {
+    usageStats.record('send');
     this.host.chatState().unconfirmed.delete(key);
     this.host.chatState().draftAttachments.delete(key);
     for (const item of pending.attachments) {

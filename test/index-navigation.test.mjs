@@ -17,6 +17,7 @@ const { WorkspaceFileController } = await import('../harmony/entry/src/main/ets/
 const { QuickActionController } = await import('../harmony/entry/src/main/ets/model/QuickActionController.ets');
 const { SidebarRows } = await import('../harmony/entry/src/main/ets/model/SidebarRows.ets');
 const { BridgeFailure, sessionScopeKey } = await import('../harmony/entry/src/main/ets/model/PiGoTypes.ets');
+const { TrendMonitor } = await import('../harmony/entry/src/main/ets/model/TrendMonitor.ets');
 const { ChatState } = await import('../harmony/entry/src/main/ets/model/ChatState.ets');
 const { ConnectionManager } = await import('../harmony/entry/src/main/ets/model/ConnectionManager.ets');
 const { SessionStore, workspaceName } = await import('../harmony/entry/src/main/ets/model/SessionStore.ets');
@@ -80,6 +81,7 @@ function expose(target, owner, keys = Object.keys(owner)) {
 
 function fixture() {
   const state = new Page();
+  state.trend = new TrendMonitor();
   state.takeoverConsoleOpen = true;
   state.session = new SessionViewState();
   state.appState = {};

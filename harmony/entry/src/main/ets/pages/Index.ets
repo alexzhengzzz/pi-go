@@ -14,6 +14,7 @@ import { pageEdgeShadow, pageParallaxAnimation, pagePushTransition, sheetSlideTr
 import { SettingsView } from '../components/SettingsView';
 import { TakeoverConsolePage } from '../components/TakeoverConsolePage';
 import { ThemeBackdrop } from '../components/ThemeBackdrop';
+import type { PageId } from '../model/UsageStats';
 import { PiGoPageStore } from '../model/PiGoPageStore';
 import { ReceivedFilePreview } from '../model/PiGoTypes';
 
@@ -33,6 +34,28 @@ struct Index {
   onPageShow(): void { this.store.onPageShow(); }
   onPageHide(): void { this.store.onPageHide(); }
   aboutToDisappear(): void { this.store.aboutToDisappear(); }
+
+  // Only count settled foreground pages. Refreshes, filters within a page
+  // and dismissing settings or a detail overlay are not new visits.
+  @Monitor('usagePage')
+  private onUsagePageChange(): void {
+    if (!this.usagePage || this.store.showMine || this.store.actionTasks.state.draftVisible) return;
+    if (!this.store.takeoverConsoleOpen && this.hasFeedPushedPage()) return;
+    this.store.usage.record(this.usagePage);
+  }
+
+  @Computed
+  get usagePage(): PageId | '' {
+    if (!this.store.visible || this.store.loading) return '';
+    if (this.store.takeoverConsoleOpen) return 'console';
+    const feed = this.store.feed.state;
+    if (feed.activeHomeTab === 'todo' || feed.activeHomeTab === 'meditation') return feed.activeHomeTab;
+    if (!this.store.isPaired) return this.store.stockWatch.standalone ? 'stock' : '';
+    if (feed.activeHomeTab === 'ai') return 'ai';
+    if (feed.activeViewTab === 'starred') return 'starred';
+    if (feed.activeChannel === 'stock' || feed.activeChannel === 'daily') return feed.activeChannel;
+    return 'info';
+  }
 
   @SyncMonitor('store.appState.meetingAction')
   private onMeetingAction(): void { this.store.onMeetingAction(); }
@@ -160,6 +183,7 @@ struct Index {
         this.store.minePage === 'computers' ? (this.store.addingComputer ? (this.store.pairingComputerId ? '添加连接' : '添加电脑') : '电脑管理') :
         this.store.minePage === 'automation' ? '自动化设置' :
         this.store.minePage === 'notifications' ? '通知' :
+        this.store.minePage === 'usage' ? '使用统计' :
         this.store.minePage === 'advanced' ? '高级' : '设置')
         .fontFamily($r('app.string.reading_font'))
         .fontSize(this.store.minePage ? 22 : 26)
@@ -178,21 +202,23 @@ struct Index {
   build() {
     Stack({ alignContent: Alignment.Top }) {
       Stack({ alignContent: Alignment.Top }) {
-        ThemeBackdrop({
-          themeId: this.store.themeId,
-          darkMode: this.store.darkMode,
-          dimmed: true,
-          visible: this.store.visible && !this.hasFeedPushedPage(),
-          motionEnabled: this.store.themeMotionEnabled,
-          windowHeight: this.store.windowHeight,
-          girlTapSeq: this.store.toolCmd.state.sakuraGirlTapSeq,
-          celebrateSeq: this.store.toolCmd.state.sakuraCelebrateSeq,
-          burstSeq: this.store.toolCmd.state.sakuraBurstSeq,
-          burstKind: this.store.toolCmd.state.sakuraBurstKind,
-          bloomSeq: this.store.toolCmd.state.sakuraBloomSeq,
-          bloomX: this.store.toolCmd.state.sakuraBloomX,
-          bloomY: this.store.toolCmd.state.sakuraBloomY
-        })
+        if (this.store.feed.state.activeHomeTab !== 'meditation' || this.store.loading) {
+          ThemeBackdrop({
+            themeId: this.store.themeId,
+            darkMode: this.store.darkMode,
+            dimmed: true,
+            visible: this.store.visible && !this.hasFeedPushedPage(),
+            motionEnabled: this.store.themeMotionEnabled,
+            windowHeight: this.store.windowHeight,
+            girlTapSeq: this.store.toolCmd.state.sakuraGirlTapSeq,
+            celebrateSeq: this.store.toolCmd.state.sakuraCelebrateSeq,
+            burstSeq: this.store.toolCmd.state.sakuraBurstSeq,
+            burstKind: this.store.toolCmd.state.sakuraBurstKind,
+            bloomSeq: this.store.toolCmd.state.sakuraBloomSeq,
+            bloomX: this.store.toolCmd.state.sakuraBloomX,
+            bloomY: this.store.toolCmd.state.sakuraBloomY
+          })
+        }
 
         Column() {
           FeedHomePage({ store: this.store })

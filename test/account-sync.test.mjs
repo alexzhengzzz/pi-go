@@ -134,8 +134,33 @@ test('sync uploads new and legacy computer removals and keeps them out of the re
 
 const controllerSource = readFileSync(new URL('../harmony/entry/src/main/ets/model/AccountSyncController.ets', import.meta.url), 'utf8')
   .replace(/^import .*\n|^@ObservedV2\n|^export |@Trace /gm, '');
-const loadController = new Function('AccountSync', 'isHuaweiProfileCurrent', 'relationalStore',
+const loadController = new Function('AccountSync', 'isHuaweiProfileCurrent', 'relationalStore', 'authorizeHuaweiProfile',
   stripTypeScriptTypes(controllerSource) + '\nreturn AccountSyncController;');
+
+test('invalid Huawei login parameters point to the app configuration and allow a retry', async () => {
+  const profile = { openId: 'account', name: 'Pi Go', avatar: '' };
+  let attempts = 0;
+  const Controller = loadController(undefined, undefined, undefined, async () => {
+    if (++attempts === 1) throw Object.assign(new Error('invalid parameters'), { code: 1001502003 });
+    return profile;
+  });
+  const saved = [];
+  const controller = new Controller({
+    context: () => ({}),
+    saveSetting: async (key, value) => saved.push([key, value]),
+    resetAvatar() {}
+  });
+  controller.scheduleCloudSync = () => {};
+  await controller.signInHuawei();
+  assert.match(controller.state.accountNotice, /1001502003.*Client ID.*Profile/);
+  assert.equal(controller.state.accountBusy, false);
+  assert.equal(controller.state.huaweiProfile, undefined);
+  assert.deepEqual(saved, []);
+  await controller.signInHuawei();
+  assert.equal(controller.state.accountNotice, '');
+  assert.equal(controller.state.huaweiProfile, profile);
+  assert.deepEqual(saved, [['huawei_profile', JSON.stringify(profile)]]);
+});
 
 test('signing out during cloud sync prevents the old account snapshot from reaching the page', async () => {
   const started = Promise.withResolvers();

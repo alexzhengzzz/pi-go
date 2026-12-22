@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 const { ActionTaskController } = await import('../harmony/entry/src/main/ets/model/ActionTaskController.ets');
 const {
-  taskTimeGroups, taskSummary, formatDueShort, shiftDueDate,
+  taskTimeGroups, taskSummary, formatDueShort, shiftDueDate, parseDueTimestamp,
   TASK_DRAFT_FORMAT_GUIDE,
   normalizeQuadrant,
   parseActionTaskDraft,
@@ -37,7 +37,17 @@ function mockCalendar(t, addEvent) {
   const events = [];
   let adds = 0;
   globalThis.pigoTestCalendar = {
-    getEvents: async () => events,
+    getEvents: async () => structuredClone(events),
+    updateEvent: async event => {
+      const i = events.findIndex(row => row.id === event.id);
+      assert.notEqual(i, -1);
+      events[i] = structuredClone(event);
+    },
+    deleteEvent: async id => {
+      const i = events.findIndex(row => row.id === id);
+      assert.notEqual(i, -1);
+      events.splice(i, 1);
+    },
     addEvent: async (event) => {
       adds += 1;
       if (addEvent) return await addEvent(event, events, adds);
@@ -362,6 +372,47 @@ test('quick entry saves offline without a calendar event and restores the select
   assert.equal(next.state.quickEntry, false);
 });
 
+test('a retained editor row sees date changes immediately, while the saved task changes only on commit', async () => {
+  const settings = new Map();
+  const action = controller({}, settings);
+  action.openQuickDraft(cwd);
+  const [quick] = action.state.draftItems;
+  action.updateDraftItem(quick.localId, item => ({
+    ...item, title: '改期', dueAt: '2026-12-25 08:00', addToCalendar: false,
+  }));
+  assert.equal(quick.dueAt, '2026-12-25 08:00');
+  await action.commitDraft();
+
+  const [saved] = action.boardTasks();
+  action.openTaskEditor(saved, true);
+  // ArkUI keeps this reference for the row and for the date picker's initial value.
+  const [row] = action.state.draftItems;
+  action.updateDraftItem(row.localId, item => ({ ...item, dueAt: '2026-12-23 18:00' }));
+  assert.equal(row.dueAt, '2026-12-23 18:00');
+  action.updateDraftItem(row.localId, item => ({ ...item, dueAt: '2026-12-24 17:01' }));
+  await action.postponeEditingTask(1);
+  await action.postponeEditingTask(3);
+  assert.equal(row.dueAt, '2026-12-28 17:01');
+  assert.equal(action.boardTasks()[0].dueAt, '2026-12-25 08:00');
+  await action.commitDraft();
+
+  const restarted = controller({}, settings);
+  restarted.restorePending();
+  restarted.openTaskEditor(restarted.boardTasks()[0]);
+  assert.equal(restarted.state.draftItems[0].dueAt, '2026-12-28 17:01');
+});
+
+test('editing a date in an imported draft only updates the selected row and can be cleared', () => {
+  const action = controller();
+  action.openDraft(JSON.stringify({ items: [{ title: '第一条' }, { title: '第二条' }] }), cwd, 'chat');
+  const [first, second] = action.state.draftItems;
+  action.updateDraftItem(second.localId, item => ({ ...item, dueAt: '2026-12-23' }));
+  assert.equal(first.dueAt, '');
+  assert.equal(second.dueAt, '2026-12-23');
+  action.updateDraftItem(second.localId, item => ({ ...item, dueAt: '' }));
+  assert.equal(second.dueAt, '');
+});
+
 test('board counts repeated IDs once, keeps same-title tasks and leaves storage intact', () => {
   const action = controller();
   action.state.tasks = [task, task, { ...task, id: 'different' }];
@@ -378,4 +429,248 @@ test('failed completion restores the open row without a stale undo', async () =>
   assert.deepEqual(action.state.recentlyDoneIds, []);
   assert.equal(action.state.undoTaskId, '');
   assert.ok(action.state.error);
+});
+
+async function createCalendarTask(action) {
+  action.openManualDraft(cwd);
+  action.addBlankDraftItem();
+  Object.assign(action.state.draftItems[0], { title: '提交报告', dueAt: '2026-12-23', addToCalendar: true });
+  await action.commitDraft();
+  return action.state.tasks[0];
+}
+
+test('edits, quadrant moves and postponements update the same calendar event', async t => {
+  const { events, adds } = mockCalendar(t);
+  const action = controller();
+  const initial = await createCalendarTask(action);
+  assert.equal(events[0].endTime, new Date(2026, 11, 23, 18).getTime());
+  events[0].location = { location: 'Room A' };
+  await action.updateQuadrant(initial, 'Q1');
+  assert.equal(events[0].title, '[Q1] 提交报告');
+  assert.match(events[0].description, /^象限：Q1/);
+  await action.postponeTask(initial, 1);
+  await action.postponeTask(initial, 1);
+  assert.equal(events[0].endTime, new Date(2026, 11, 25, 18).getTime());
+  action.openTaskEditor(action.state.tasks[0]);
+  Object.assign(action.state.draftItems[0], { title: '审核报告', owner: '同事', plan: '复核', dueAt: '2026-12-26 00:10' });
+  await action.commitDraft();
+  assert.equal(adds(), 1);
+  assert.equal(events[0].title, '[Q1] 审核报告');
+  assert.equal(events[0].location.location, 'Room A');
+  assert.match(events[0].description, /责任人：同事\n行动计划：\n复核\nPi Go: /);
+  assert.equal(events[0].startTime, new Date(2026, 11, 25, 23, 40).getTime());
+  assert.equal(events[0].endTime, new Date(2026, 11, 26, 0, 10).getTime());
+  assert.equal(action.state.tasks[0].calendarEventId, initial.calendarEventId);
+});
+
+test('completion, undo and widget changes silence and restore reminders without losing history', async t => {
+  const { events, adds } = mockCalendar(t);
+  const action = controller();
+  const initial = await createCalendarTask(action);
+  await action.toggleDone(initial);
+  assert.deepEqual(events[0].reminderTime, []);
+  await action.undoLastDone();
+  assert.deepEqual(events[0].reminderTime, [30, 120]);
+  for (const done of [true, false]) {
+    await action.applyWidgetToggles([{ taskId: initial.id, done, toggledAt: action.state.tasks[0].updatedAt + 1 }]);
+    assert.deepEqual(events[0].reminderTime, done ? [] : [30, 120]);
+  }
+  assert.equal(adds(), 1);
+});
+
+test('invalid dates cannot be silently truncated, rolled over or scheduled at a fallback time', async t => {
+  const { events } = mockCalendar(t);
+  const action = controller();
+  const initial = await createCalendarTask(action);
+  action.openTaskEditor(initial);
+  for (const due of ['2026-12-22=1992', '2026-02-29', '2026-11-31', '2026-12-23 24:10', '2026-12-23 08:60']) {
+    assert.equal(parseDueTimestamp(due), 0);
+    action.state.draftItems[0].dueAt = due;
+    await action.commitDraft();
+    assert.match(action.state.draftError, /截止日期/);
+    assert.equal(action.state.tasks[0].dueAt, '2026-12-23');
+  }
+  assert.equal(events.length, 1);
+  assert.equal(events[0].endTime, new Date(2026, 11, 23, 18).getTime());
+  assert.equal(parseDueTimestamp('2028-02-29T04:05'), new Date(2028, 1, 29, 4, 5).getTime());
+});
+
+test('disabling, clearing the date and deleting only remove the marked event, even with a stale ID', async t => {
+  const { events } = mockCalendar(t);
+  const action = controller();
+  const initial = await createCalendarTask(action);
+  const other = { ...events[0], description: '个人日程' };
+  events[0].id = 99;
+  events.push(other);
+  for (const change of [{ addToCalendar: false }, { dueAt: '' }]) {
+    action.openTaskEditor(action.state.tasks[0]);
+    Object.assign(action.state.draftItems[0], change);
+    await action.commitDraft();
+    assert.deepEqual(events, [other]);
+    assert.equal(action.state.tasks[0].calendarSynced, false);
+    assert.equal(action.state.tasks[0].calendarEventId, '');
+    action.openTaskEditor(action.state.tasks[0]);
+    Object.assign(action.state.draftItems[0], { addToCalendar: true, dueAt: '2026-12-23' });
+    await action.commitDraft();
+    assert.equal(events.length, 2);
+  }
+  await action.deleteTask(initial);
+  assert.deepEqual(events, [other]);
+  assert.equal(action.state.tasks.length, 0);
+});
+
+test('failed updates and removals stay retryable without showing a successful sync', async t => {
+  const { events } = mockCalendar(t);
+  const action = controller();
+  const initial = await createCalendarTask(action);
+  const cal = globalThis.pigoTestCalendar;
+  const { updateEvent, deleteEvent } = cal;
+  cal.updateEvent = async () => { throw new Error('offline'); };
+  await action.updateQuadrant(initial, 'Q1');
+  assert.equal(action.state.tasks[0].calendarSynced, false);
+  assert.match(action.state.error, /offline/);
+  cal.updateEvent = updateEvent;
+  await action.syncSingleToCalendar(initial);
+  assert.equal(events[0].title, '[Q1] 提交报告');
+  assert.equal(action.state.tasks[0].calendarSynced, true);
+  cal.deleteEvent = async () => { throw new Error('permission'); };
+  action.openTaskEditor(action.state.tasks[0]);
+  await action.deleteEditingTask();
+  assert.match(action.state.draftError, /permission/);
+  assert.equal(action.state.tasks.length, 1);
+  assert.equal(events.length, 1);
+  cal.deleteEvent = deleteEvent;
+  await action.deleteEditingTask();
+  assert.equal(action.state.tasks.length, 0);
+  assert.equal(events.length, 0);
+});
+
+test('a local write failure neither creates an orphan nor deletes a linked event', async t => {
+  const { events } = mockCalendar(t);
+  let fail = true;
+  const action = controller({ saveSetting: async () => { if (fail) throw new Error('full'); } });
+  await createCalendarTask(action);
+  assert.equal(events.length, 0);
+  fail = false;
+  await action.commitDraft();
+  assert.equal(events.length, 1);
+  fail = true;
+  await assert.rejects(action.deleteTask(action.state.tasks[0]));
+  assert.equal(events.length, 1);
+  assert.equal(action.state.tasks[0].calendarSynced, true);
+});
+
+test('an undo while the completion update is pending still restores both reminders', async t => {
+  const { events } = mockCalendar(t);
+  const action = controller();
+  const initial = await createCalendarTask(action);
+  const cal = globalThis.pigoTestCalendar;
+  const { updateEvent } = cal;
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  cal.updateEvent = async event => {
+    started.resolve();
+    await release.promise;
+    await updateEvent(event);
+  };
+  const first = action.toggleDone(initial);
+  await started.promise;
+  const second = action.toggleDone(initial);
+  release.resolve();
+  await Promise.all([first, second]);
+  assert.equal(action.state.tasks[0].status, 'open');
+  assert.deepEqual(events[0].reminderTime, [30, 120]);
+  assert.equal(events.length, 1);
+  assert.equal(action.state.undoTaskId, '');
+});
+
+const { planToday, overdueToday } = await import('../harmony/entry/src/main/ets/TodayAgenda.ets');
+const clock = (h, m = 0) => new Date(2026, 11, 22, h, m).getTime();
+
+test('today scheduling avoids overlapping meetings, local tasks and cross-day events and fits exact gaps', () => {
+  const slots = planToday([{ dueAt: '2026-12-22 11:00' }], 3, [
+    { start: clock(11), end: clock(12) },
+    { start: clock(-3), end: clock(9, 2) },
+    { start: clock(10, 2), end: clock(10, 18) },
+    { start: clock(11, 30), end: clock(12, 30) },
+  ], clock(8));
+  assert.deepEqual(slots, [
+    { start: clock(9, 2), end: clock(9, 32) },
+    { start: clock(9, 32), end: clock(10, 2) },
+    { start: clock(12, 30), end: clock(13) },
+  ]);
+});
+
+test('a fully booked or nearly finished day still gets future reminders without crossing midnight', () => {
+  for (const now of [clock(10), clock(23, 45)]) {
+    const slots = planToday([], 3, [{ start: clock(0), end: clock(24) }], now);
+    assert.equal(slots.length, 3);
+    assert.equal(new Set(slots.map(slot => slot.start)).size, 3);
+    for (const slot of slots) assert.ok(slot.start > now && slot.start < slot.end && slot.end < clock(24));
+  }
+  assert.deepEqual(planToday([], 1, [], clock(23, 59)), []);
+});
+
+test('overdue selection excludes finished, date-only today, future and unscheduled tasks', () => {
+  const rows = ['2026-12-22 07:00', '2026-12-22', '2026-12-21', '', '2026-12-25'].map(dueAt => ({ dueAt }));
+  rows.push({ dueAt: '2026-12-01', status: 'done' });
+  assert.deepEqual(overdueToday(rows, clock(9)), [rows[2], rows[0]]);
+});
+
+test('one tap enables reminders and updates existing events silently, even with simultaneous taps', async t => {
+  t.mock.method(Date, 'now', () => clock(9));
+  const { events, adds } = mockCalendar(t);
+  globalThis.pigoTestCalendars = [
+    { queryEventInstances: async () => [{ startTime: clock(-10), endTime: clock(-9),
+      instanceStartTime: clock(8), instanceEndTime: clock(10) }] },
+    { queryEventInstances: async () => [{ startTime: clock(10), endTime: clock(10, 30) }] },
+  ];
+  t.after(() => { delete globalThis.pigoTestCalendars; });
+  const settings = new Map();
+  const action = controller({}, settings);
+  action.openManualDraft(cwd);
+  for (const [title, addToCalendar] of [['A', true], ['B', false]]) {
+    action.addBlankDraftItem();
+    Object.assign(action.state.draftItems.at(-1), { title, dueAt: '2026-12-21', addToCalendar });
+  }
+  await action.commitDraft();
+  assert.equal(adds(), 1);
+  await Promise.all([action.arrangeToday(), action.arrangeToday()]);
+  assert.equal(action.state.notice, '');
+  assert.equal(action.state.error, '');
+  assert.equal(action.state.arranging, false);
+  assert.equal(adds(), 2);
+  assert.equal(events.find(e => e.title.endsWith('A')).id, 1);
+  assert.deepEqual(events.map(e => e.startTime).sort(), [clock(10, 30), clock(11)]);
+  for (const event of events) assert.deepEqual(event.reminderTime, [0]);
+  const restored = controller({}, settings);
+  restored.restorePending();
+  for (const item of restored.state.tasks) {
+    assert.ok(item.addToCalendar && item.calendarSynced);
+    const event = events.find(e => String(e.id) === item.calendarEventId);
+    assert.equal(event.startTime, parseDueTimestamp(item.remindAt));
+    assert.equal(event.endTime, parseDueTimestamp(item.dueAt));
+  }
+  await restored.arrangeToday();
+  assert.equal(adds(), 2);
+});
+
+test('single-row scheduling survives an unavailable calendar query and ignores unrelated items', async t => {
+  t.mock.method(Date, 'now', () => clock(13));
+  const { events } = mockCalendar(t);
+  globalThis.pigoTestCalendar.queryEventInstances = async () => { throw new Error('unavailable'); };
+  const original = ['a','b'].map(id => ({ ...task, id, quadrant: 'Q1', dueAt: '2026-12-21', status: 'open',
+    addToCalendar: false, calendarSynced: false, calendarEventId: '', remindAt: '' }));
+  const action = controller({}, new Map([['action_tasks_local_v1', JSON.stringify(original)]]));
+  await action.arrangeToday('a');
+  assert.equal(action.state.notice, '');
+  assert.equal(events.length, 1);
+  assert.ok(events[0].startTime > clock(13));
+  assert.deepEqual(action.state.tasks.find(row => row.id === 'b'), original[1]);
+  await action.arrangeToday('a');
+  assert.equal(events.length, 1);
+  await action.toggleDone(action.state.tasks.find(row => row.id === 'a'));
+  assert.deepEqual(events[0].reminderTime, []);
+  await action.undoLastDone();
+  assert.deepEqual(events[0].reminderTime, [0]);
 });

@@ -434,17 +434,19 @@ export function formatLocalDate(date: Date): string {
 export function parseDueTimestamp(dueAt: string): number {
   const clean = dueAt.trim();
   if (!clean) return 0;
-  const match = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s](\d{1,2}):(\d{2}))?/.exec(clean);
+  const match = /^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s](\d{1,2}):(\d{2}))?$/.exec(clean);
   if (match) {
     const year = Number(match[1]);
     const month = Number(match[2]) - 1;
     const day = Number(match[3]);
     const hour = match[4] !== undefined ? Number(match[4]) : 18;
     const minute = match[5] !== undefined ? Number(match[5]) : 0;
-    return new Date(year, month, day, hour, minute, 0, 0).getTime();
+    const date = new Date(year, month, day, hour, minute, 0, 0);
+    if (date.getFullYear() !== year || date.getMonth() !== month || date.getDate() !== day ||
+      date.getHours() !== hour || date.getMinutes() !== minute) return 0;
+    return date.getTime();
   }
-  const ts = Date.parse(clean);
-  return Number.isFinite(ts) ? ts : 0;
+  return 0;
 }
 
 export function isTaskOverdue(dueAt: string, nowMs: number = Date.now()): boolean {

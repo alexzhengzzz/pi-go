@@ -1,3 +1,4 @@
+import { usageStats } from './UsageStats';
 import type { common } from '@kit.AbilityKit';
 import { util } from '@kit.ArkTS';
 import type { UIContext } from '@kit.ArkUI';
@@ -7,12 +8,15 @@ import type { Companion } from '../CredentialVault';
 import {
   aiTaskDecomposeSystemPrompt,
   findTaskDraftBlock,
+  formatLocalDateTime,
   isSelfOwner,
   parseActionTaskDraft,
+  parseDueTimestamp,
   shiftDueDate,
 } from '../ActionTasks';
 import type { ActionDraftItem, ActionQuadrant, ActionTaskItem } from '../ActionTasks';
-import { addTaskToHarmonyCalendar } from '../CalendarSync';
+import { overdueToday, planToday } from '../TodayAgenda';
+import { readTodayAgenda, syncTaskCalendar } from '../CalendarSync';
 import { buildPendingTaskFollowUpPrompt, isPendingDecisionPlan } from '../DecisionCards';
 import type { WidgetTaskToggle } from '../InboxWidget';
 import { aiQuickChat, aiQuickErrorText } from './AiQuickClient';
@@ -42,10 +46,40 @@ export interface ActionTaskHost {
   publishWidgets?: () => void;
 }
 
+// ForEach retains the row by localId. Keep the same observed object for the
+// lifetime of the draft so the editor and its picker always see the same fields.
+@ObservedV2
+class EditableDraftItem implements ActionDraftItem {
+  readonly localId: string;
+  @Trace title: string = '';
+  @Trace plan: string = '';
+  @Trace owner: string = '';
+  @Trace quadrant: ActionQuadrant = 'Q2';
+  @Trace dueAt: string = '';
+  @Trace remindAt: string = '';
+  @Trace addToCalendar: boolean = false;
+
+  constructor(item: ActionDraftItem) {
+    this.localId = item.localId;
+    this.update(item);
+  }
+
+  update(item: ActionDraftItem): void {
+    this.title = item.title;
+    this.plan = item.plan;
+    this.owner = item.owner;
+    this.quadrant = item.quadrant;
+    this.dueAt = item.dueAt;
+    this.remindAt = item.remindAt;
+    this.addToCalendar = item.addToCalendar;
+  }
+}
+
 @ObservedV2
 export class ActionTaskState {
   @Trace tasks: ActionTaskItem[] = [];
   @Trace saving: boolean = false;
+  @Trace arranging: boolean = false;
   @Trace error: string = '';
   @Trace notice: string = '';
   @Trace undoTaskId: string = '';
@@ -65,7 +99,7 @@ export class ActionTaskState {
   @Trace draftSessionId: string = '';
   @Trace draftKey: string = '';
   @Trace editingTaskId: string = '';
-  @Trace draftItems: ActionDraftItem[] = [];
+  @Trace draftItems: EditableDraftItem[] = [];
   @Trace pendingCommit: boolean = false;
   @Trace draftError: string = '';
   @Trace ownersList: string[] = ['我'];
@@ -144,6 +178,67 @@ export class ActionTaskController {
     this.host.publishWidgets?.();
   }
 
+  // All mutations replace the changed rows. Commit their IDs before touching
+  // CalendarKit so a failed local save cannot leave an untracked new event.
+  private async saveWithCalendar(next: ActionTaskItem[]): Promise<string> {
+    const previous = new Set<ActionTaskItem>(this.state.tasks);
+    const changes = next.filter((task: ActionTaskItem): boolean => task.addToCalendar && !previous.has(task));
+    for (const task of changes) task.calendarSynced = false;
+    await this.persistTasks(next);
+    if (!changes.length) return '';
+    const context = this.host.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+    let error = '';
+    let saved = false;
+    for (const task of changes) {
+      if (!this.state.tasks.includes(task)) continue;
+      if (!context) {
+        error = '无法连接系统日历';
+        break;
+      }
+      const result = await syncTaskCalendar(context, task);
+      // Never apply a late reply to a newer edit or resurrect a deleted row.
+      if (!this.state.tasks.includes(task)) continue;
+      if (result.ok) {
+        task.calendarEventId = result.eventId;
+        task.calendarSynced = true;
+        saved = true;
+      } else if (!error) {
+        error = result.error;
+      }
+    }
+    if (saved) {
+      try {
+        await this.persistTasks(this.state.tasks);
+      } catch {
+        for (const task of changes) task.calendarSynced = false;
+        error = '日程已写入，同步状态保存失败，请重新保存待办';
+      }
+    }
+    if (error) this.state.error = error;
+    return error;
+  }
+
+  // Keep the local link intact on permission or deletion errors so the user
+  // can retry without having to find the event manually.
+  private async unlinkCalendar(task: ActionTaskItem): Promise<string> {
+    if (!task.addToCalendar && !task.calendarEventId) return '';
+    const context = this.host.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+    if (!context) return '无法连接系统日历';
+    // Persist the pending state first. If the final local save fails after
+    // removal, the old row must not claim its calendar link is still valid.
+    if (task.calendarSynced) {
+      task.calendarSynced = false;
+      try {
+        await this.persistTasks(this.state.tasks);
+      } catch {
+        task.calendarSynced = true;
+        return '本机保存失败，请重试';
+      }
+    }
+    const result = await syncTaskCalendar(context, task, true);
+    return result.error;
+  }
+
   openTaskById(taskId: string): boolean {
     this.loadLocal();
     if (!taskId) return false;
@@ -194,7 +289,7 @@ export class ActionTaskController {
       this.host.publishWidgets?.();
       return false;
     }
-    await this.persistTasks(next);
+    await this.saveWithCalendar(next);
     return true;
   }
 
@@ -275,7 +370,7 @@ export class ActionTaskController {
     this.state.draftKey = util.generateRandomUUID();
     this.state.editingTaskId = '';
     this.editingTask = undefined;
-    this.state.draftItems = parsed.items;
+    this.state.draftItems = parsed.items.map((item: ActionDraftItem) => new EditableDraftItem(item));
     this.state.draftError = '';
     this.state.aiSentence = '';
     this.state.aiDecomposing = false;
@@ -340,7 +435,7 @@ export class ActionTaskController {
     this.state.draftComputerName = item.computerName || this.computerName(item.computerId);
     this.state.draftSessionId = item.sourceSessionId;
     this.state.draftKey = `edit:${item.id}`;
-    this.state.draftItems = [{
+    this.state.draftItems = [new EditableDraftItem({
       localId: item.id,
       title: item.title,
       plan: item.plan,
@@ -349,7 +444,7 @@ export class ActionTaskController {
       dueAt: item.dueAt,
       remindAt: item.remindAt,
       addToCalendar: item.addToCalendar,
-    }];
+    })];
     this.state.draftError = '';
     this.state.aiSentence = '';
     this.state.aiDecomposing = false;
@@ -381,7 +476,7 @@ export class ActionTaskController {
       remindAt: '',
       addToCalendar: true,
     };
-    this.state.draftItems = this.state.draftItems.concat([next]);
+    this.state.draftItems = this.state.draftItems.concat([new EditableDraftItem(next)]);
   }
 
   removeDraftItem(localId: string): void {
@@ -389,8 +484,8 @@ export class ActionTaskController {
   }
 
   updateDraftItem(localId: string, updater: (item: ActionDraftItem) => ActionDraftItem): void {
-    this.state.draftItems = this.state.draftItems.map((item: ActionDraftItem): ActionDraftItem =>
-      item.localId === localId ? updater(item) : item);
+    const item = this.state.draftItems.find((draft: EditableDraftItem): boolean => draft.localId === localId);
+    if (item) item.update(updater(item));
   }
 
   setDraftOwner(localId: string, owner: string): void {
@@ -434,13 +529,13 @@ export class ActionTaskController {
         existing.add(item.title.trim());
       }
       const stamp = Date.now();
-      const additions: ActionDraftItem[] = [];
+      const additions: EditableDraftItem[] = [];
       for (let i = 0; i < parsed.items.length && additions.length < 50; i++) {
         const item = parsed.items[i];
         const title = item.title.trim();
         if (!title || existing.has(title)) continue;
         existing.add(title);
-        additions.push({
+        additions.push(new EditableDraftItem({
           localId: `ai-${stamp}-${additions.length + 1}`,
           title: item.title,
           plan: item.plan,
@@ -449,7 +544,7 @@ export class ActionTaskController {
           dueAt: item.dueAt,
           remindAt: item.remindAt,
           addToCalendar: item.addToCalendar,
-        });
+        }));
       }
       if (!additions.length) {
         this.state.aiError = 'AI 拆出的内容与已有条目重复';
@@ -461,6 +556,7 @@ export class ActionTaskController {
       }
       if (ownersChanged) await this.persistOwners().catch(() => {});
       this.state.draftItems = this.state.draftItems.concat(additions);
+      usageStats.record('decompose');
       this.state.aiSentence = '';
       this.state.aiNotice = `AI 拆出 ${additions.length} 条，点选修改后确认落盘`;
     } catch (error) {
@@ -473,6 +569,11 @@ export class ActionTaskController {
   async commitDraft(): Promise<void> {
     this.loadLocal();
     if (this.state.saving) return;
+    if (this.state.draftItems.some((item: ActionDraftItem): boolean =>
+      !!item.title.trim() && !!item.dueAt.trim() && parseDueTimestamp(item.dueAt) <= 0)) {
+      this.state.draftError = '请输入有效的截止日期，如 2026-12-25 或 2026-12-25 08:00';
+      return;
+    }
     if (this.state.editingTaskId && this.editingTask) {
       await this.saveEditedTask();
       return;
@@ -524,34 +625,19 @@ export class ActionTaskController {
         created.push(task);
       }
 
-      let calendarSynced = 0;
-      let calendarError = '';
-      const abilityCtx = this.host.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
-      if (abilityCtx) {
-        for (const task of created) {
-          if (!task.addToCalendar) continue;
-          const cal = await addTaskToHarmonyCalendar(abilityCtx, task);
-          if (cal.ok && cal.eventId) {
-            task.calendarEventId = cal.eventId;
-            task.calendarSynced = true;
-            calendarSynced += 1;
-          } else if (cal.error && !calendarError) {
-            calendarError = cal.error;
-          }
-        }
-      }
-
       if (ownersChanged) await this.persistOwners();
-      await this.persistTasks(created.concat(this.state.tasks));
+      const calendarError = await this.saveWithCalendar(created.concat(this.state.tasks));
+      usageStats.record('create');
+      const calendarSynced = created.filter((task: ActionTaskItem): boolean => task.calendarSynced).length;
 
       this.state.draftVisible = false;
       this.clearNotice();
       this.state.locateTaskId = created.length === 1 ? created[0].id : '';
       this.state.postCommitBanner = created.length === 1 && !created[0].dueAt
         ? '已加入未排期' : `已保存 ${created.length} 条待办`;
-      this.state.notice = calendarSynced > 0
-        ? `已保存 ${created.length} 条事项，并写入 ${calendarSynced} 条系统日程`
-        : (calendarError ? `已保存 ${created.length} 条事项（${calendarError}）` : this.state.postCommitBanner);
+      this.state.notice = calendarError ? `已保存 ${created.length} 条事项（${calendarError}）` :
+        (calendarSynced > 0 ? `已保存 ${created.length} 条事项，并写入 ${calendarSynced} 条系统日程` :
+          this.state.postCommitBanner);
       this.host.celebrate();
     } catch {
       this.state.draftError = '本机保存失败，请重试';
@@ -561,7 +647,7 @@ export class ActionTaskController {
   }
 
   private async saveEditedTask(): Promise<void> {
-    const target = this.editingTask;
+    const target = this.state.tasks.find((t: ActionTaskItem): boolean => t.id === this.state.editingTaskId);
     const edited = this.state.draftItems[0];
     if (!target || !edited || !edited.title.trim()) {
       this.state.draftError = '请填写事项标题';
@@ -579,7 +665,7 @@ export class ActionTaskController {
         owner: owner,
         quadrant: edited.quadrant,
         dueAt: edited.dueAt.trim().slice(0, 40),
-        remindAt: edited.remindAt.trim().slice(0, 40),
+        remindAt: edited.dueAt.trim() === target.dueAt ? edited.remindAt.trim().slice(0, 40) : '',
         addToCalendar: edited.addToCalendar && edited.dueAt.trim().length > 0,
         calendarEventId: target.calendarEventId,
         calendarSynced: target.calendarSynced,
@@ -592,26 +678,18 @@ export class ActionTaskController {
         computerId: target.computerId,
         computerName: target.computerName,
       };
-      let calendarError = '';
-      if (updated.addToCalendar) {
-        const abilityCtx = this.host.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
-        if (abilityCtx) {
-          // Reconcile on every edit so legacy false-positive sync badges can be repaired by saving once.
-          const cal = await addTaskToHarmonyCalendar(abilityCtx, updated);
-          if (cal.ok && cal.eventId) {
-            updated.calendarEventId = cal.eventId;
-            updated.calendarSynced = true;
-          } else {
-            updated.calendarSynced = false;
-            calendarError = cal.error || '写入日历失败';
-          }
-        } else {
-          calendarError = '无法连接系统日历';
+      if (!updated.addToCalendar) {
+        const error = await this.unlinkCalendar(target);
+        if (error) {
+          this.state.draftError = error;
+          return;
         }
+        updated.calendarEventId = '';
+        updated.calendarSynced = false;
       }
       const next = this.state.tasks.map((t: ActionTaskItem): ActionTaskItem =>
         t.id === target.id ? updated : t);
-      await this.persistTasks(next);
+      const calendarError = await this.saveWithCalendar(next);
       this.state.draftVisible = false;
       this.state.editingTaskId = '';
       this.editingTask = undefined;
@@ -661,8 +739,8 @@ export class ActionTaskController {
       this.editingTask = undefined;
       this.clearNotice();
       this.state.notice = '已删除事项';
-    } catch {
-      this.state.draftError = '删除失败，请重试';
+    } catch (error) {
+      this.state.draftError = error instanceof Error ? error.message : '删除失败，请重试';
     } finally {
       this.state.saving = false;
     }
@@ -722,12 +800,13 @@ export class ActionTaskController {
       this.state.recentlyDoneIds = this.state.recentlyDoneIds.concat([current.id]);
     }
     try {
-      await this.persistTasks(next);
+      await this.saveWithCalendar(next);
     } catch {
       this.state.recentlyDoneIds = this.state.recentlyDoneIds.filter((id: string): boolean => id !== current.id);
       return;
     }
     if (nextStatus === 'done') {
+      usageStats.record('done');
       this.clearNotice();
       this.state.undoTaskId = current.id;
       this.state.notice = `已闭环「${current.title}」`;
@@ -742,33 +821,83 @@ export class ActionTaskController {
     }
   }
 
+  private rescheduled(t: ActionTaskItem, nextDue: string, now: number): ActionTaskItem {
+    return {
+      id: t.id,
+      title: t.title,
+      plan: t.plan,
+      owner: t.owner,
+      quadrant: t.quadrant,
+      dueAt: nextDue,
+      remindAt: '',
+      addToCalendar: t.addToCalendar,
+      calendarEventId: t.calendarEventId,
+      calendarSynced: t.calendarSynced,
+      status: t.status,
+      sourceSessionId: t.sourceSessionId,
+      cwd: t.cwd,
+      createdAt: t.createdAt,
+      updatedAt: now,
+      completedAt: t.completedAt,
+      computerId: t.computerId,
+      computerName: t.computerName,
+    };
+  }
+
+  async arrangeToday(taskId: string = ''): Promise<void> {
+    this.loadLocal();
+    if (!this.localLoaded || this.state.arranging || this.state.saving || this.state.draftVisible) return;
+    const started = Date.now();
+    const targets = overdueToday(this.boardTasks(), started).filter((t: ActionTaskItem): boolean =>
+      !taskId || t.id === taskId);
+    if (!targets.length) return;
+    this.state.arranging = true;
+    this.state.saving = true;
+    this.clearNotice();
+    this.state.error = '';
+    try {
+      const context = this.host.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
+      if (!context) throw new Error('无法连接系统日历');
+      const busy = await readTodayAgenda(context, started);
+      const now = Date.now();
+      if (now >= new Date(started).setHours(24, 0, 0, 0) || now < started) {
+        throw new Error('日期已变化，请重新安排');
+      }
+      const tasks = this.boardTasks();
+      const pending = targets.filter((t: ActionTaskItem): boolean => tasks.includes(t));
+      if (!pending.length) return;
+      const slots = planToday(tasks, pending.length, busy, now);
+      if (!slots.length) {
+        this.state.error = '今天已没有可提醒的时间，已保留原日期';
+        return;
+      }
+      const next = this.state.tasks.map((t: ActionTaskItem): ActionTaskItem => {
+        const index = pending.indexOf(t);
+        if (index < 0) return t;
+        const slot = slots[index];
+        const updated = this.rescheduled(t, formatLocalDateTime(new Date(slot.end)), now);
+        updated.addToCalendar = true;
+        updated.remindAt = formatLocalDateTime(new Date(slot.start));
+        return updated;
+      });
+      await this.saveWithCalendar(next);
+      this.state.boardNow = Date.now();
+    } catch (e) {
+      this.state.error = this.state.error || (e instanceof Error ? e.message : '读取日历失败，未修改待办');
+    } finally {
+      this.state.saving = false;
+      this.state.arranging = false;
+    }
+  }
+
   async postponeTask(item: ActionTaskItem, days: number): Promise<void> {
-    const nextDue = shiftDueDate(item.dueAt, days);
+    const current = this.state.tasks.find((t: ActionTaskItem): boolean => t.id === item.id);
+    if (!current) return;
+    const nextDue = shiftDueDate(current.dueAt, days);
     const now = Date.now();
-    const next = this.state.tasks.map((t: ActionTaskItem): ActionTaskItem => {
-      if (t.id !== item.id) return t;
-      return {
-        id: t.id,
-        title: t.title,
-        plan: t.plan,
-        owner: t.owner,
-        quadrant: t.quadrant,
-        dueAt: nextDue,
-        remindAt: t.remindAt,
-        addToCalendar: t.addToCalendar,
-        calendarEventId: t.calendarEventId,
-        calendarSynced: t.calendarSynced,
-        status: t.status,
-        sourceSessionId: t.sourceSessionId,
-        cwd: t.cwd,
-        createdAt: t.createdAt,
-        updatedAt: now,
-        completedAt: t.completedAt,
-        computerId: t.computerId,
-        computerName: t.computerName,
-      };
-    });
-    await this.persistTasks(next);
+    const next = this.state.tasks.map((t: ActionTaskItem): ActionTaskItem =>
+      t.id === item.id ? this.rescheduled(t, nextDue, now) : t);
+    await this.saveWithCalendar(next);
     this.clearNotice();
     this.state.notice = `已延期至 ${nextDue}`;
   }
@@ -798,16 +927,13 @@ export class ActionTaskController {
         computerName: t.computerName,
       };
     });
-    await this.persistTasks(next);
+    await this.saveWithCalendar(next);
   }
 
   async syncSingleToCalendar(item: ActionTaskItem): Promise<void> {
-    const abilityCtx = this.host.getUIContext().getHostContext() as common.UIAbilityContext | undefined;
-    if (!abilityCtx) return;
-    const cal = await addTaskToHarmonyCalendar(abilityCtx, item);
-    if (!cal.ok) {
-      this.clearNotice();
-      this.state.notice = cal.error || '写入日历失败';
+    const current = this.state.tasks.find((t: ActionTaskItem): boolean => t.id === item.id);
+    if (!current || parseDueTimestamp(current.dueAt) <= 0) {
+      this.state.notice = '请先设置有效的截止日期';
       return;
     }
     const now = Date.now();
@@ -822,8 +948,8 @@ export class ActionTaskController {
         dueAt: t.dueAt,
         remindAt: t.remindAt,
         addToCalendar: true,
-        calendarEventId: cal.eventId,
-        calendarSynced: true,
+        calendarEventId: t.calendarEventId,
+        calendarSynced: false,
         status: t.status,
         sourceSessionId: t.sourceSessionId,
         cwd: t.cwd,
@@ -834,12 +960,16 @@ export class ActionTaskController {
         computerName: t.computerName,
       };
     });
-    await this.persistTasks(next);
+    const error = await this.saveWithCalendar(next);
     this.clearNotice();
-    this.state.notice = '已写入系统日历';
+    this.state.notice = error || '已写入系统日历';
   }
 
   async deleteTask(item: ActionTaskItem): Promise<void> {
+    const current = this.state.tasks.find((t: ActionTaskItem): boolean => t.id === item.id);
+    if (!current) return;
+    const error = await this.unlinkCalendar(current);
+    if (error) throw new Error(error);
     const next = this.state.tasks.filter((t: ActionTaskItem): boolean => t.id !== item.id);
     if (this.state.recentlyDoneIds.includes(item.id)) {
       this.state.recentlyDoneIds = this.state.recentlyDoneIds.filter((id: string): boolean => id !== item.id);

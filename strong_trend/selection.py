@@ -254,12 +254,10 @@ def candidate_days(code):
 
 def qualify(client, item):
     path, (s, prev, offset, expected) = item
-    m = minute_window(client, (path, s["market"], s["code"], s["date"], offset, 5))
-    q = (
-        intraday_quality(m)
-        if m is not None and m.date.unique().tolist() == expected
-        else None
+    m = minute_window(
+        client, (path, s["market"], s["code"], s["date"], offset, 5), expected=expected
     )
+    q = intraday_quality(m)
     s["intraday_15m"] = q["intraday_pattern"] if q else "缺失"
     return bucket(s, prev, q), s
 

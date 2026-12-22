@@ -33,7 +33,7 @@ const routes = new Set(['/open', '/new', '/catalog', '/projects', '/authorize', 
   '/create-workspace', '/recall-workspace', '/close-workspace', '/rename-workspace', '/remove-workspace', '/delete-session', '/workspaces', '/workspace-candidates', '/workspace-library', '/session-deleted',
   '/schedules/sync', '/schedules/update', '/schedules/result', '/alerts/emit', '/alerts/sync', '/alerts/delete',
   '/tasks/sync', '/tasks/commit', '/tasks/commit-v2', '/tasks/update', '/tasks/delete', '/tasks/local-update',
-  '/feed/push', '/feed/list', '/feed/detail', '/feed/read', '/feed/read-all', '/feed/star', '/feed/delete', '/feed/action', '/feed/image', '/feed/pending-push']);
+  '/feed/trend', '/feed/push', '/feed/list', '/feed/detail', '/feed/read', '/feed/read-all', '/feed/star', '/feed/delete', '/feed/action', '/feed/image', '/feed/pending-push']);
 const bodyLimit = 8192;
 const taskCommand = [process.execPath, fileURLToPath(new URL('../scripts/pigo-task.mjs', import.meta.url))]
   .map((argument) => "'" + argument.replaceAll("'", "'\"'\"'") + "'").join(' ');
@@ -93,7 +93,7 @@ async function trashSession(path) {
   await run('/usr/bin/osascript', ['-l', 'JavaScript', '-e', script, path], { timeout: 8000 });
 }
 
-export function createDaemonHost({ registry, runtimes, schedules, alerts, tasks, feed, profile = daemonProfile(), trash = trashSession, hasExternalPi = externalPiRunning }) {
+export function createDaemonHost({ registry, runtimes, schedules, alerts, tasks, feed, trend, profile = daemonProfile(), trash = trashSession, hasExternalPi = externalPiRunning }) {
   let revision = randomUUID();
   const deletedSessions = new Set();
   const busyWorkspaces = new Set();
@@ -284,6 +284,11 @@ export function createDaemonHost({ registry, runtimes, schedules, alerts, tasks,
       }
       if (request.url.startsWith('/feed/')) {
         if (!feed) return reply(response, 404, { error: 'feed_unsupported' });
+        if (request.url === '/feed/trend') {
+          if (!trend) return reply(response, 404, { error: 'trend_unsupported' });
+          const [status, data] = trend.sync(input);
+          return reply(response, status, data);
+        }
         if (request.url === '/feed/push') {
           const [status, data] = feed.push(input);
           return reply(response, status, data);

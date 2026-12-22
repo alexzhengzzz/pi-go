@@ -336,7 +336,58 @@ export interface ActiveLiveCard {
   updated_at: number;
 }
 
+export interface TrendChange {
+  date: string;
+  group: string;
+  label: string;
+}
+
+export interface TrendCandidate {
+  id: string;
+  name: string;
+  reason: string;
+}
+
+export interface TrendCheck {
+  text: string;
+  passed: boolean;
+}
+
+export interface TrendRow extends TrendCandidate {
+  change?: number;
+  checks?: TrendCheck[];
+  bars?: number[][];
+  start?: string;
+  group: string;
+  label: string;
+  score?: number;
+  close?: number;
+  ma10?: number;
+  history: TrendChange[];
+}
+
+export interface TrendMarket {
+  scanned: number;
+  entries: TrendRow[];
+}
+
+export interface TrendSnapshot {
+  market?: TrendMarket;
+  enabled: boolean;
+  symbols: string[];
+  discovery: boolean;
+  digest: boolean;
+  alerts: boolean;
+  revision: number;
+  date: string;
+  rows: TrendRow[];
+  candidates: TrendCandidate[];
+  running: boolean;
+  error: string;
+}
+
 export interface BridgeReply {
+  trend?: TrendSnapshot;
   cards?: FeedCard[];
   card?: FeedCard;
   next_cursor?: string | null;
@@ -421,6 +472,10 @@ export interface HistoryImage {
 }
 
 export interface Payload {
+  symbols?: string[];
+  discovery?: boolean;
+  digest?: boolean;
+  alerts?: boolean;
   agent?: string;
   enabled?: boolean;
   device?: string;

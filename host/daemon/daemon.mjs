@@ -18,6 +18,7 @@ import { desktopHosts } from '../bridge/local-ipc.mjs';
 import { stateDirectory } from '../bridge/session-metadata.mjs';
 import { WorkspaceRegistry } from './registry.mjs';
 import { RuntimePool } from './runtimes.mjs';
+import { TrendWatch } from './trend-watch.mjs';
 import { ScheduleService } from './schedules.mjs';
 import { AlertService } from './alerts.mjs';
 import { FeedService, bridgeAlertToCard, bridgeScheduleRunToCard } from './feed.mjs';
@@ -85,7 +86,12 @@ async function main() {
   // from the Orca desktop have no Pi Go worker to push live cards).
   const orcaLive = feed ? new OrcaLiveMonitor({ feed }) : undefined;
   orcaLive?.start();
-  const host = createDaemonHost({ registry, runtimes, schedules, alerts, tasks, feed });
+  let trend;
+  if (feed) {
+    try { trend = new TrendWatch(join(directory, 'trend-watch.json'), { feed }); }
+    catch (error) { process.stderr.write(`pi-go trend unavailable: ${error.message}\n`); }
+  }
+  const host = createDaemonHost({ registry, runtimes, schedules, alerts, tasks, feed, trend });
 
   await host.resumeWorkspaceClosures();
   await new Promise((resolve, reject) => {
@@ -93,6 +99,7 @@ async function main() {
     host.server.listen(host.path, () => { host.server.off('error', reject); resolve(); });
   });
   process.stderr.write(`pi-go daemon: serving ${host.path}\n`);
+  trend?.start();
   try { schedules?.start(); }
   catch (error) {
     try { schedules.stop(); } catch {}
@@ -103,6 +110,7 @@ async function main() {
   const stop = async () => {
     if (stopping) return;
     stopping = true;
+    trend?.stop();
     orcaLive?.stop();
     host.shutdown();
     try { schedules?.stop(); }

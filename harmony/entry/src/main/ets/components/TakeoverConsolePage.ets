@@ -140,6 +140,7 @@ export struct TakeoverConsolePage {
         (this.store.addingComputer ? (this.store.pairingComputerId ? '添加连接' : '添加电脑') : '电脑管理') :
         this.store.minePage === 'automation' ? '自动化设置' :
         this.store.minePage === 'notifications' ? '通知' :
+        this.store.minePage === 'usage' ? '使用统计' :
         this.store.minePage === 'advanced' ? '高级' : '我的')
         .fontSize(this.store.minePage ? 20 : 24).fontFamily($r('app.string.reading_font')).fontWeight(FontWeight.Medium).fontColor($r('app.color.pigo_text')).layoutWeight(1)
       if (this.store.minePage === 'automation' && this.store.isPaired) {

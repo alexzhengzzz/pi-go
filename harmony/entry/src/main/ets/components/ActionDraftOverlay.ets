@@ -1,5 +1,6 @@
 import {
   ActionDraftItem,
+  ActionTaskItem,
   formatLocalDate,
   formatLocalDateTime,
   parseDueTimestamp,
@@ -25,12 +26,19 @@ export struct ActionDraftOverlay {
     if (state.editingTaskId && state.editDate) this.expandedDateId = state.editingTaskId;
   }
 
+  private hasLinkedCalendar(): boolean {
+    const state = this.store.actionTasks.state;
+    return !!state.editingTaskId && state.tasks.some((task: ActionTaskItem): boolean =>
+      task.id === state.editingTaskId && (task.addToCalendar || !!task.calendarEventId));
+  }
+
   private async confirmDelete(): Promise<void> {
     const id = this.store.actionTasks.state.editingTaskId;
     try {
       const result = await this.getUIContext().getPromptAction().showDialog({
         title: '删除待办？',
-        message: this.store.actionTasks.state.draftItems[0].title,
+        message: this.store.actionTasks.state.draftItems[0].title +
+          (this.hasLinkedCalendar() ? '\n关联的系统日程也将删除。' : ''),
         buttons: [{ text: '取消', color: $r('app.color.pigo_text') },
           { text: '删除', color: $r('app.color.pigo_error') }]
       });
@@ -277,6 +285,10 @@ export struct ActionDraftOverlay {
           }.alignItems(VerticalAlign.Center)
         }
       }.width('100%').alignItems(VerticalAlign.Center)
+
+      if (this.hasLinkedCalendar() && (!item.addToCalendar || !item.dueAt.trim())) {
+        Text('保存后将删除关联的系统日程').fontSize(12).fontColor($r('app.color.pigo_error'))
+      }
 
       if (this.expandedOwnerId === item.localId) {
         Column({ space: 8 }) {

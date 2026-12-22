@@ -131,11 +131,12 @@ function makeHost(shared) {
   };
 }
 
-test('home tabs expose info/ai/todo and info uses a single row with all content by default', () => {
+test('home tabs expose info/ai/todo/meditation and info uses a single row with all content by default', () => {
   assert.deepEqual(FEED_HOME_TABS.map((t) => [t.id, t.label]), [
     ['info', '资讯'],
     ['ai', 'AI'],
     ['todo', '待办'],
+    ['meditation', '静心'],
   ]);
   assert.deepEqual(FEED_CHANNEL_TABS.map((t) => [t.id, t.label]), [
     ['info', '综合'],
@@ -235,6 +236,29 @@ test('FeedController separates 资讯 (stock+daily) from AI (agent+system) and c
   controller.selectHomeTab('info');
   assert.equal(controller.state.activeHomeTab, 'info');
   assert.equal(controller.state.activeChannel, 'daily');
+});
+
+test('静心 is local, restores on relaunch and leaves both feed selections intact', (t) => {
+  const shared = { settings: new Map(), requests: [], remoteCards: [] };
+  const feed = new FeedController(makeHost(shared));
+  t.after(() => feed.dispose());
+  feed.selectChannel('daily');
+  feed.selectHomeTab('ai');
+  feed.selectViewTab('done');
+  const before = shared.requests.length;
+  feed.selectHomeTab('meditation');
+  feed.selectHomeTab('meditation');
+  assert.equal(shared.requests.length, before);
+  assert.equal(feed.currentChannelUnreadCount(), 0);
+  assert.equal(feed.homeTabBadgeCount('meditation'), 0);
+  const restored = new FeedController(makeHost(shared));
+  t.after(() => restored.dispose());
+  restored.restoreCache();
+  assert.equal(restored.state.activeHomeTab, 'meditation');
+  restored.selectHomeTab('ai');
+  assert.equal(restored.state.activeViewTab, 'done');
+  restored.selectHomeTab('info');
+  assert.equal(restored.state.activeChannel, 'daily');
 });
 
 test('legacy prefs migrate starred, agent, and stock channels into 方案A home tabs', async (t) => {

@@ -11,7 +11,7 @@ const AI_QUICK_READ_TIMEOUT = 45000;
 // 硬性总超时：readTimeout 在「连接已建立但服务端不吐数据」时可能不触发，
 // 用 Promise.race 兜底，保证「拆解中」状态最多持续这么久。
 const AI_QUICK_TOTAL_TIMEOUT = 50000;
-const AI_QUICK_USER_TEXT_LIMIT = 2000;
+export const AI_QUICK_USER_TEXT_LIMIT = 2000;
 
 interface AiQuickMessage {
   role: string;

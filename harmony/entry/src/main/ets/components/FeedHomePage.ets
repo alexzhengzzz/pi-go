@@ -1,5 +1,6 @@
 import { taskSummary } from '../ActionTasks';
 import { curves } from '@kit.ArkUI';
+import { MeditationScene } from './MeditationScene';
 import { StockWatchCard } from './StockWatchCard';
 import { SectionTab } from './SectionTab';
 import { themedCardSurface } from '../Immersive';
@@ -12,7 +13,8 @@ import {
   FeedHomeTab,
   FeedHomeTabId,
   FeedViewTab,
-  FeedViewTabId
+  FeedViewTabId,
+  isLocalHomeTab
 } from '../model/FeedController';
 import { PiGoPageStore } from '../model/PiGoPageStore';
 import { ActiveLiveCard, FeedCard } from '../model/PiGoTypes';
@@ -218,6 +220,7 @@ export struct FeedHomePage {
       clearTimeout(this.scrollRestoreTimer);
       this.scrollRestoreTimer = -1;
     }
+    if (isLocalHomeTab(this.store.feed.state.activeHomeTab)) return;
     this.store.feed.saveScrollOffset(
       this.store.feed.state.activeChannel,
       this.currentScrollY,
@@ -230,7 +233,7 @@ export struct FeedHomePage {
       this.store.feed.state.activeViewTab === 'all';
   }
 
-  private stockWatchActive(): boolean {
+  private homeContentActive(): boolean {
     return this.store.visible && !this.store.showMine && !this.store.takeoverConsoleOpen &&
       !this.store.feed.state.activeCard && !this.store.actionTasks.state.draftVisible &&
       !this.store.fileController.state.textFilePreview && !this.store.fileController.state.markdownTableReader;
@@ -401,6 +404,7 @@ export struct FeedHomePage {
     const prevChannel = this.store.feed.state.activeChannel;
     const viewTab = this.store.feed.state.activeViewTab;
     if (prevTab === tabId) {
+      if (tabId === 'meditation') return;
       if (tabId === 'todo') {
         void this.store.reconcileWidgetToggles();
       } else if (this.currentScrollY > 40) {
@@ -410,14 +414,18 @@ export struct FeedHomePage {
       }
       return;
     }
-    if (prevTab !== 'todo') {
+    if (!isLocalHomeTab(prevTab)) {
       try {
         this.listScroller.closeAllSwipeActions();
       } catch {}
       this.store.feed.saveScrollOffset(prevChannel, this.currentScrollY, viewTab);
     }
     this.store.feed.selectHomeTab(tabId);
-    if (tabId === 'todo') {
+    if (isLocalHomeTab(tabId)) {
+      if (this.scrollRestoreTimer !== -1) {
+        clearTimeout(this.scrollRestoreTimer);
+        this.scrollRestoreTimer = -1;
+      }
       this.showScrollTop = false;
       this.currentScrollY = 0;
       this.store.feed.setScrolledDown(false);
@@ -491,7 +499,7 @@ export struct FeedHomePage {
     if (tab === 'todo') {
       return taskSummary(this.store.actionTasks.boardTasks(), this.store.actionTasks.state.boardNow);
     }
-    if (!this.store.isPaired) return '资讯 · AI · 待办';
+    if (!this.store.isPaired) return '资讯 · AI · 待办 · 静心';
     const count = this.store.feed.homeTabBadgeCount(tab);
     const state = this.store.feed.state;
     if (state.offlineNames.length) {
@@ -821,6 +829,10 @@ export struct FeedHomePage {
           .width('100%').height(44).borderRadius(8).fontSize(15)
           .backgroundColor(this.store.accentTint()).fontColor(this.store.accent())
           .onClick(() => { this.store.stockWatch.standalone = true; })
+        Button('静心', { type: ButtonType.Normal }).id('meditation-standalone')
+          .width('100%').height(44).borderRadius(8).fontSize(15)
+          .backgroundColor(this.store.accentTint()).fontColor(this.store.accent())
+          .onClick(() => { this.selectHomeTabWithScroll('meditation'); })
       }
       .alignItems(HorizontalAlign.Start).width('100%').constraintSize({ maxWidth: 400 })
       .padding(24).attributeModifier(themedCardSurface(this.store.darkMode, this.store.themeId))
@@ -938,10 +950,16 @@ export struct FeedHomePage {
       ForEach(FEED_HOME_TABS, (tab: FeedHomeTab) => {
         Button({ type: ButtonType.Normal }) {
           Row({ space: 4 }) {
-            SymbolGlyph(this.homeTabSymbol(tab.id, this.store.feed.state.activeHomeTab === tab.id))
-              .fontSize(14)
-              .fontColor([this.homeTabIconColor(tab.id, this.store.feed.state.activeHomeTab === tab.id)])
-              .accessibilityLevel('no')
+            if (tab.id === 'meditation') {
+              Image($r('app.media.ic_lotus')).width(17).height(17)
+                .fillColor(this.homeTabIconColor(tab.id, this.store.feed.state.activeHomeTab === tab.id))
+                .accessibilityLevel('no')
+            } else if (this.store.windowWidth >= 360 || this.homeTabBadge(tab.id) < 10) {
+              SymbolGlyph(this.homeTabSymbol(tab.id, this.store.feed.state.activeHomeTab === tab.id))
+                .fontSize(14)
+                .fontColor([this.homeTabIconColor(tab.id, this.store.feed.state.activeHomeTab === tab.id)])
+                .accessibilityLevel('no')
+            }
             Text(tab.label)
               .fontSize(13)
               .fontWeight(FontWeight.Medium)
@@ -975,7 +993,7 @@ export struct FeedHomePage {
       }, (tab: FeedHomeTab): string => `${tab.id}:${this.store.feed.state.activeHomeTab === tab.id ? 1 : 0}:${this.homeTabBadge(tab.id)}:${this.store.darkMode ? 1 : 0}`)
     }
     .id('feed-floating-tabs')
-    .width('100%').constraintSize({ maxWidth: 340 })
+    .width('100%').constraintSize({ maxWidth: 400 })
     .padding({ left: 5, right: 5, top: 4, bottom: 4 })
     .borderRadius(11)
     .backgroundColor(feedColors(this.store.darkMode).capsuleBg)
@@ -986,7 +1004,7 @@ export struct FeedHomePage {
   @Builder
   floatingThumbOverlays() {
     Column({ space: 10 }) {
-      if (this.store.feed.state.activeHomeTab !== 'todo' && (this.showScrollTop || this.store.feed.state.newArrivalCount > 0)) {
+      if (this.showScrollTop || this.store.feed.state.newArrivalCount > 0) {
         Row() {
           Blank().layoutWeight(1)
           Button({ type: ButtonType.Normal }) {
@@ -1030,7 +1048,7 @@ export struct FeedHomePage {
         )
       }
 
-      if (this.store.feed.state.activeHomeTab !== 'todo' && this.store.feed.state.undoCard) {
+      if (this.store.feed.state.undoCard) {
         FeedUndoToast({
           title: this.store.feed.state.undoTitle,
           seq: this.store.feed.state.undoSeq,
@@ -1050,7 +1068,8 @@ export struct FeedHomePage {
     .hitTestBehavior(HitTestMode.Transparent)
   }
 
-  build() {
+  @Builder
+  feedContent() {
     Column() {
       this.topHeader()
       Stack({ alignContent: Alignment.Bottom }) {
@@ -1072,7 +1091,7 @@ export struct FeedHomePage {
                 Button('‹ 返回欢迎页').height(40).padding(0).fontSize(14)
                   .backgroundColor(Color.Transparent).fontColor(this.store.accent())
                   .onClick(() => { this.store.stockWatch.standalone = false; })
-                StockWatchCard({ store: this.store, watch: this.store.stockWatch, active: this.stockWatchActive() })
+                StockWatchCard({ store: this.store, watch: this.store.stockWatch, active: this.homeContentActive() })
               }.width('100%').alignItems(HorizontalAlign.Start)
             }.width('100%').height('100%').align(Alignment.Top)
               .padding({ left: 16, right: 16, bottom: this.store.bottomPad() + 16 })
@@ -1084,7 +1103,7 @@ export struct FeedHomePage {
             List({ space: this.isCompactMode() ? 0 : 9, scroller: this.listScroller }) {
               if (this.showStockWatch()) {
                 ListItem() {
-                  StockWatchCard({ store: this.store, watch: this.store.stockWatch, active: this.stockWatchActive() })
+                  StockWatchCard({ store: this.store, watch: this.store.stockWatch, active: this.homeContentActive() })
                 }
               }
 
@@ -1245,23 +1264,59 @@ export struct FeedHomePage {
             void this.store.feed.refresh(true);
           })
         }
-        if (this.store.isPaired) {
+        if (this.store.isPaired && !isLocalHomeTab(this.store.feed.state.activeHomeTab)) {
           this.floatingThumbOverlays()
         }
       }
       .width('100%')
       .layoutWeight(1)
+    }.width('100%').layoutWeight(1)
+  }
 
-      if (this.store.isPaired && !this.store.loading) {
-        Row() {
-          this.floatingHomeTabs()
-        }.width('100%').justifyContent(FlexAlign.Center)
-          .padding({ left: 16, right: 16, top: 8, bottom: this.store.bottomPad() + 14 })
+  private onPond(): boolean {
+    return this.store.feed.state.activeHomeTab === 'meditation' && !this.store.loading;
+  }
+
+  build() {
+    Stack({ alignContent: Alignment.Bottom }) {
+      if (this.onPond()) {
+        MeditationScene({
+          topInset: this.store.statusBarHeight,
+          active: this.homeContentActive(),
+          bottomInset: this.store.bottomPad(),
+          dark: this.store.darkMode,
+          motion: this.store.themeMotionEnabled,
+          meditation: this.store.meditation
+        })
       }
+      Column() {
+        if (this.onPond()) {
+          Blank().layoutWeight(1).hitTestBehavior(HitTestMode.None)
+        } else {
+          this.feedContent()
+        }
+        if (!this.store.loading && (this.store.isPaired || this.onPond())) {
+          Row() {
+            if (this.store.isPaired) {
+              this.floatingHomeTabs()
+            } else {
+              Button('返回欢迎页').id('meditation-back')
+                .height(44).fontSize(14).fontColor($r('app.color.pigo_text'))
+                .backgroundColor(feedColors(this.store.darkMode).capsuleBg)
+                .onClick(() => { this.selectHomeTabWithScroll('info'); })
+            }
+          }.width('100%').justifyContent(FlexAlign.Center)
+            .padding({ left: 16, right: 16, top: 8, bottom: this.store.bottomPad() + 14 })
+            .opacity(this.onPond() && this.store.meditation.hideControls() ? 0 : 1)
+            .animation({ duration: 280, curve: Curve.EaseOut })
+            .hitTestBehavior(this.onPond() && this.store.meditation.hideControls() ? HitTestMode.BLOCK_DESCENDANTS : HitTestMode.Default)
+        }
+      }
+      .width('100%').height('100%').constraintSize({ maxWidth: 720 })
+      .hitTestBehavior(this.onPond() ? HitTestMode.Transparent : HitTestMode.Default)
     }
     .id('feed-home-page')
     .width('100%')
     .height('100%')
-    .constraintSize({ maxWidth: 720 })
   }
 }

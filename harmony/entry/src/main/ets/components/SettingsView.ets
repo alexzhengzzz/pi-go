@@ -29,6 +29,7 @@ import { CloudComputer } from '../AccountSync';
 import { connectionLabel } from '../CompanionCheck';
 import { ComputerGroup, computerGroups, computerGroupTitle } from '../ComputerGroups';
 import { parentPageTransition, subPageTransition } from './PageTransitions';
+import { UsageView } from './UsageView';
 import { TaskPanel } from './TaskPanel';
 
 @Extend(Button)
@@ -119,6 +120,8 @@ export struct SettingsView {
             .padding({ left: 16, right: 16, top: this.store.topContentClearance(), bottom: this.store.bottomContentClearance() })
         }.width('100%').height('100%').align(Alignment.TopStart).scrollBar(BarState.Off)
           .edgeEffect(EdgeEffect.Spring).transition(subPageTransition(this.store.themeMotionEnabled))
+      } else if (this.store.minePage === 'usage') {
+        UsageView({ store: this.store }).transition(subPageTransition(this.store.themeMotionEnabled))
       } else if (this.store.minePage === 'advanced') {
         Scroll() {
           Column({ space: 12 }) {
@@ -137,6 +140,7 @@ export struct SettingsView {
             this.mineEntry('automation', '自动化设置', this.store.isPaired ? '定时任务、提醒源' : '请先配对电脑')
             this.mineEntry('theme', '系统主题', `${themeStyle(this.store.themeId).label} · ${appearanceMode(this.store.modeId).label}`)
             this.mineEntry('notifications', '通知', '系统推送、任务实况窗')
+            this.mineEntry('usage', '使用统计', this.store.usage.enabled ? '本机使用次数与活跃天数' : '已停止记录')
             this.mineEntry('advanced', '高级', '会话接管控制台与连接策略')
           }.width('100%').alignItems(HorizontalAlign.Start)
             .padding({ left: 16, right: 16, top: this.store.topContentClearance(), bottom: this.store.bottomContentClearance() })
@@ -486,6 +490,12 @@ export struct SettingsView {
             SymbolGlyph($r('sys.symbol.clock')).fontSize(21).fontColor([this.store.accent()])
           } else if (page === 'notifications') {
             SymbolGlyph($r('sys.symbol.bell')).fontSize(21).fontColor([this.store.accent()])
+          } else if (page === 'usage') {
+            Row({ space: 3 }) {
+              Blank().width(4).height(10).borderRadius(2).backgroundColor(this.store.accent())
+              Blank().width(4).height(20).borderRadius(2).backgroundColor(this.store.accent())
+              Blank().width(4).height(15).borderRadius(2).backgroundColor(this.store.accent())
+            }.alignItems(VerticalAlign.Bottom).accessibilityLevel('no')
           } else if (page === 'theme') {
             Row() {
               Blank().width(9).height(18).backgroundColor(this.store.accent())

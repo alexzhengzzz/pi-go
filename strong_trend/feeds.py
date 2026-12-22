@@ -1,10 +1,11 @@
 """按行情日期分隔本地缓存。仅复用本程序在本机写入的行情。"""
 
 import json
+import os
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -12,7 +13,7 @@ import pandas as pd
 from easy_tdx import Adjust, Category, Market, Period, SortType, UnifiedTdxClient
 
 ROOT = Path(__file__).resolve().parent
-CACHE = ROOT / ".cache"
+CACHE = Path(os.environ.get("PIGO_TREND_CACHE", ROOT / ".cache"))
 OUTPUT = ROOT / "output"
 HISTORY = 800
 LOCAL = threading.local()
@@ -83,10 +84,12 @@ def daily(client, market, code, adjust=Adjust.NONE):
     return df
 
 
-def snapshot():
+def snapshot(expected_day=None):
     with UnifiedTdxClient() as client:
         sh = daily(client, Market.SH, "999999")
         end = sh.datetime.iloc[-1].strftime("%Y-%m-%d")
+        if expected_day and end != expected_day:
+            return None, sh, {}
         now = datetime.now(ZoneInfo("Asia/Shanghai"))
         if now.strftime("%Y-%m-%d") == end and now.strftime("%H:%M") < "15:30":
             raise RuntimeError("当日行情未收齐，请在收盘 15:30 后生成快照")
@@ -186,14 +189,34 @@ TIMES = [
 ]
 
 
-def minute_window(client, item):
+def _complete_bars(frame, times):
+    return (not frame.empty and frame.datetime.tolist() == times
+            and not frame[["open", "high", "low", "close", "vol"]].isna().any().any())
+
+
+def _recover_five_days(client, market, code, times):
+    """完整的前复权 5 分钟线才能合成 15 分钟线，不填补缺口。"""
+    raw = client.get_stock_kline(
+        market, code, Period.MIN_5, count=3 * len(times), adjust=Adjust.QFQ
+    )
+    expected = [t - timedelta(minutes=delta) for t in times for delta in (10, 5, 0)]
+    if not _complete_bars(raw, expected):
+        return None
+    return raw.groupby(pd.RangeIndex(len(raw)) // 3).agg(
+        dict(datetime="last", open="first", high="max", low="min", close="last", vol="sum")
+    )
+
+
+def minute_window(client, item, expected=None):
     """按个股实际交易日定位。服务端返回右端点，逐根验证，绝不回退到日线。"""
     path, market, code, end, offset, days = item
     folder = path / "minutes"
     folder.mkdir(exist_ok=True)
     target = folder / f"{code}-{end}-{days}.pkl"
     if target.exists():
-        return pd.read_pickle(target)
+        cached = pd.read_pickle(target)
+        if expected is None or cached.date.unique().tolist() == expected:
+            return cached
     df = client.get_stock_kline(
         market,
         code,
@@ -202,7 +225,15 @@ def minute_window(client, item):
         count=days * 16,
         adjust=Adjust.QFQ,
     )
-    if df.empty:
+    if expected is not None and offset == 0 and days == 5:
+        times = [pd.Timestamp(f"{day} {hm}") for day in expected for hm in TIMES]
+        if not _complete_bars(df, times):
+            actual = df.datetime.tolist() if not df.empty else []
+            mismatch = next(((a, b) for a, b in zip(times, actual) if a != b), None)
+            df = _recover_five_days(client, market, code, times)
+            if os.environ.get("PIGO_TREND_CACHE"):
+                print(f"trend-data {code} {end} 15m={len(actual)} mismatch={mismatch} recovered={df is not None}")
+    if df is None or df.empty:
         return None
     df["date"] = df.datetime.dt.strftime("%Y-%m-%d")
     df["hm"] = df.datetime.dt.strftime("%H:%M")
@@ -210,6 +241,7 @@ def minute_window(client, item):
         df.hm.tolist() != TIMES * days
         or df.date.iloc[-1] != end
         or not df.datetime.is_monotonic_increasing
+        or (expected is not None and df.date.unique().tolist() != expected)
     ):
         return None
     df.to_pickle(target)

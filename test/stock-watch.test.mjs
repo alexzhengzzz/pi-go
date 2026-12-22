@@ -274,6 +274,21 @@ test('first failure has no invented success time and older seconds within a minu
   assert.equal(watch.rows[0].quote.quoteStamp, '20261218160009');
 });
 
+test('user-added trend candidate appends once, preserves original watch order and survives restart', async t => {
+  const store = storage();
+  const watch = new StockWatch();
+  const seed = () => '["usNVDA","sh588000","sz002837"]';
+  watch.init(store, seed);
+  mock(t, id => id === 'sh600000' ? '{}' : payload(id));
+  await assert.rejects(watch.addCandidate('sh600000'));
+  assert.deepEqual(watch.rows.map(r => r.id), JSON.parse(seed()));
+  await watch.addCandidate('sh600256');
+  await watch.addCandidate('sh600256');
+  const restored = new StockWatch();
+  restored.init(store, seed);
+  assert.deepEqual(restored.rows.map(r => r.id), [...JSON.parse(seed()), 'sh600256']);
+});
+
 test('extended session prices are labeled and isolated from the US regular session and the market status', () => {
   const body = JSON.parse(marketPayload('usMSFT', 'US_close_已休市'));
   const parsed = (tag, time, last = '1.04') => {

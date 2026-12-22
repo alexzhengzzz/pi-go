@@ -1,3 +1,4 @@
+import { usageStats } from './UsageStats';
 import { vibrator } from '@kit.SensorServiceKit';
 import type { common } from '@kit.AbilityKit';
 import type { preferences } from '@kit.ArkData';
@@ -23,7 +24,7 @@ import type {
   Payload
 } from './PiGoTypes';
 
-export type FeedHomeTabId = 'info' | 'ai' | 'todo';
+export type FeedHomeTabId = 'info' | 'ai' | 'todo' | 'meditation';
 
 export interface FeedHomeTab {
   id: FeedHomeTabId;
@@ -33,7 +34,8 @@ export interface FeedHomeTab {
 export const FEED_HOME_TABS: FeedHomeTab[] = [
   { id: 'info', label: '资讯' },
   { id: 'ai', label: 'AI' },
-  { id: 'todo', label: '待办' }
+  { id: 'todo', label: '待办' },
+  { id: 'meditation', label: '静心' }
 ];
 
 export interface FeedChannelTab {
@@ -191,7 +193,11 @@ function addUnreadCounts(target: FeedUnreadCounts, delta: FeedUnreadCounts): voi
 }
 
 function isValidHomeTab(tab: string): boolean {
-  return tab === 'info' || tab === 'ai' || tab === 'todo';
+  return FEED_HOME_TABS.some((item: FeedHomeTab): boolean => item.id === tab);
+}
+
+export function isLocalHomeTab(tab: FeedHomeTabId): boolean {
+  return tab === 'todo' || tab === 'meditation';
 }
 
 function isValidInfoChannel(channel: string): boolean {
@@ -566,7 +572,7 @@ export class FeedController {
           this.state.activeViewTab = parsedPrefs.activeViewTab as FeedViewTabId;
         }
         this.state.activeChannel = this.state.activeHomeTab === 'ai' ? 'ai' : this.state.activeInfoChannel;
-        if (this.state.activeHomeTab === 'todo') this.state.activeViewTab = this.infoView;
+        if (isLocalHomeTab(this.state.activeHomeTab)) this.state.activeViewTab = this.infoView;
         if (this.state.activeHomeTab === 'ai' && !this.aiView && this.state.activeViewTab === 'unread') {
           this.state.activeViewTab = 'running';
         }
@@ -772,13 +778,14 @@ export class FeedController {
   selectHomeTab(tabId: FeedHomeTabId): void {
     this.triggerHaptic('tick');
     if (this.state.activeHomeTab === tabId) {
-      if (tabId !== 'todo') {
+      if (!isLocalHomeTab(tabId)) {
         void this.refresh(false);
       }
       return;
     }
     this.state.activeHomeTab = tabId;
-    if (tabId === 'todo') {
+    if (isLocalHomeTab(tabId)) {
+      if (tabId === 'meditation') this.stopSpeech();
       this.persistUiPrefs();
       return;
     }
@@ -853,7 +860,7 @@ export class FeedController {
   }
 
   currentChannelUnreadCount(): number {
-    if (this.state.activeHomeTab === 'todo') return 0;
+    if (isLocalHomeTab(this.state.activeHomeTab)) return 0;
     if (this.state.activeViewTab === 'starred') {
       return this.displayedCards().filter((card: FeedCard): boolean => card.read_at === null || card.read_at === undefined).length;
     }
@@ -910,7 +917,7 @@ export class FeedController {
       this.reconnectTimer = -1;
       if (this.host.visible() && !this.host.takeoverConsoleOpen() && this.host.isPaired()) {
         if (this.state.loadingMore || (!retry && (this.scrolledDown || this.state.activeCard ||
-          this.state.activeHomeTab === 'todo'))) this.scheduleReconnect(false);
+          isLocalHomeTab(this.state.activeHomeTab)))) this.scheduleReconnect(false);
         else void this.refresh(true, true);
       }
     }, delay);
@@ -1331,6 +1338,7 @@ export class FeedController {
   private async loadCardDetail(cardId: string, summary?: FeedCard): Promise<void> {
     const origin = this.pairedCardOrigin(cardId);
     if (!origin || this.pendingDeleteIds.has(cardId)) return;
+    if (this.state.activeCard?.id !== cardId) usageStats.record('card');
     this.cardOrigins.set(cardId, origin);
     const endpoint = origin.endpoint;
     const owner = computerGroupId(origin.companion);

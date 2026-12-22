@@ -679,6 +679,13 @@ const publicHandler = async (request, response) => {
         if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
         return result ? reply(response, result.status, result.data) : error(response, 409, 'desktop_handoff_unconfirmed');
       }
+      if (route === 'POST /api/feed/trend') {
+        const input = await body(request, 2048);
+        if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
+        const result = await localRequest(context.socket, 'POST', '/feed/trend', input, 4000).catch(() => undefined);
+        if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');
+        return result ? reply(response, result.status, result.data) : error(response, 409, 'desktop_handoff_unconfirmed');
+      }
       if (route === 'POST /api/feed/push') {
         const input = await body(request, 256 * 1024);
         if (!matches(request.headers.authorization, bearer)) return error(response, 401, 'unpaired');

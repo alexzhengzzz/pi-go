@@ -284,6 +284,17 @@ export class StockWatch {
     return true;
   }
 
+  async addCandidate(id: string): Promise<void> {
+    if (this.rows.some((r: WatchRow): boolean => r.id === id)) return;
+    if (this.rows.length >= WATCH_LIMIT) throw new Error('watch_full');
+    const quote = await fetchStockQuote(id);
+    if (this.editing || this.selected) throw new Error('watch_changed');
+    if (this.rows.some((r: WatchRow): boolean => r.id === id)) return;
+    const expanded = this.expanded;
+    await this.save(this.rows.concat([{ id: id, quote: quote, stale: false }]));
+    this.expanded = expanded || this.rows.length > WATCH_PREVIEW_COUNT;
+  }
+
   async save(next: WatchRow[]): Promise<void> {
     if (!this.storage) throw new Error('watch_storage');
     const ids = next.map((row: WatchRow): string => row.id);

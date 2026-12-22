@@ -203,6 +203,81 @@ class StrategyTests(unittest.TestCase):
         self.assertEqual(res["trades"][0]["reason"], "长假前弱势避险")
 
 
+class WatchTests(unittest.TestCase):
+    def test_recover_only_from_complete_matching_five_minute_bars(self):
+        from datetime import timedelta
+        from unittest.mock import Mock
+        from feeds import TIMES, Period, minute_window
+
+        days = ['2026-12-15', '2026-12-16', '2026-12-17', '2026-12-18', '2026-12-21']
+        times = [pd.Timestamp(f'{d} {hm}') for d in days for hm in TIMES]
+        five = pd.DataFrame(dict(
+            datetime=[t - timedelta(minutes=m) for t in times for m in (10, 5, 0)],
+            open=[10, 11, 12] * 80, high=[11, 14, 13] * 80, low=[9, 8, 10] * 80,
+            close=[11, 12, 13] * 80, vol=[1, 2, 3] * 80))
+        broken = five.iloc[2::3].copy()
+        broken.iloc[-9, 0] = pd.Timestamp('2026-12-21 13:00')
+        with tempfile.TemporaryDirectory() as tmp:
+            item = (Path(tmp), 0, '300759', days[-1], 0, 5)
+            client = Mock()
+            client.get_stock_kline.side_effect = [broken, five.iloc[1:], broken, five]
+            self.assertIsNone(minute_window(client, item, expected=days))
+            bars = minute_window(client, item, expected=days)
+            self.assertEqual(client.get_stock_kline.call_args.args[2], Period.MIN_5)
+            self.assertEqual(bars.datetime.tolist(), times)
+            self.assertEqual(bars.iloc[-1][['open', 'high', 'low', 'close', 'vol']].tolist(),
+                             [10, 14, 8, 13, 6])
+            pd.testing.assert_frame_equal(minute_window(client, item, expected=days), bars)
+
+    def test_missing_minutes_do_not_complete_a_failed_market_scan(self):
+        import watch
+        from types import SimpleNamespace
+
+        day = '2026-12-21'
+        u = SimpleNamespace(path=None, dates=[day], codes=['300759'])
+        stock = dict(code='300759', market=0)
+        buckets = {group: [] for group in watch.MARKET_GROUPS}
+        buckets['missing_15m'] = [stock]
+        with patch.object(watch, 'UnifiedTdxClient'), patch.object(watch, 'diagnose', return_value=('missing_15m', stock)), \
+                patch.object(watch, 'environment', return_value={day: dict(leaders=50)}), \
+                patch.object(watch, 'select', return_value=buckets):
+            for discovery in [True, False]:
+                with self.assertRaisesRegex(RuntimeError, '15 分钟线'):
+                    watch.report(u, ['sz300759'], discovery, {})
+            buckets['excluded'] = [dict(code='002837', market=0)]
+            row, = watch.report(u, ['sz300759'], True, {})['rows']
+            self.assertEqual(row['group'], 'unavailable')
+            self.assertIn('15 分钟线', row['reason'])
+
+    def test_market_groups_and_chart_end_at_close(self):
+        import watch
+        from types import SimpleNamespace
+
+        day = '2026-12-18'
+        universe = SimpleNamespace(path=None, dates=[day], codes=['300759', '600256'])
+        frame = pd.DataFrame(dict(datetime=pd.date_range(end=day, periods=30),
+                                  open=10, high=12, low=9, close=11))
+        stock = dict(market=0, code='300759', name='样本', date=day, score=82.5,
+                     is_20cm=True, float_mv_yi=250, amt5_yi=11, days_u1=2,
+                     dist120=-5, ind_rel10=1, close=11, ret=1.5, ma10=10.3)
+        buckets = {group: [] for group in watch.MARKET_GROUPS}
+        buckets['S1_actionable'].append(stock)
+        env = {day: dict(leaders=50, feedback=0, breadth=0.5, leader_day=0)}
+        with patch.object(watch, 'UnifiedTdxClient'), patch.object(watch, 'stock_frame', return_value=frame), \
+                patch.object(watch, 'environment', return_value=env), patch.object(watch, 'select', return_value=buckets):
+            result = watch.report(universe, [], True, {})
+            self.assertEqual(result['candidates'], [])
+            self.assertEqual(result['market']['scanned'], 2)
+            row, = result['market']['entries']
+            self.assertEqual(row['group'], 'S1_observe')
+            self.assertEqual(len(row['bars']), 24)
+            self.assertEqual(row['bars'][-1], [10, 12, 9, 11])
+            self.assertEqual([c['passed'] for c in row['checks']], [False, False, True, True, True])
+            buckets['S1_observe'].clear()
+            self.assertEqual(watch.report(universe, [], True, {})['market'], {'scanned': 2, 'entries': []})
+            self.assertNotIn('market', watch.report(universe, [], False, {}))
+
+
 class PolicyTests(unittest.TestCase):
     def setUp(self):
         self.signal = {
